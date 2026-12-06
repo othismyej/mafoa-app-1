@@ -70,7 +70,9 @@ def test_client_journalise_les_erreurs():
             task="t", prompt=load_prompt("extraction_cv", "1"), user_text="x", schema=ExtractionCV
         )
     appel = AppelIA.objects.get()
-    assert appel.statut == AppelIA.Statut.ERREUR and "panne simulée" in appel.erreur
+    # Type seul : un message d'exception brut pourrait citer le contenu (KAN-41).
+    assert appel.statut == AppelIA.Statut.ERREUR and appel.erreur == "RuntimeError"
+    assert "panne simulée" not in appel.erreur
 
 
 def test_sortie_invalide_rejetee():

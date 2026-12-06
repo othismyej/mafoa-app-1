@@ -83,9 +83,20 @@ def experiences(donnees: dict) -> list[dict] | None:
 def source_labels(sources) -> list[str]:
     if not isinstance(sources, list):
         return []
+    from .models import Piece
+
     labels = []
     for s in sources:
         key = s.get("type") if isinstance(s, dict) else s
+        if key == "extraction" and isinstance(s, dict) and s.get("piece_id"):
+            # Pièce lue par l'IA (KAN-41, règle 29) : « Pièce n° 12 (Diplôme) ».
+            type_label = dict(Piece.Type.choices).get(str(s.get("piece_type", "")), "")
+            label = _("Pièce n° %(n)s") % {"n": s["piece_id"]}
+            if isinstance(s.get("pages"), list) and len(s["pages"]) == 2:
+                a, b = s["pages"]
+                label += f" p. {a}" if a == b else f" p. {a}-{b}"
+            labels.append(f"{label} ({type_label})" if type_label else label)
+            continue
         labels.append(SOURCE_LABELS.get(str(key), str(key)))
     return labels
 
@@ -97,7 +108,17 @@ def criteres(details) -> list[dict]:
     """Lignes du tableau des critères, robustes à des ``details`` mal formés."""
     if not isinstance(details, list):
         return []
-    return [{k: _text(d, k) for k in CRITERE_KEYS} for d in details if isinstance(d, dict)]
+    return [
+        {
+            **{k: _text(d, k) for k in CRITERE_KEYS},
+            # Mentions de la lecture des pièces (KAN-41) : expérience déclarative, extrait
+            # non sourcé.
+            "declaratif_cv_seul": d.get("declaratif_cv_seul") is True,
+            "non_sources": bool(d.get("non_sources")),
+        }
+        for d in details
+        if isinstance(d, dict)
+    ]
 
 
 # Statut de la candidature ramené à un verdict d'éligibilité (bandeau d'écart, règle 10).
