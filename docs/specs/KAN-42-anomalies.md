@@ -56,9 +56,10 @@ Existant dans le code (à réutiliser, ne pas recréer) :
   résolue », colonne nombre + gravité maximale. Export Excel (KAN-37) : anomalies non résolues.
 - `apps/audit` — `log(...)`, `AuditAction` (dont `create`, `update`, `access_denied`, `lot`),
   index sur `metadata.candidature_id` (historique d'un dossier, KAN-14).
-- **KAN-41** (en parallèle) ajoute l'extraction des pièces par l'IA et exposera une API de
-  lecture des données extraites ; les contrôles « pièce ↔ candidat » et « déclaré ↔ extrait » de
-  cette story s'appuient dessus (interface attendue en section D, non figée).
+- **KAN-41** (fusionnée) ajoute l'extraction des pièces par l'IA et expose une API de lecture
+  des données extraites (`apps/documents/services.py`) ; les contrôles « pièce ↔ candidat » et
+  « déclaré ↔ extrait » de cette story s'appuient dessus (branchement en section D, règles 13 et
+  13 bis).
 
 ## User story
 
@@ -139,6 +140,8 @@ réponse partielle HTMX. L'admin Django des anomalies passe en **lecture seule**
    | `ecart_declaration` | `specialite` | Spécialité lue sans correspondance avec la spécialité déclarée (`match_specialite`) | moyenne |
    | `ecart_declaration` | `annee_obtention` | Année lue différente de l'année déclarée | info |
    | `ecart_declaration` | `periode` | Expérience déclarée rapprochée d'une attestation dont le début ou la fin diffère de plus de 31 jours ; **haute** si, avec les dates attestées, le minimum exigé n'est plus atteint alors qu'il l'était avec les dates déclarées | moyenne / haute |
+   | `piece_non_lue` | `non_lue` | Pièce d'un type lu par KAN-41 dont la dernière lecture n'a pas abouti : lecture **ignorée** (format non lu — ZIP, DOC, HEIC… —, pièce, image ou texte trop volumineux, scan sans vision) ou **échec définitif** (PDF, Word ou image illisible) ; à confirmer par un humain (règle 13 bis) | moyenne |
+   | `piece_non_lue` | `pages_non_lues` | Pièce lue dont des pages n'ont pas été lues (`Extraction.pages_non_lues`, scans d'un PDF mixte) | moyenne |
 
    Les types `empreinte_differente` (KAN-12) et `autre` ne sont pas produits par ce détecteur et
    restent inchangés.
@@ -245,8 +248,25 @@ réponse partielle HTMX. L'admin Django des anomalies passe en **lecture seule**
       candidat : « Nous attestons que M. X… ») ne sont recopiés (minimisation, règle 4) :
       l'extrait est relu à l'affichage depuis la dernière extraction, chaque mot du nom ou du
       prénom du candidat masqué ; extraction remplacée ou indisponible : extrait non affiché ;
-    - tant que KAN-41 n'est pas fusionné, l'interface renvoie une liste vide : ces contrôles ne
-      produisent rien et sont comptés « non exécutés » au rapport (règle 23).
+    - **branchement KAN-41** : l'interface lit, en lot (deux requêtes quel que soit le volume),
+      l'extraction **courante** de chaque pièce lue (`apps.documents.services.courante`) et ses
+      documents (`documents_de`, comme `documents_lus`) : une pièce simple ou chaque **segment**
+      d'un dossier combiné, contrôlé selon le type du segment (clé suffixée `:p=<début>-<fin>`,
+      pages citées dans les détails). Le titulaire est le `nom_titulaire` du document (les
+      `noms_titulaires` de `profil_extrait`) ; la confiance est celle du document ; un élément
+      **non sourcé** (KAN-41, règle 9 ter) ou une période sans fin ni « en cours » est ignoré.
+      `ecarts_declare_pieces` (KAN-41, règle 26) reste informatif : les écarts pièce par pièce
+      ci-dessus le précisent, sans doublon d'anomalie ;
+    - aucune pièce lue (ou extraction obsolète) : ces contrôles ne produisent rien et sont
+      comptés « non exécutés » au rapport (règle 23).
+13 bis. **Pièce non lue automatiquement** (KAN-41) : une pièce d'un type lu dont la dernière
+    lecture close (hors échec transitoire : IA ou source indisponible, lecture interrompue…) est
+    ignorée ou en échec définitif, ou une lecture terminée avec des pages non lues, produit une
+    anomalie `piece_non_lue` de gravité moyenne citant le motif (jamais le message d'erreur
+    technique) : la pièce est à examiner par un humain ; aucun critère n'est conclu pour autant.
+    Une lecture terminée ensuite (ou un contenu modifié) fait disparaître la cause (règle 18).
+    La lecture (`apps.documents.lecture`) met la détection de la candidature en file à la fin
+    de chaque lecture terminée ou non aboutie définitivement (règle 22).
 
 ### E. Pièces obligatoires
 
@@ -543,9 +563,16 @@ sauf mention contraire ; l'interface d'extraction (KAN-41) est simulée.
   et une attestation lue « SOCIETE FICTIVE EAU » 2021-01-01 → 2023-12-31 sur un poste exigeant
   4 ans, alors `ecart_declaration` / `periode`, gravité haute ; avec un écart de 20 jours, aucune ;
   une expérience sans attestation rapprochée, aucune.
-- **CA30** — Étant donné l'interface d'extraction renvoyant une liste vide (KAN-41 absent), alors
+- **CA30** — Étant donné des candidatures dont aucune pièce n'est lue, alors
   la détection s'exécute sans erreur, ne crée aucune anomalie `incoherence_nom` ni
   `ecart_declaration`, et le rapport compte ces contrôles « non exécutés ».
+- **CA30 bis** — Étant donné des extractions KAN-41 enregistrées (simulées, sans appel IA) : un
+  diplôme lu « Bac+3 » de titulaire sans mot commun → `incoherence_nom` haute et
+  `ecart_declaration` / `niveau`, sans nom ni extrait dans les détails ; un dossier combiné →
+  contrôles par segment ; un élément non sourcé, une confiance faible ou une extraction
+  obsolète → rien ; une lecture ignorée (« archive ZIP ») ou en échec définitif →
+  `piece_non_lue` moyenne, puis « cause disparue » après une lecture terminée ; un échec
+  transitoire → rien ; des pages non lues → `piece_non_lue` / `pages_non_lues`.
 
 **Idempotence et cycle de vie**
 

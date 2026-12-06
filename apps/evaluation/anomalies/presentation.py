@@ -59,6 +59,10 @@ CODE_LIBELLES = {
         "Année d’obtention lue différente de la déclaration"
     ),
     ("ecart_declaration", "periode"): gettext_noop("Période attestée différente de la déclaration"),
+    ("piece_non_lue", "non_lue"): gettext_noop("Pièce non lue automatiquement — à vérifier"),
+    ("piece_non_lue", "pages_non_lues"): gettext_noop(
+        "Pages non lues automatiquement — à vérifier"
+    ),
 }
 PIECE_MANQUANTE = gettext_noop("Pièce obligatoire manquante — %(piece)s")
 CRITERES = {
@@ -109,7 +113,7 @@ def _extrait(details: dict, extraites, candidat) -> str:
     if extraites is None or not details.get("champ"):
         return ""
     texte = extractions_module.extrait_cite(
-        extraites, details.get("extraction_id"), str(details["champ"])
+        extraites, details.get("extraction_id"), str(details["champ"]), details.get("segment")
     )
     return masquer_nom(texte, candidat) if texte else ""
 
@@ -125,6 +129,8 @@ def _sources(a: Anomalie, extraites=None, candidat=None) -> tuple[list[str], str
             _("Compte rapproché par : %(c)s")
             % {"c": ", ".join(_(CRITERES.get(c, c)) for c in details["criteres"])}
         )
+    elif source == "lecture":
+        sources.append(_("Lecture automatique des pièces"))
     elif source == "extraction":
         le = parse_datetime(details.get("extrait_le") or "")
         sources.append(

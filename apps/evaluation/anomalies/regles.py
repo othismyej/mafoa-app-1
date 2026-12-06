@@ -26,7 +26,7 @@ from ..eligibility.experience import Periode, compute_experience
 from ..eligibility.levels import NIVEAU_LABELS, NiveauEtudes, normalize_text, parse_niveau
 from ..eligibility.specialites import match_specialite
 from ..services import _parse_date
-from .extractions import ChampExtrait, PieceExtraite
+from .extractions import PAGES_NON_LUES, ChampExtrait, LectureNonAboutie, PieceExtraite
 
 HAUTE, MOYENNE, INFO = "haute", "moyenne", "info"
 
@@ -38,6 +38,7 @@ FAMILLES_TOUTES = (
     "incoherence_dates:",
     "incoherence_nom:",
     "ecart_declaration:",
+    "piece_non_lue:",
 )
 #: Préfixes toujours exécutés lors d'un examen complet (hors extractions et expérience
 #: antérieure au diplôme, dont l'exécution dépend des données, règle 21).
@@ -49,6 +50,8 @@ PREFIXES_TOUJOURS = (
     "incoherence_dates:diplome_apres_candidature:",
     "incoherence_dates:date_illisible:",
     "incoherence_dates:chevauchement:",
+    # Lectures non abouties (KAN-41) : état de lecture toujours chargé avec les extractions.
+    "piece_non_lue:",
 )
 CLE_EXPERIENCE_AVANT_DIPLOME = "incoherence_dates:experience_avant_diplome"
 
@@ -486,6 +489,8 @@ def _source_extraction(px: PieceExtraite, champ: ChampExtrait, chemin: str, *, v
         "extrait_le": px.extrait_le.isoformat() if px.extrait_le else None,
         "confiance": float(champ.confiance),
     }
+    if px.pages:
+        details["segment"] = list(px.pages)  # pages du document dans un dossier combiné
     if valeur:
         # Jamais pour le nom lu (règle 13) : l'extrait cité n'est pas même référencé.
         details["champ"] = chemin
@@ -519,14 +524,22 @@ def controle_extractions(
     cible = c.cible
     niveau_min = _minimum(cible) if cible is not None else None
     for px in extractions:
+        if not isinstance(px, PieceExtraite):
+            continue  # lecture non aboutie : contrôle dédié
         piece = par_id.get(px.piece_id)
         if piece is None:
             continue  # pièce absente de l'application : rien à comparer
-        p_libelle = libelle_piece(piece.type)
+        # Type du document lu (segment d'un dossier combiné : type du segment).
+        type_doc = px.type_piece or piece.type
+        p_libelle = libelle_piece(type_doc)
+        if px.pages:
+            a, b = px.pages
+            p_libelle += f", page {a}" if a == b else f", pages {a} à {b}"
+        ancre = px.ancre
 
         # Titulaire ↔ candidat.
         if _fiable(px.titulaire):
-            cle = f"incoherence_nom:titulaire_different:piece={piece.pk}"
+            cle = f"incoherence_nom:titulaire_different:{ancre}"
             couverts.add(cle)
             lus = set(normalize_name(str(px.titulaire.valeur), "").split())
             attendus = set((c.candidat.nom_normalise or "").split())
@@ -534,7 +547,7 @@ def controle_extractions(
                 communs = len(lus & attendus)
                 gravite = (
                     HAUTE
-                    if not communs and piece.type in ("diplome", "attestation_travail")
+                    if not communs and type_doc in ("diplome", "attestation_travail")
                     else MOYENNE
                 )
                 constats.append(
@@ -559,11 +572,11 @@ def controle_extractions(
 
         # Diplôme ↔ formation déclarée.
         dip = px.diplome
-        if piece.type == "diplome" and dip is not None and declares:
+        if type_doc == "diplome" and dip is not None and declares:
             lu = parse_niveau(str(dip.niveau.valeur)) if _fiable(dip.niveau) else None
             ref = _diplome_compare(lu, declares)
             if lu is not None and ref is not None and ref.niveau is not None:
-                cle = f"ecart_declaration:niveau:piece={piece.pk}"
+                cle = f"ecart_declaration:niveau:{ancre}"
                 couverts.add(cle)
                 if lu < ref.niveau:
                     haute = niveau_min is not None and lu < niveau_min <= ref.niveau
@@ -593,7 +606,7 @@ def controle_extractions(
                         )
                     )
             if ref is not None and _fiable(dip.specialite) and ref.specialite.strip():
-                cle = f"ecart_declaration:specialite:piece={piece.pk}"
+                cle = f"ecart_declaration:specialite:{ancre}"
                 couverts.add(cle)
                 lue = str(dip.specialite.valeur)
                 trouve, _raison = match_specialite(lue, [ref.specialite])
@@ -618,7 +631,7 @@ def controle_extractions(
                     )
             annee_lue = _annee(dip.annee_obtention.valeur) if _fiable(dip.annee_obtention) else None
             if ref is not None and annee_lue is not None and ref.annee is not None:
-                cle = f"ecart_declaration:annee_obtention:piece={piece.pk}"
+                cle = f"ecart_declaration:annee_obtention:{ancre}"
                 couverts.add(cle)
                 if annee_lue != ref.annee:
                     constats.append(
@@ -644,8 +657,8 @@ def controle_extractions(
 
         # Attestation ↔ expériences déclarées.
         periodes = [p for p in px.periodes if _fiable(p) and isinstance(p.valeur, dict)]
-        if piece.type == "attestation_travail" and periodes:
-            couverts.add(f"ecart_declaration:periode:piece={piece.pk}:")
+        if type_doc == "attestation_travail" and periodes:
+            couverts.add(f"ecart_declaration:periode:{ancre}:")
             constats.extend(_controle_periodes(c, piece, px, periodes))
     return constats, couverts
 
@@ -715,7 +728,7 @@ def _controle_periodes(c, piece, px, periodes) -> list[Constat]:
             )
         constats.append(
             Constat(
-                cle=f"ecart_declaration:periode:piece={piece.pk}:exp={e.empreinte}",
+                cle=f"ecart_declaration:periode:{px.ancre}:exp={e.empreinte}",
                 type="ecart_declaration",
                 code="periode",
                 gravite=HAUTE if haute else MOYENNE,
@@ -734,6 +747,76 @@ def _controle_periodes(c, piece, px, periodes) -> list[Constat]:
                     "ecart_debut_jours": ecart_debut,
                     "ecart_fin_jours": ecart_fin,
                 },
+                piece_id=piece.pk,
+            )
+        )
+    return constats
+
+
+# --------------------------------------------------------------------------------------
+# Pièce non lue automatiquement (lecture KAN-41 non aboutie)
+# --------------------------------------------------------------------------------------
+
+#: Motifs affichés (repris de ``apps.documents.lecture.MOTIFS``, en clair et sans donnée
+#: personnelle) ; un motif inconnu est cité par son code.
+MOTIFS_NON_LUE = {
+    "format_non_lu": "format non lu automatiquement",
+    "trop_volumineuse": "pièce trop volumineuse pour la lecture automatique",
+    "image_trop_volumineuse": "image de plus de 5 Mo",
+    "image_trop_grande": "image aux dimensions excessives",
+    "trop_de_pages": "PDF trop long pour la lecture automatique",
+    "texte_trop_long": "texte trop long pour la lecture automatique",
+    "vision_non_autorisee": "scan non lu (lecture des images désactivée)",
+    "pdf_illisible": "PDF illisible (protégé ou endommagé)",
+    "docx_illisible": "document Word illisible",
+    "image_illisible": "image illisible",
+}
+
+
+def controle_lectures_non_abouties(pieces: list[Piece], extractions: list) -> list[Constat]:
+    """Une anomalie « pièce non lue automatiquement » (gravité moyenne, à confirmer par un
+    humain) par pièce dont la lecture n'a pas abouti, et par pièce lue dont des pages n'ont
+    pas été lues. Aucune élimination : les critères alimentés par la pièce restent évalués sur
+    le déclaré ou passent « à vérifier » (KAN-41)."""
+    par_id = {p.pk: p for p in pieces}
+    constats = []
+    for x in extractions:
+        if not isinstance(x, LectureNonAboutie) or x.piece_id not in par_id:
+            continue
+        piece = par_id[x.piece_id]
+        p_libelle = libelle_piece(piece.type)
+        base = {"source": "lecture", "extraction_id": x.extraction_id, "motif": x.code}
+        if x.code == PAGES_NON_LUES:
+            pages = ", ".join(str(p) for p in x.pages)
+            constats.append(
+                Constat(
+                    cle=f"piece_non_lue:pages:piece={piece.pk}",
+                    type="piece_non_lue",
+                    code="pages_non_lues",
+                    gravite=MOYENNE,
+                    description=(
+                        f"Pièce ({p_libelle}) lue en partie : page(s) {pages} non lue(s) "
+                        "automatiquement (scan sans couche texte). À vérifier par un humain."
+                    ),
+                    details={**base, "pages": list(x.pages)},
+                    piece_id=piece.pk,
+                )
+            )
+            continue
+        motif = MOTIFS_NON_LUE.get(x.code, x.code)
+        if x.detail:
+            motif += f" : {x.detail}"
+        constats.append(
+            Constat(
+                cle=f"piece_non_lue:non_lue:piece={piece.pk}",
+                type="piece_non_lue",
+                code="non_lue",
+                gravite=MOYENNE,
+                description=(
+                    f"Pièce ({p_libelle}) non lue automatiquement ({motif}). À vérifier par un "
+                    "humain."
+                ),
+                details=base,
                 piece_id=piece.pk,
             )
         )

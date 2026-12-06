@@ -153,6 +153,8 @@ class Anomalie(models.Model):
             "Plusieurs candidatures dans un même concours",
         )
         ECART_DECLARATION = "ecart_declaration", "Écart entre déclaration et pièce"
+        # KAN-42 × KAN-41 : lecture automatique non aboutie (format, taille, pages non lues).
+        PIECE_NON_LUE = "piece_non_lue", "Pièce non lue automatiquement"
         AUTRE = "autre", "Autre"
 
     class Gravite(models.TextChoices):

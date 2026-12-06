@@ -719,8 +719,9 @@ def test_ca29_periode_attestee(ref, debut_atteste, employeur, attendu):
         assert found[0].code == "periode"
 
 
-def test_ca30_kan41_absente(ref):
-    assert ext.KAN41_DISPONIBLE is False
+def test_ca30_pieces_non_lues(ref):
+    """KAN-41 branchée, aucune pièce lue : contrôles d'extraction « non exécutés »."""
+    assert ext.KAN41_DISPONIBLE is True
     assert ext.extractions_candidature(ref.a1) == []
     rapport = detection.detecter_anomalies(
         Candidature.objects.values_list("pk", flat=True), declencheur="commande"
@@ -1504,7 +1505,8 @@ def test_extrait_cite_non_stocke_et_nom_masque(client, direction_user, ref):
         assert a.details["extraction_id"] == 9000 + p.pk
         assert (a.details["champ"], a.details["reference"]) == ("diplome.niveau", "p1:s2")
         html = fiche(client, direction_user, ref.a7)
-    (citation,) = re.findall(r"<blockquote[^>]*data-extrait>(.*?)</blockquote>", html, re.S)
+    bloc = html.split('id="anomalies"')[1].split("</section>")[0]
+    (citation,) = re.findall(r"<blockquote[^>]*data-extrait>(.*?)</blockquote>", bloc, re.S)
     assert citation == "Nous attestons que Mme ••• ••• a obtenu la Licence (Bac+3)"
 
 
@@ -1632,3 +1634,215 @@ def test_migration_0004_sans_code_applicatif_vivant():
     assert "from apps.recruitment.normalization" not in source
     for valeur in (None, "", "ab1", "zz 000-202", "AB.123.456", "x1y2z3"):
         assert migration.normalize_cin(valeur) == normalize_cin(valeur)
+
+
+# --------------------------------------------------------------------------------------
+# Branchement KAN-41 : extractions enregistrées (simulées, aucun appel IA)
+# --------------------------------------------------------------------------------------
+
+
+def lue(
+    p, donnees, *, statut="terminee", code="", erreur="", type_piece=None,
+    prompt_nom="lecture_diplome", **kw,
+):  # fmt: skip
+    """Extraction KAN-41 simulée d'une pièce (empreinte du contenu enregistré)."""
+    from apps.documents.models import Extraction
+
+    return Extraction.objects.create(
+        piece=p,
+        type_piece=type_piece or p.type,
+        methode="pdf_texte",
+        statut=statut,
+        code=code,
+        erreur=erreur,
+        donnees=donnees,
+        modele="modele-fictif",
+        prompt_nom="lecture_diplome",
+        prompt_version="1",
+        empreinte=p.sha256,
+        confiance=donnees.get("confiance") if isinstance(donnees, dict) else None,
+        terminee_le=datetime(2026, 11, 20, 9, 0, tzinfo=UTC),
+        **kw,
+    )
+
+
+def diplome_lu(niveau="Bac+5", titulaire="Nora ZIANI", extrait=None, **kw):
+    return {
+        "nom_titulaire": titulaire,
+        "intitule": "Licence fictive",
+        "niveau": niveau,
+        "specialite": kw.pop("specialite", "Génie civil"),
+        "annee_obtention": kw.pop("annee_obtention", 2015),
+        "extrait": extrait if extrait is not None else f"Décerné à {titulaire} — {niveau}",
+        "confiance": kw.pop("confiance", 0.95),
+        **kw,
+    }
+
+
+def test_kan41_diplome_lu_titulaire_et_niveau(client, direction_user, ref):
+    """Diplôme lu par KAN-41 : titulaire différent et niveau inférieur au déclaré ; ni le nom
+    lu ni l'extrait cité ne sont stockés ; l'extrait est relu à l'affichage, nom masqué."""
+    from apps.documents.services import profil_extrait
+
+    p = piece(ref.a7, "diplome")
+    e = lue(p, diplome_lu("Bac+3", titulaire="Hamza IDRISSI", extrait="Nora ZIANI, Bac+3"))
+    assert (
+        ext.extractions_candidature(ref.a7)[0].titulaire.valeur
+        in (profil_extrait(ref.a7).noms_titulaires[p.pk])
+    )
+    detecter(ref.a7)
+    nom = une(ref.a7, type="incoherence_nom")
+    assert (nom.gravite, nom.piece_id, nom.cle) == (
+        "haute",
+        p.pk,
+        f"incoherence_nom:titulaire_different:piece={p.pk}",
+    )
+    niveau = une(ref.a7, type="ecart_declaration")
+    assert (niveau.code, niveau.gravite) == ("niveau", "haute")
+    assert niveau.details["extraction_id"] == e.pk
+    assert niveau.details["prompt_version"] == "lecture_diplome.v1"
+    assert niveau.details["reference"] == f"n° {p.pk}"
+    for a in (nom, niveau):
+        brut = (a.description + json.dumps(a.details, ensure_ascii=False)).lower()
+        assert all(m not in brut for m in ("hamza", "idrissi", "nora", "ziani"))
+    bloc = fiche(client, direction_user, ref.a7).split('id="anomalies"')[1].split("</section>")[0]
+    citations = re.findall(r"<blockquote[^>]*data-extrait>(.*?)</blockquote>", bloc, re.S)
+    assert citations == ["••• •••, Bac+3"]
+
+
+def test_kan41_dossier_combine_par_segment(ref):
+    """Dossier combiné : chaque segment est contrôlé selon son type, clé propre au segment."""
+    p6 = PosteConcours.objects.create(
+        concours=ref.c2, intitule="P6", experience_min_annees=Decimal("4"),
+        date_limite=date(2026, 10, 31),
+    )  # fmt: skip
+    c = candidature(
+        Candidat.objects.create(nom="Dossier", prenom="Combine"),
+        p6,
+        ["cv", "diplome", "attestation_travail", "dossier"],
+        declare(experiences=[{"debut": "2019-01-01", "fin": "2023-12-31",
+                              "employeur": "Société Fictive Eau"}]),
+    )  # fmt: skip
+    dossier = piece(c, "dossier")
+    lue(
+        dossier,
+        {
+            "segments": [
+                {"type_document": "diplome", "page_debut": 1, "page_fin": 1,
+                 "diplome": diplome_lu("Bac+3", titulaire="Combine Dossier")},
+                {"type_document": "attestation_travail", "page_debut": 2, "page_fin": 3,
+                 "attestation": {"nom_titulaire": "Dossier Combine",
+                                 "employeur": "SOCIETE FICTIVE EAU",
+                                 "periodes": [{"debut": "2021-01-01", "fin": "2023-12-31",
+                                               "extrait": "atteste que M. Dossier"}],
+                                 "confiance": 0.9}},
+                {"type_document": "autre", "page_debut": 4, "page_fin": 4},
+            ],
+            "confiance": 0.9,
+        },
+        prompt_nom="lecture_dossier",
+    )  # fmt: skip
+    rapport = detecter(c)
+    assert rapport.non_executes["ecart_declaration"] == 0
+    found = {a.code: a for a in anomalies(c, type="ecart_declaration")}
+    assert found["niveau"].cle == f"ecart_declaration:niveau:piece={dossier.pk}:p=1-1"
+    assert found["niveau"].details["segment"] == [1, 1]
+    assert found["periode"].gravite == "haute"
+    assert found["periode"].cle.startswith(f"ecart_declaration:periode:piece={dossier.pk}:p=2-3:")
+    assert not anomalies(c, type="incoherence_nom")  # noms inversés : mêmes mots
+
+
+def test_kan41_non_source_obsolete_ou_peu_fiable_ignores(ref):
+    """Élément non sourcé (règle 9 ter de KAN-41), extraction obsolète (contenu modifié) ou
+    confiance faible : rien n'est comparé."""
+    p = piece(ref.a7, "diplome")
+    lue(p, diplome_lu("Bac+3"), extraits_non_sources=["extrait"])
+    detecter(ref.a7)
+    assert not anomalies(ref.a7, type="ecart_declaration")
+
+    p.extractions.all().delete()
+    lue(p, diplome_lu("Bac+3", confiance=0.5))
+    detecter(ref.a7)
+    assert not anomalies(ref.a7, type="ecart_declaration")
+
+    p.extractions.all().delete()
+    e = lue(p, diplome_lu("Bac+3"))
+    e.empreinte = "f" * 64
+    e.save(update_fields=["empreinte"])
+    rapport = detecter(ref.a7)
+    assert not anomalies(ref.a7, type="ecart_declaration")
+    assert rapport.non_executes["ecart_declaration"] == 1
+
+
+@pytest.mark.parametrize(
+    ("statut", "code", "erreur", "attendu"),
+    [("ignoree", "format_non_lu", "archive ZIP", "archive ZIP"),
+     ("ignoree", "trop_volumineuse", "", "trop volumineuse"),
+     ("echec", "pdf_illisible", "PdfReadError", "PDF illisible"),
+     ("echec", "ia_indisponible", "", None),
+     ("echec", "source_indisponible", "", None)],
+)  # fmt: skip
+def test_kan41_piece_non_lue(ref, statut, code, erreur, attendu):
+    """Lecture non aboutie : anomalie « pièce non lue automatiquement », moyenne ; un échec
+    transitoire n'en produit pas. Une lecture terminée ensuite fait disparaître la cause."""
+    p = piece(ref.a7, "diplome")
+    lue(p, {}, statut=statut, code=code, erreur=erreur)
+    detecter(ref.a7)
+    found = anomalies(ref.a7, type="piece_non_lue")
+    if attendu is None:
+        assert found == []
+        return
+    (a,) = found
+    assert (a.code, a.gravite, a.piece_id) == ("non_lue", "moyenne", p.pk)
+    assert attendu in a.description and "PdfReadError" not in a.description
+    lue(p, diplome_lu())
+    rapport = detecter(ref.a7)
+    a.refresh_from_db()
+    assert a.cause_disparue_le is not None and rapport.cause_disparue == 1
+
+
+def test_kan41_pages_non_lues(client, direction_user, ref):
+    p = piece(ref.a7, "diplome")
+    lue(p, diplome_lu(), pages_non_lues=[2, 3])
+    detecter(ref.a7)
+    a = une(ref.a7, type="piece_non_lue")
+    assert (a.code, a.gravite, a.details["pages"]) == ("pages_non_lues", "moyenne", [2, 3])
+    assert "page(s) 2, 3" in a.description
+    html = fiche(client, direction_user, ref.a7)
+    assert "Pages non lues automatiquement — à vérifier" in html
+    assert "Lecture automatique des pièces" in html
+
+
+def test_kan41_requetes_constantes_avec_extractions(db):
+    """Le chargement des extractions reste en lot : deux requêtes quel que soit le volume."""
+    ids = _volume(30, 500000)
+    for p in Piece.objects.filter(candidature_id__in=ids):
+        lue(p, {"nom_titulaire": "X", "confiance": 0.9}, type_piece="cv")
+    with CaptureQueriesContext(connection) as ctx:
+        par_cand = ext.extractions_par_candidature(ids)
+    assert len(ctx.captured_queries) == 2
+    assert len(par_cand) == 30
+
+
+def test_lecture_signale_la_detection(ref, settings):
+    """``executer_lecture`` met la détection en file après une lecture close (terminée ou non
+    aboutie définitivement), jamais après un échec transitoire."""
+    from apps.documents import lecture
+    from apps.documents.models import Extraction
+
+    settings.ANTHROPIC_API_KEY = ""
+    lettre = Piece.objects.create(
+        candidature=ref.a7, type="lettre", nom_fichier="l.pdf", storage_key="k", sha256=sha()
+    )
+    ignoree = Extraction.objects.create(piece=lettre, type_piece="lettre")
+    transitoire = Extraction.objects.create(piece=piece(ref.a7, "cv"), type_piece="cv")
+    with mock.patch.object(ext, "signaler_extraction_terminee") as signal:
+        lecture.executer_lecture(transitoire.pk)  # IA non configurée : échec transitoire
+        assert not signal.called
+        lecture.executer_lecture(ignoree.pk)  # type non lu : lecture ignorée
+        signal.assert_called_once()
+        assert signal.call_args.args[0].pk == lettre.pk
+        signal.reset_mock()
+        e = lue(piece(ref.a7, "diplome"), diplome_lu())
+        lecture._signaler_detection(e, e.piece)
+        signal.assert_called_once()

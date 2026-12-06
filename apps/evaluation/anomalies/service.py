@@ -37,6 +37,7 @@ from apps.recruitment.models import Candidature, Piece
 from ..models import Anomalie
 from . import extractions as extractions_module
 from .doublons import detecter_doublons
+from .extractions import PieceExtraite
 from .regles import (
     CLE_EXPERIENCE_AVANT_DIPLOME,
     FAMILLES_DOUBLONS,
@@ -47,6 +48,7 @@ from .regles import (
     controle_dates,
     controle_experience_avant_diplome,
     controle_extractions,
+    controle_lectures_non_abouties,
     controle_pieces_obligatoires,
 )
 
@@ -216,7 +218,8 @@ def _constats_candidature(c: Candidature, pieces, extraites, doublons, rapport):
         couverture.prefixes.add(CLE_EXPERIENCE_AVANT_DIPLOME)
     else:
         non_executes.append("experience_avant_diplome")
-    if extraites:
+    constats.extend(controle_lectures_non_abouties(pieces, extraites))
+    if any(isinstance(x, PieceExtraite) for x in extraites):
         trouves, couverts = controle_extractions(c, pieces, extraites)
         constats.extend(trouves)
         couverture.prefixes |= couverts

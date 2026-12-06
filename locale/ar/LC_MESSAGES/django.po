@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-06 14:07+0000\n"
+"POT-Creation-Date: 2026-12-06 14:35+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -27,7 +27,7 @@ msgid "Pièce"
 msgstr ""
 
 #: apps/audit/filters.py:35 apps/recruitment/spontanee_views.py:26
-#: apps/recruitment/views.py:116
+#: apps/recruitment/views.py:118
 msgid "Candidat"
 msgstr ""
 
@@ -146,123 +146,286 @@ msgstr ""
 msgid "Fiche"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:17
-msgid "Autre compte candidat dans le même concours"
+#: apps/documents/lecture.py:65
+msgid "IA non configurée"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:19
-msgid "Autre compte candidat à la même offre"
+#: apps/documents/lecture.py:66
+msgid "Lecture refusée par l’IA"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:20
-msgid "Autre compte candidat de même CIN"
+#: apps/documents/lecture.py:67
+msgid "Réponse de l’IA invalide"
+msgstr ""
+
+#: apps/documents/lecture.py:68
+msgid "IA momentanément indisponible"
+msgstr ""
+
+#: apps/documents/lecture.py:69
+msgid "Erreur lors de l’appel à l’IA"
+msgstr ""
+
+#: apps/documents/lecture.py:70
+msgid "Fichier introuvable à la source"
+msgstr ""
+
+#: apps/documents/lecture.py:71
+msgid "Source des pièces momentanément indisponible"
+msgstr ""
+
+#: apps/documents/lecture.py:72
+msgid "Le fichier reçu est vide"
+msgstr ""
+
+#: apps/documents/lecture.py:73
+msgid "Pièce trop volumineuse pour la lecture IA : vérification humaine"
+msgstr ""
+
+#: apps/documents/lecture.py:74
+msgid "Image de plus de 5 Mo : vérification humaine"
+msgstr ""
+
+#: apps/documents/lecture.py:75
+msgid "PDF trop long pour la lecture IA : vérification humaine"
+msgstr ""
+
+#: apps/documents/lecture.py:76
+msgid "Texte trop long pour la lecture IA : vérification humaine"
+msgstr ""
+
+#: apps/documents/lecture.py:77
+msgid "Format non lu automatiquement : à traiter par un humain"
+msgstr ""
+
+#: apps/documents/lecture.py:79
+msgid ""
+"Document Word illisible (endommagé ou trop volumineux une fois décompressé)"
+msgstr ""
+
+#: apps/documents/lecture.py:81
+msgid "Image illisible"
+msgstr ""
+
+#: apps/documents/lecture.py:83
+msgid ""
+"Image aux dimensions excessives (plus de 8000 × 8000 pixels) : vérification "
+"humaine"
+msgstr ""
+
+#: apps/documents/lecture.py:85
+msgid "PDF illisible (protégé ou endommagé)"
+msgstr ""
+
+#: apps/documents/lecture.py:87
+msgid ""
+"Scan : lecture IA désactivée (pseudonymisation impossible) — vérification "
+"humaine"
+msgstr ""
+
+#: apps/documents/lecture.py:90
+msgid ""
+"Contenu modifié à la source (empreinte différente) : anomalie enregistrée"
+msgstr ""
+
+#: apps/documents/lecture.py:92
+msgid "File de traitement indisponible"
+msgstr ""
+
+#: apps/documents/lecture.py:93
+msgid "Lecture interrompue (délai dépassé)"
+msgstr ""
+
+#: apps/documents/lecture.py:229
+msgid "Lecture des pièces non disponible pour une candidature spontanée."
+msgstr ""
+
+#: apps/documents/presenters.py:21
+msgid "Non lue"
+msgstr ""
+
+#: apps/documents/presenters.py:22
+msgid "Lecture en cours"
+msgstr ""
+
+#: apps/documents/presenters.py:23
+msgid "Lue"
+msgstr ""
+
+#: apps/documents/presenters.py:24
+msgid "Obsolète (pièce modifiée depuis la lecture)"
+msgstr ""
+
+#: apps/documents/presenters.py:25
+msgid "Échec"
+msgstr ""
+
+#: apps/documents/presenters.py:26
+msgid "Ignorée"
+msgstr ""
+
+#: apps/documents/presenters.py:30
+msgid "Confiance élevée"
+msgstr ""
+
+#: apps/documents/presenters.py:31
+msgid "Confiance moyenne"
+msgstr ""
+
+#: apps/documents/presenters.py:32
+msgid "Confiance faible"
+msgstr ""
+
+#: apps/documents/presenters.py:46 apps/recruitment/presenters.py:69
+msgid "en cours"
+msgstr ""
+
+#: apps/documents/presenters.py:100
+#: templates/recruitment/_spontanees_resultats.html:43
+msgid "CV"
+msgstr ""
+
+#: apps/documents/presenters.py:101
+msgid "Diplôme"
+msgstr ""
+
+#: apps/documents/presenters.py:102
+msgid "Attestation de travail"
+msgstr ""
+
+#: apps/documents/presenters.py:103
+msgid "Autre document"
 msgstr ""
 
 #: apps/evaluation/anomalies/presentation.py:21
-msgid "Autre compte candidat rapproché"
+msgid "Autre compte candidat dans le même concours"
 msgstr ""
 
 #: apps/evaluation/anomalies/presentation.py:23
+msgid "Autre compte candidat à la même offre"
+msgstr ""
+
+#: apps/evaluation/anomalies/presentation.py:24
+msgid "Autre compte candidat de même CIN"
+msgstr ""
+
+#: apps/evaluation/anomalies/presentation.py:25
+msgid "Autre compte candidat rapproché"
+msgstr ""
+
+#: apps/evaluation/anomalies/presentation.py:27
 msgid "Autre compte candidat rapproché par le téléphone seul"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:26
+#: apps/evaluation/anomalies/presentation.py:30
 msgid "Valeur de rapprochement partagée par de nombreux comptes"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:29
+#: apps/evaluation/anomalies/presentation.py:33
 msgid "Fichier identique à celui d’un autre compte candidat"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:31
+#: apps/evaluation/anomalies/presentation.py:35
 msgid "Fichier présent deux fois dans le dossier"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:33
+#: apps/evaluation/anomalies/presentation.py:37
 msgid "Fichier partagé par de nombreux comptes candidats"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:35
+#: apps/evaluation/anomalies/presentation.py:39
 msgid "Fin d’expérience avant le début"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:37
+#: apps/evaluation/anomalies/presentation.py:41
 msgid "Expérience commençant après la candidature"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:40
+#: apps/evaluation/anomalies/presentation.py:44
 msgid "Diplôme obtenu après la candidature"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:42
+#: apps/evaluation/anomalies/presentation.py:46
 msgid "Date d’expérience absente ou illisible"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:43
+#: apps/evaluation/anomalies/presentation.py:47
 msgid "Expériences qui se chevauchent"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:45
+#: apps/evaluation/anomalies/presentation.py:49
 msgid "Expérience antérieure au diplôme"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:48
+#: apps/evaluation/anomalies/presentation.py:52
 msgid "Titulaire de la pièce différent du candidat"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:50
+#: apps/evaluation/anomalies/presentation.py:54
 msgid "Niveau lu inférieur au niveau déclaré"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:52
+#: apps/evaluation/anomalies/presentation.py:56
 msgid "Spécialité lue différente de la déclaration"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:55
+#: apps/evaluation/anomalies/presentation.py:59
 msgid "Année d’obtention lue différente de la déclaration"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:57
+#: apps/evaluation/anomalies/presentation.py:61
 msgid "Période attestée différente de la déclaration"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:59
+#: apps/evaluation/anomalies/presentation.py:62
+msgid "Pièce non lue automatiquement — à vérifier"
+msgstr ""
+
+#: apps/evaluation/anomalies/presentation.py:64
+msgid "Pages non lues automatiquement — à vérifier"
+msgstr ""
+
+#: apps/evaluation/anomalies/presentation.py:67
 #, python-format
 msgid "Pièce obligatoire manquante — %(piece)s"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:61
+#: apps/evaluation/anomalies/presentation.py:69
 msgid "email"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:62
+#: apps/evaluation/anomalies/presentation.py:70
 msgid "téléphone"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:63
+#: apps/evaluation/anomalies/presentation.py:71
 msgid "identité"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:64 apps/exports/candidatures.py:70
-#: templates/recruitment/candidature_detail.html:188
+#: apps/evaluation/anomalies/presentation.py:72 apps/exports/candidatures.py:70
+#: templates/recruitment/candidature_detail.html:192
 msgid "CIN"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:95
+#: apps/evaluation/anomalies/presentation.py:126
 msgid "Données déclarées"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:98
+#: apps/evaluation/anomalies/presentation.py:129
 #, python-format
 msgid "Compte rapproché par : %(c)s"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:104
+#: apps/evaluation/anomalies/presentation.py:133
+msgid "Lecture automatique des pièces"
+msgstr ""
+
+#: apps/evaluation/anomalies/presentation.py:137
 #, python-format
 msgid "Extraction du %(d)s, modèle %(m)s, prompt %(p)s, confiance %(c)s"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:115
+#: apps/evaluation/anomalies/presentation.py:148
 #, python-format
 msgid "Pièce : %(t)s (%(f)s)"
 msgstr ""
@@ -346,16 +509,16 @@ msgid ""
 "éligibles en lot, vous attestez les avoir examinés."
 msgstr ""
 
-#: apps/evaluation/services.py:208
+#: apps/evaluation/services.py:264
 msgid "Une décision est toujours prise par un utilisateur identifié."
 msgstr ""
 
-#: apps/evaluation/services.py:223
+#: apps/evaluation/services.py:279
 msgid ""
 "Une autre décision a été enregistrée entre-temps. La fiche a été actualisée."
 msgstr ""
 
-#: apps/evaluation/services.py:228
+#: apps/evaluation/services.py:284
 msgid "Le concours est terminé : aucune décision n'est possible."
 msgstr ""
 
@@ -368,22 +531,22 @@ msgid "Poste"
 msgstr ""
 
 #: apps/exports/candidatures.py:67 apps/recruitment/spontanee_views.py:27
-#: apps/recruitment/views.py:117
+#: apps/recruitment/views.py:119
 msgid "Date de candidature"
 msgstr ""
 
 #: apps/exports/candidatures.py:68
-#: templates/recruitment/candidature_detail.html:186
+#: templates/recruitment/candidature_detail.html:190
 msgid "Nom"
 msgstr ""
 
 #: apps/exports/candidatures.py:69
-#: templates/recruitment/candidature_detail.html:187
+#: templates/recruitment/candidature_detail.html:191
 msgid "Prénom"
 msgstr ""
 
 #: apps/exports/candidatures.py:71
-#: templates/recruitment/candidature_detail.html:189
+#: templates/recruitment/candidature_detail.html:193
 msgid "Date de naissance"
 msgstr ""
 
@@ -393,12 +556,12 @@ msgid "Email"
 msgstr ""
 
 #: apps/exports/candidatures.py:74
-#: templates/recruitment/candidature_detail.html:191
+#: templates/recruitment/candidature_detail.html:195
 msgid "Téléphone"
 msgstr ""
 
 #: apps/exports/candidatures.py:75 templates/recruitment/_offres_tableau.html:7
-#: templates/recruitment/candidature_detail.html:192
+#: templates/recruitment/candidature_detail.html:196
 #: templates/recruitment/offre_detail.html:16
 msgid "Ville"
 msgstr ""
@@ -453,11 +616,15 @@ msgid "Niveau d'études"
 msgstr ""
 
 #: apps/exports/candidatures.py:90
+#: templates/recruitment/_lecture_donnees.html:9
+#: templates/recruitment/_lecture_pieces.html:47
 #: templates/recruitment/candidature_detail.html:78
 msgid "Spécialité"
 msgstr ""
 
-#: apps/exports/candidatures.py:91 templates/recruitment/offre_detail.html:51
+#: apps/exports/candidatures.py:91
+#: templates/recruitment/_lecture_pieces.html:47
+#: templates/recruitment/offre_detail.html:51
 msgid "Expérience"
 msgstr ""
 
@@ -559,22 +726,22 @@ msgid ""
 "restreignez les filtres."
 msgstr ""
 
-#: apps/recruitment/anomalie_views.py:66
+#: apps/recruitment/anomalie_views.py:67
 msgid "La détection n’a pas pu aboutir. Réessayez dans quelques instants."
 msgstr ""
 
-#: apps/recruitment/anomalie_views.py:70
+#: apps/recruitment/anomalie_views.py:71
 #, python-format
 msgid ""
 "Détection effectuée : %(n)d nouvelle(s) anomalie(s), %(d)d marquée(s) « "
 "cause disparue »."
 msgstr ""
 
-#: apps/recruitment/anomalie_views.py:112
+#: apps/recruitment/anomalie_views.py:113
 msgid "Anomalie résolue."
 msgstr ""
 
-#: apps/recruitment/anomalie_views.py:115
+#: apps/recruitment/anomalie_views.py:116
 msgid "Anomalie rouverte."
 msgstr ""
 
@@ -605,6 +772,21 @@ msgstr ""
 
 #: apps/recruitment/filters.py:34
 msgid "Sans anomalie non résolue"
+msgstr ""
+
+#: apps/recruitment/lecture_views.py:53
+#, python-format
+msgid "%(n)d pièce(s) mise(s) en lecture"
+msgstr ""
+
+#: apps/recruitment/lecture_views.py:56
+#, python-format
+msgid "%(n)d déjà lue(s)"
+msgstr ""
+
+#: apps/recruitment/lecture_views.py:58
+#, python-format
+msgid "%(n)d lecture(s) déjà en cours"
 msgstr ""
 
 #: apps/recruitment/lot_presenters.py:32
@@ -798,8 +980,9 @@ msgstr ""
 msgid "Date manquante"
 msgstr ""
 
-#: apps/recruitment/presenters.py:69
-msgid "en cours"
+#: apps/recruitment/presenters.py:94
+#, python-format
+msgid "Pièce n° %(n)s"
 msgstr ""
 
 #: apps/recruitment/spontanee_views.py:28
@@ -820,11 +1003,11 @@ msgstr ""
 
 #: apps/recruitment/spontanee_views.py:31
 #: templates/recruitment/_spontanees_filtres.html:61
-#: templates/recruitment/candidature_detail.html:199
+#: templates/recruitment/candidature_detail.html:203
 msgid "Pièces"
 msgstr ""
 
-#: apps/recruitment/spontanee_views.py:32 apps/recruitment/views.py:118
+#: apps/recruitment/spontanee_views.py:32 apps/recruitment/views.py:120
 #: templates/dashboard/index.html:42
 #: templates/recruitment/_candidatures_filtres.html:16
 #: templates/recruitment/_offres_tableau.html:8
@@ -835,7 +1018,7 @@ msgstr ""
 msgid "Statut"
 msgstr ""
 
-#: apps/recruitment/spontanee_views.py:33 apps/recruitment/views.py:120
+#: apps/recruitment/spontanee_views.py:33 apps/recruitment/views.py:122
 #: templates/recruitment/_anomalies.html:5
 #: templates/recruitment/_candidatures_filtres.html:32
 #: templates/recruitment/_spontanees_filtres.html:69
@@ -856,47 +1039,47 @@ msgstr ""
 msgid "Non précisée"
 msgstr ""
 
-#: apps/recruitment/views.py:119
+#: apps/recruitment/views.py:121
 #: templates/recruitment/_candidatures_filtres.html:24
 msgid "Verdict d’éligibilité"
 msgstr ""
 
-#: apps/recruitment/views.py:333 apps/recruitment/views.py:335
+#: apps/recruitment/views.py:350 apps/recruitment/views.py:352
 msgid "Décision enregistrée."
 msgstr ""
 
-#: apps/recruitment/views.py:377
+#: apps/recruitment/views.py:397
 msgid ""
 "La source des pièces est momentanément indisponible. Réessayez dans quelques "
 "instants."
 msgstr ""
 
-#: apps/recruitment/views.py:379
+#: apps/recruitment/views.py:399
 msgid "Fichier introuvable à la source."
 msgstr ""
 
-#: apps/recruitment/views.py:380
+#: apps/recruitment/views.py:400
 msgid "Le fichier reçu est vide."
 msgstr ""
 
-#: apps/recruitment/views.py:382
+#: apps/recruitment/views.py:402
 msgid ""
 "Aperçu impossible : le contenu ne correspond pas à un type affichable. "
 "Utilisez « Télécharger »."
 msgstr ""
 
-#: apps/recruitment/views.py:386
+#: apps/recruitment/views.py:406
 msgid ""
 "Le fichier a été modifié à la source depuis sa réception (empreinte "
 "différente). Une anomalie a été enregistrée. Vous pouvez le télécharger pour "
 "l’examiner."
 msgstr ""
 
-#: apps/recruitment/views.py:389
+#: apps/recruitment/views.py:409
 msgid "Pièce introuvable."
 msgstr ""
 
-#: apps/recruitment/views.py:488
+#: apps/recruitment/views.py:508
 #, python-format
 msgid ""
 "Pièce trop volumineuse pour la visionneuse (taille : %(taille)s Mo ; "
@@ -1679,19 +1862,23 @@ msgid "Souhaits du candidat"
 msgstr ""
 
 #: templates/recruitment/_fiche_spontanee.html:12
+#: templates/recruitment/_lecture_donnees.html:8
+#: templates/recruitment/_lecture_donnees.html:9
+#: templates/recruitment/_lecture_donnees.html:10
+#: templates/recruitment/_lecture_donnees.html:21
 #: templates/recruitment/candidature_detail.html:75
 #: templates/recruitment/candidature_detail.html:77
 #: templates/recruitment/candidature_detail.html:78
 #: templates/recruitment/candidature_detail.html:79
 #: templates/recruitment/candidature_detail.html:80
 #: templates/recruitment/candidature_detail.html:105
-#: templates/recruitment/candidature_detail.html:186
-#: templates/recruitment/candidature_detail.html:187
-#: templates/recruitment/candidature_detail.html:188
-#: templates/recruitment/candidature_detail.html:189
 #: templates/recruitment/candidature_detail.html:190
 #: templates/recruitment/candidature_detail.html:191
 #: templates/recruitment/candidature_detail.html:192
+#: templates/recruitment/candidature_detail.html:193
+#: templates/recruitment/candidature_detail.html:194
+#: templates/recruitment/candidature_detail.html:195
+#: templates/recruitment/candidature_detail.html:196
 msgid "Non renseigné"
 msgstr ""
 
@@ -1769,6 +1956,129 @@ msgstr[5] ""
 
 #: templates/recruitment/_fiche_spontanee.html:59
 msgid "Aucune autre candidature"
+msgstr ""
+
+#: templates/recruitment/_lecture_donnees.html:4
+msgid "Formation lue"
+msgstr ""
+
+#: templates/recruitment/_lecture_donnees.html:9
+#: templates/recruitment/candidature_detail.html:77
+msgid "Niveau"
+msgstr ""
+
+#: templates/recruitment/_lecture_donnees.html:10
+#: templates/recruitment/candidature_detail.html:79
+msgid "Établissement"
+msgstr ""
+
+#: templates/recruitment/_lecture_donnees.html:10
+#: templates/recruitment/candidature_detail.html:80
+msgid "Année"
+msgstr ""
+
+#: templates/recruitment/_lecture_donnees.html:17
+msgid "Expériences lues"
+msgstr ""
+
+#: templates/recruitment/_lecture_donnees.html:28
+msgid "Aucune formation ni expérience trouvée dans la pièce."
+msgstr ""
+
+#: templates/recruitment/_lecture_donnees.html:30
+msgid "Remarques de l’IA"
+msgstr ""
+
+#: templates/recruitment/_lecture_etat.html:13
+msgid ""
+"IA non configurée : la lecture des pièces est indisponible. L’administrateur "
+"doit renseigner la clé de l’API Claude (ANTHROPIC_API_KEY)."
+msgstr ""
+
+#: templates/recruitment/_lecture_etat.html:19
+msgid "Lire les pièces"
+msgstr ""
+
+#: templates/recruitment/_lecture_etat.html:20
+msgid "Relire"
+msgstr ""
+
+#: templates/recruitment/_lecture_etat.html:21
+msgid "Lecture en cours…"
+msgstr ""
+
+#: templates/recruitment/_lecture_etat.html:23
+msgid "État de lecture des pièces"
+msgstr ""
+
+#: templates/recruitment/_lecture_etat.html:30
+#, python-format
+msgid "le %(date)s · %(methode)s · %(modele)s · prompt v%(version)s"
+msgstr ""
+
+#: templates/recruitment/_lecture_etat.html:32
+msgid "Dernière relecture"
+msgstr ""
+
+#: templates/recruitment/_lecture_etat.html:37
+msgid "Actualiser la fiche pour voir les données extraites"
+msgstr ""
+
+#: templates/recruitment/_lecture_etat.html:40
+msgid ""
+"Aucune pièce lisible par l’IA (CV, diplôme, attestation de travail, dossier "
+"combiné)."
+msgstr ""
+
+#: templates/recruitment/_lecture_pieces.html:5
+msgid "Lecture des pièces (IA)"
+msgstr ""
+
+#: templates/recruitment/_lecture_pieces.html:17
+msgid "Données extraites illisibles : relancer la lecture."
+msgstr ""
+
+#: templates/recruitment/_lecture_pieces.html:23
+#, python-format
+msgid "page %(p)s"
+msgstr ""
+
+#: templates/recruitment/_lecture_pieces.html:23
+#, python-format
+msgid "pages %(a)s à %(b)s"
+msgstr ""
+
+#: templates/recruitment/_lecture_pieces.html:26
+msgid "Document non utilisé pour l’éligibilité"
+msgstr ""
+
+#: templates/recruitment/_lecture_pieces.html:34
+#, python-format
+msgid "Pages numérisées non lues par l’IA : %(pages)s — vérification humaine."
+msgstr ""
+
+#: templates/recruitment/_lecture_pieces.html:44
+msgid "Écarts entre le déclaré et les pièces"
+msgstr ""
+
+#: templates/recruitment/_lecture_pieces.html:47
+msgid "Niveau d’études"
+msgstr ""
+
+#: templates/recruitment/_lecture_pieces.html:48
+#, python-format
+msgid "déclaré « %(declare)s », pièces « %(pieces)s »"
+msgstr ""
+
+#: templates/recruitment/_lecture_pieces.html:55
+msgid "Aucun écart constaté entre le déclaré et les pièces lues."
+msgstr ""
+
+#: templates/recruitment/_lecture_pieces.html:58
+msgid ""
+"Données extraites par IA, à vérifier sur la pièce. Un écart ou une lecture "
+"peu fiable place le critère concerné « à vérifier » ; l’IA ne rend jamais "
+"seule une candidature non éligible."
 msgstr ""
 
 #: templates/recruitment/_lot_barre.html:8
@@ -2156,10 +2466,6 @@ msgstr[3] ""
 msgstr[4] ""
 msgstr[5] ""
 
-#: templates/recruitment/_spontanees_resultats.html:43
-msgid "CV"
-msgstr ""
-
 #: templates/recruitment/_spontanees_resultats.html:44
 #, python-format
 msgid "%(n)s pièce"
@@ -2177,7 +2483,7 @@ msgid "Pièce %(n)s sur %(total)s"
 msgstr ""
 
 #: templates/recruitment/_visionneuse.html:8
-#: templates/recruitment/candidature_detail.html:210
+#: templates/recruitment/candidature_detail.html:214
 msgid "anomalie"
 msgstr ""
 
@@ -2186,7 +2492,7 @@ msgid "Taille inconnue"
 msgstr ""
 
 #: templates/recruitment/_visionneuse.html:11
-#: templates/recruitment/candidature_detail.html:214
+#: templates/recruitment/candidature_detail.html:218
 msgid "reçue le"
 msgstr ""
 
@@ -2315,18 +2621,6 @@ msgstr ""
 msgid "Formation déclarée"
 msgstr ""
 
-#: templates/recruitment/candidature_detail.html:77
-msgid "Niveau"
-msgstr ""
-
-#: templates/recruitment/candidature_detail.html:79
-msgid "Établissement"
-msgstr ""
-
-#: templates/recruitment/candidature_detail.html:80
-msgid "Année"
-msgstr ""
-
 #: templates/recruitment/candidature_detail.html:98
 msgid "Expérience non renseignée"
 msgstr ""
@@ -2358,19 +2652,27 @@ msgstr ""
 msgid "Critères d’éligibilité"
 msgstr ""
 
-#: templates/recruitment/candidature_detail.html:143
+#: templates/recruitment/candidature_detail.html:140
+msgid "déclaratif (CV seul)"
+msgstr ""
+
+#: templates/recruitment/candidature_detail.html:141
+msgid "extrait non sourcé"
+msgstr ""
+
+#: templates/recruitment/candidature_detail.html:146
 msgid "Attendu"
 msgstr ""
 
-#: templates/recruitment/candidature_detail.html:144
+#: templates/recruitment/candidature_detail.html:147
 msgid "Constaté"
 msgstr ""
 
-#: templates/recruitment/candidature_detail.html:145
+#: templates/recruitment/candidature_detail.html:148
 msgid "Raison"
 msgstr ""
 
-#: templates/recruitment/candidature_detail.html:155
+#: templates/recruitment/candidature_detail.html:158
 #, python-format
 msgid "%(n)s vérification précédente"
 msgid_plural "%(n)s vérifications précédentes"
@@ -2381,11 +2683,11 @@ msgstr[3] ""
 msgstr[4] ""
 msgstr[5] ""
 
-#: templates/recruitment/candidature_detail.html:158
+#: templates/recruitment/candidature_detail.html:161
 msgid "moteur"
 msgstr ""
 
-#: templates/recruitment/candidature_detail.html:161
+#: templates/recruitment/candidature_detail.html:164
 #, python-format
 msgid "%(n)s vérification plus ancienne n’est pas affichée."
 msgid_plural "%(n)s vérifications plus anciennes ne sont pas affichées."
@@ -2396,35 +2698,35 @@ msgstr[3] ""
 msgstr[4] ""
 msgstr[5] ""
 
-#: templates/recruitment/candidature_detail.html:165
+#: templates/recruitment/candidature_detail.html:168
 msgid "Éligibilité non encore vérifiée"
 msgstr ""
 
-#: templates/recruitment/candidature_detail.html:167
+#: templates/recruitment/candidature_detail.html:170
 msgid "Score sur grille : non disponible"
 msgstr ""
 
-#: templates/recruitment/candidature_detail.html:183
+#: templates/recruitment/candidature_detail.html:187
 msgid "Identité et contacts"
 msgstr ""
 
-#: templates/recruitment/candidature_detail.html:190
+#: templates/recruitment/candidature_detail.html:194
 msgid "Email"
 msgstr ""
 
-#: templates/recruitment/candidature_detail.html:218
+#: templates/recruitment/candidature_detail.html:222
 msgid "Consulter"
 msgstr ""
 
-#: templates/recruitment/candidature_detail.html:223
+#: templates/recruitment/candidature_detail.html:227
 msgid "Aucune pièce reçue"
 msgstr ""
 
-#: templates/recruitment/candidature_detail.html:234
+#: templates/recruitment/candidature_detail.html:238
 msgid "Consultations de ce dossier"
 msgstr ""
 
-#: templates/recruitment/candidature_detail.html:238
+#: templates/recruitment/candidature_detail.html:242
 msgid "Voir qui a consulté ce dossier"
 msgstr ""
 
@@ -2569,282 +2871,4 @@ msgid ""
 "Candidatures déposées sur le site sans viser un poste de concours ni une "
 "offre d’emploi. Qualifiez-les : conserver au vivier ou rejeter, toujours "
 "avec un motif."
-msgstr ""
-
-#: apps/documents/lecture.py:57
-msgid "IA non configurée"
-msgstr ""
-
-#: apps/documents/lecture.py:58
-msgid "Lecture refusée par l’IA"
-msgstr ""
-
-#: apps/documents/lecture.py:59
-msgid "Réponse de l’IA invalide"
-msgstr ""
-
-#: apps/documents/lecture.py:60
-msgid "IA momentanément indisponible"
-msgstr ""
-
-#: apps/documents/lecture.py:61
-msgid "Erreur lors de l’appel à l’IA"
-msgstr ""
-
-#: apps/documents/lecture.py:62
-msgid "Fichier introuvable à la source"
-msgstr ""
-
-#: apps/documents/lecture.py:63
-msgid "Source des pièces momentanément indisponible"
-msgstr ""
-
-#: apps/documents/lecture.py:64
-msgid "Le fichier reçu est vide"
-msgstr ""
-
-#: apps/documents/lecture.py:65
-msgid "Pièce trop volumineuse pour la lecture IA : vérification humaine"
-msgstr ""
-
-#: apps/documents/lecture.py:66
-msgid "Image de plus de 5 Mo : vérification humaine"
-msgstr ""
-
-#: apps/documents/lecture.py:67
-msgid "PDF trop long pour la lecture IA : vérification humaine"
-msgstr ""
-
-#: apps/documents/lecture.py:68
-msgid "Texte trop long pour la lecture IA : vérification humaine"
-msgstr ""
-
-#: apps/documents/lecture.py:69
-msgid "Format non lu automatiquement : à traiter par un humain"
-msgstr ""
-
-#: apps/documents/lecture.py:70
-msgid ""
-"Document Word illisible (endommagé ou trop volumineux une fois décompressé)"
-msgstr ""
-
-#: apps/documents/lecture.py:71
-msgid "Image illisible"
-msgstr ""
-
-#: apps/documents/lecture.py:72
-msgid "PDF illisible (protégé ou endommagé)"
-msgstr ""
-
-#: apps/documents/lecture.py:74
-msgid ""
-"Scan : lecture IA désactivée (pseudonymisation impossible) — vérification "
-"humaine"
-msgstr ""
-
-#: apps/documents/lecture.py:77
-msgid ""
-"Contenu modifié à la source (empreinte différente) : anomalie enregistrée"
-msgstr ""
-
-#: apps/documents/lecture.py:79
-msgid "File de traitement indisponible"
-msgstr ""
-
-#: apps/documents/lecture.py:80
-msgid "Lecture interrompue (délai dépassé)"
-msgstr ""
-
-#: apps/documents/lecture.py:216
-msgid "Lecture des pièces non disponible pour une candidature spontanée."
-msgstr ""
-
-#: apps/documents/presenters.py:21
-msgid "Non lue"
-msgstr ""
-
-#: apps/documents/presenters.py:22
-msgid "Lecture en cours"
-msgstr ""
-
-#: apps/documents/presenters.py:23
-msgid "Lue"
-msgstr ""
-
-#: apps/documents/presenters.py:24
-msgid "Obsolète (pièce modifiée depuis la lecture)"
-msgstr ""
-
-#: apps/documents/presenters.py:25
-msgid "Échec"
-msgstr ""
-
-#: apps/documents/presenters.py:26
-msgid "Ignorée"
-msgstr ""
-
-#: apps/documents/presenters.py:30
-msgid "Confiance élevée"
-msgstr ""
-
-#: apps/documents/presenters.py:31
-msgid "Confiance moyenne"
-msgstr ""
-
-#: apps/documents/presenters.py:32
-msgid "Confiance faible"
-msgstr ""
-
-#: apps/documents/presenters.py:101
-msgid "Diplôme"
-msgstr ""
-
-#: apps/documents/presenters.py:102
-msgid "Attestation de travail"
-msgstr ""
-
-#: apps/documents/presenters.py:103
-msgid "Autre document"
-msgstr ""
-
-#: apps/recruitment/lecture_views.py:51
-#, python-format
-msgid "%(n)d pièce(s) mise(s) en lecture"
-msgstr ""
-
-#: apps/recruitment/lecture_views.py:54
-#, python-format
-msgid "%(n)d déjà lue(s)"
-msgstr ""
-
-#: apps/recruitment/lecture_views.py:56
-#, python-format
-msgid "%(n)d lecture(s) déjà en cours"
-msgstr ""
-
-#: apps/recruitment/presenters.py:94
-#, python-format
-msgid "Pièce n° %(n)s"
-msgstr ""
-
-#: templates/recruitment/_lecture_donnees.html:4
-msgid "Formation lue"
-msgstr ""
-
-#: templates/recruitment/_lecture_donnees.html:17
-msgid "Expériences lues"
-msgstr ""
-
-#: templates/recruitment/_lecture_donnees.html:28
-msgid "Aucune formation ni expérience trouvée dans la pièce."
-msgstr ""
-
-#: templates/recruitment/_lecture_donnees.html:30
-msgid "Remarques de l’IA"
-msgstr ""
-
-#: templates/recruitment/_lecture_etat.html:13
-msgid ""
-"IA non configurée : la lecture des pièces est indisponible. L’administrateur "
-"doit renseigner la clé de l’API Claude (ANTHROPIC_API_KEY)."
-msgstr ""
-
-#: templates/recruitment/_lecture_etat.html:19
-msgid "Lire les pièces"
-msgstr ""
-
-#: templates/recruitment/_lecture_etat.html:20
-msgid "Relire"
-msgstr ""
-
-#: templates/recruitment/_lecture_etat.html:21
-msgid "Lecture en cours…"
-msgstr ""
-
-#: templates/recruitment/_lecture_etat.html:23
-msgid "État de lecture des pièces"
-msgstr ""
-
-#: templates/recruitment/_lecture_etat.html:30
-#, python-format
-msgid "le %(date)s · %(methode)s · %(modele)s · prompt v%(version)s"
-msgstr ""
-
-#: templates/recruitment/_lecture_etat.html:32
-msgid "Dernière relecture"
-msgstr ""
-
-#: templates/recruitment/_lecture_etat.html:37
-msgid "Actualiser la fiche pour voir les données extraites"
-msgstr ""
-
-#: templates/recruitment/_lecture_etat.html:40
-msgid ""
-"Aucune pièce lisible par l’IA (CV, diplôme, attestation de travail, dossier "
-"combiné)."
-msgstr ""
-
-#: templates/recruitment/_lecture_pieces.html:5
-msgid "Lecture des pièces (IA)"
-msgstr ""
-
-#: templates/recruitment/_lecture_pieces.html:17
-msgid "Données extraites illisibles : relancer la lecture."
-msgstr ""
-
-#: templates/recruitment/_lecture_pieces.html:23
-#, python-format
-msgid "page %(p)s"
-msgstr ""
-
-#: templates/recruitment/_lecture_pieces.html:23
-#, python-format
-msgid "pages %(a)s à %(b)s"
-msgstr ""
-
-#: templates/recruitment/_lecture_pieces.html:26
-msgid "Document non utilisé pour l’éligibilité"
-msgstr ""
-
-#: templates/recruitment/_lecture_pieces.html:34
-#, python-format
-msgid "Pages numérisées non lues par l’IA : %(pages)s — vérification humaine."
-msgstr ""
-
-#: templates/recruitment/_lecture_pieces.html:44
-msgid "Écarts entre le déclaré et les pièces"
-msgstr ""
-
-#: templates/recruitment/_lecture_pieces.html:47
-msgid "Niveau d’études"
-msgstr ""
-
-#: templates/recruitment/_lecture_pieces.html:48
-#, python-format
-msgid "déclaré « %(declare)s », pièces « %(pieces)s »"
-msgstr ""
-
-#: templates/recruitment/_lecture_pieces.html:55
-msgid "Aucun écart constaté entre le déclaré et les pièces lues."
-msgstr ""
-
-#: templates/recruitment/_lecture_pieces.html:58
-msgid ""
-"Données extraites par IA, à vérifier sur la pièce. Un écart ou une lecture "
-"peu fiable place le critère concerné « à vérifier » ; l’IA ne rend jamais "
-"seule une candidature non éligible."
-msgstr ""
-
-#: apps/documents/lecture.py
-msgid ""
-"Image aux dimensions excessives (plus de 8000 × 8000 pixels) : vérification "
-"humaine"
-msgstr ""
-
-#: templates/recruitment/candidature_detail.html
-msgid "déclaratif (CV seul)"
-msgstr ""
-
-#: templates/recruitment/candidature_detail.html
-msgid "extrait non sourcé"
 msgstr ""
