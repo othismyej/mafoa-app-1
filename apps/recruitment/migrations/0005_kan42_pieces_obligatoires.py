@@ -30,7 +30,7 @@ def remplir_cin_normalise(apps, schema_editor):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("recruitment", "0003_kan39_candidatures_spontanees"),
+        ("recruitment", "0004_piece_type_dossier"),
     ]
 
     operations = [

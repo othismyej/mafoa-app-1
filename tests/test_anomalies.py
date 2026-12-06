@@ -1625,7 +1625,7 @@ def test_migration_0004_sans_code_applicatif_vivant():
     from apps.recruitment.normalization import normalize_cin
 
     migration = importlib.import_module(
-        "apps.recruitment.migrations.0004_kan42_pieces_obligatoires"
+        "apps.recruitment.migrations.0005_kan42_pieces_obligatoires"
     )
     source = inspect.getsource(migration)
     assert "import apps.recruitment.normalization" not in source

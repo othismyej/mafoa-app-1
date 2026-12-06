@@ -8,7 +8,7 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ("evaluation", "0005_kan39_candidatures_spontanees"),
-        ("recruitment", "0004_kan42_pieces_obligatoires"),
+        ("recruitment", "0005_kan42_pieces_obligatoires"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
