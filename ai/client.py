@@ -32,6 +32,8 @@ class PieceJointe(TypedDict):
 
 
 # transport(model, system, user_text, schema[, attachments=[...]]) -> (instance, usage dict)
+# ``usage`` : ``input_tokens``, ``output_tokens`` et, si connus, ``model`` (modèle réellement
+# utilisé) et ``fallback`` (repli côté serveur).
 Transport = Callable[..., tuple[BaseModel, dict[str, Any]]]
 
 # Codes d'erreur (KAN-41) : affichés sur la fiche via ``apps.documents``.
@@ -121,8 +123,9 @@ def anthropic_transport(
     except (anthropic.RateLimitError, anthropic.APIConnectionError) as exc:
         raise AIError(type(exc).__name__, code=INDISPONIBLE) from exc
     except anthropic.APIStatusError as exc:
+        # Statut HTTP seulement : le message du service pourrait citer l'entrée.
         code = INDISPONIBLE if exc.status_code >= 500 else ERREUR
-        raise AIError(f"{exc.status_code}: {exc.message}", code=code) from exc
+        raise AIError(f"Erreur HTTP {exc.status_code} du service.", code=code) from exc
     if response.stop_reason == "refusal":
         raise AIRefusal("Le modèle a refusé de traiter la demande.")
     if response.parsed_output is None:
@@ -132,8 +135,39 @@ def anthropic_transport(
     usage = {
         "input_tokens": response.usage.input_tokens,
         "output_tokens": response.usage.output_tokens,
+        # Modèle qui a réellement servi la réponse (différent du modèle demandé après un repli).
+        "model": response.model,
+        "fallback": _repli_utilise(response),
     }
     return response.parsed_output, usage
+
+
+def _repli_utilise(response) -> bool:
+    """Le repli côté serveur a-t-il servi la réponse ? (bloc ``fallback`` ou itération
+    ``fallback_message`` dans ``usage.iterations``)."""
+    iterations = getattr(response.usage, "iterations", None) or []
+    if any(getattr(it, "type", None) == "fallback_message" for it in iterations):
+        return True
+    return any(getattr(b, "type", None) == "fallback" for b in response.content or [])
+
+
+def erreur_journalisable(exc: BaseException) -> str:
+    """Description d'une erreur sans aucune valeur d'entrée ni de sortie (``AppelIA.erreur``).
+
+    Une ``ValidationError`` Pydantic n'expose que l'emplacement et le type de chaque erreur
+    (jamais ``input`` ni le message, qui peuvent citer le contenu) ; une erreur du client IA,
+    son code et son message (rédigés ici, sans contenu) ; toute autre exception, son type seul.
+    """
+    if isinstance(exc, ValidationError):
+        erreurs = [
+            {"loc": ".".join(str(x) for x in e["loc"]), "type": e["type"]}
+            for e in exc.errors(include_input=False, include_url=False, include_context=False)
+        ]
+        detail = "; ".join(f"{e['loc'] or '(racine)'} : {e['type']}" for e in erreurs[:50])
+        return f"ValidationError ({len(erreurs)} erreur(s)) : {detail}"[:2000]
+    if isinstance(exc, AIError):
+        return f"{type(exc).__name__} [{exc.code}] : {exc}"[:2000]
+    return type(exc).__name__
 
 
 def _description_piece_jointe(a: PieceJointe) -> dict:
@@ -165,9 +199,14 @@ class AIClient:
         known_names: list[str] | None = None,
         known_values: dict[str, list[str]] | None = None,
         attachments: list[PieceJointe] | None = None,
+        piece_id: int | None = None,
+        candidature_id: int | None = None,
     ) -> tuple[T, AppelIA]:
         """Appel à sortie structurée. ``attachments`` : contenu envoyé à la vision (non
-        pseudonymisable : l'appel est alors tracé ``pseudonymise=False``, sans le contenu)."""
+        pseudonymisable : l'appel est alors tracé ``pseudonymise=False``, sans le contenu).
+
+        ``piece_id`` / ``candidature_id`` rattachent la trace au dossier : elle est supprimée
+        avec la pièce ou la candidature (purge, KAN-31)."""
         pseudo = Pseudonymizer()
         sent_text = (
             pseudo.pseudonymize(user_text, known_names, known_values)
@@ -181,6 +220,9 @@ class AIClient:
         appel = AppelIA(
             tache=task,
             modele=self.model,
+            modele_demande=self.model,
+            piece_id=piece_id,
+            candidature_id=candidature_id,
             prompt_nom=prompt.name,
             prompt_version=prompt.version,
             pseudonymise=self.pseudonymize and not attachments,
@@ -196,7 +238,7 @@ class AIClient:
             result = schema.model_validate(result.model_dump())
         except Exception as exc:
             appel.statut = AppelIA.Statut.ERREUR
-            appel.erreur = f"{type(exc).__name__}: {exc}"[:2000]
+            appel.erreur = erreur_journalisable(exc)
             appel.duree_ms = int((time.monotonic() - started) * 1000)
             appel.save()
             if isinstance(exc, AIError):
@@ -204,7 +246,7 @@ class AIClient:
             elif isinstance(exc, ValidationError):
                 error = AIError("Réponse de l'IA invalide.", code=SORTIE_INVALIDE)
             else:
-                error = AIError(str(exc))
+                error = AIError(f"Erreur inattendue ({type(exc).__name__}).")
             error.appel = appel
             if error is exc:
                 raise
@@ -215,6 +257,8 @@ class AIClient:
         appel.duree_ms = int((time.monotonic() - started) * 1000)
         appel.tokens_entree = usage.get("input_tokens")
         appel.tokens_sortie = usage.get("output_tokens")
+        appel.modele = usage.get("model") or self.model
+        appel.repli = bool(usage.get("fallback")) or appel.modele != self.model
         appel.save()
 
         if self.pseudonymize and pseudo.mapping:

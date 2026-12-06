@@ -16,6 +16,7 @@ from __future__ import annotations
 import io
 import logging
 import re
+import warnings
 from dataclasses import dataclass, field
 from datetime import timedelta
 
@@ -26,7 +27,12 @@ from django.utils.translation import gettext_lazy as _
 
 from ai.client import AIClient, AIError, PieceJointe, ia_configuree
 from ai.prompts import Prompt, load_prompt
-from ai.schemas import LectureDossier
+from ai.schemas import (
+    LectureAttestation,
+    LectureCV,
+    LectureDiplome,
+    LectureDossier,
+)
 from apps.audit.models import AuditAction
 from apps.audit.services import log
 from apps.recruitment import pieces as pieces_service
@@ -48,6 +54,8 @@ PROMPTS: dict[str, tuple[str, str]] = {
 PAGE_TEXTE_MIN_CARACTERES = 20
 #: Limite de l'API pour une image (règle 6).
 IMAGE_MAX_BYTES = 5 * 1024 * 1024
+#: Dimensions maximales d'une page TIFF, contrôlées avant toute conversion (bombe d'image).
+IMAGE_MAX_DIMENSION = 8000
 
 ACTEUR_SYNC = "système (lecture après synchronisation)"
 ACTEUR_TACHE = "système (lecture des pièces)"
@@ -71,6 +79,9 @@ MOTIFS = {
         "Document Word illisible (endommagé ou trop volumineux une fois décompressé)"
     ),
     "image_illisible": _("Image illisible"),
+    "image_trop_grande": _(
+        "Image aux dimensions excessives (plus de 8000 × 8000 pixels) : vérification humaine"
+    ),
     "pdf_illisible": _("PDF illisible (protégé ou endommagé)"),
     "vision_non_autorisee": _(
         "Scan : lecture IA désactivée (pseudonymisation impossible) — vérification humaine"
@@ -182,7 +193,7 @@ def mettre_en_file(
         prompt = prompt_pour(piece.type)
         with transaction.atomic():
             Piece.objects.select_for_update().only("pk").get(pk=piece.pk)
-            attente = piece.extractions.filter(statut=Extraction.Statut.EN_ATTENTE)
+            attente = piece.extractions.filter(statut__in=Extraction.STATUTS_OUVERTS)
             if attente.filter(created_at__gte=limite).exists():
                 rapport.en_cours.append(piece.pk)
                 continue
@@ -286,7 +297,10 @@ class TextePdf:
 
 
 def texte_pdf(content: bytes) -> TextePdf:
-    """Texte extrait de chaque page d'un PDF (``pypdf``)."""
+    """Texte extrait de chaque page d'un PDF (``pypdf``).
+
+    Le nombre de pages est contrôlé (``AI_PDF_MAX_PAGES``) **avant** toute extraction de texte,
+    quelle que soit la méthode qui suivra (règle 6)."""
     from pypdf import PdfReader
     from pypdf.errors import PdfReadError
 
@@ -294,6 +308,8 @@ def texte_pdf(content: bytes) -> TextePdf:
         reader = PdfReader(io.BytesIO(content))
         if reader.is_encrypted and not reader.decrypt(""):
             raise _echec("pdf_illisible")
+        if len(reader.pages) > settings.AI_PDF_MAX_PAGES:
+            raise _ignoree("trop_de_pages")
         pages = [(page.extract_text() or "") for page in reader.pages]
     except _Arret:
         raise
@@ -308,6 +324,11 @@ def _noms_connus(piece: Piece) -> tuple[list[str], dict[str, list[str]]]:
     noms = [cand.nom, cand.prenom]
     noms += [m for n in (cand.nom, cand.prenom) for m in re.split(r"[\s-]+", n or "") if len(m) > 2]
     valeurs: dict[str, list[str]] = {}
+    # Identifiants connus du candidat, masqués même sous une forme que les motifs ne
+    # reconnaissent pas (casse, séparateurs).
+    for kind, value in (("CIN", cand.cin), ("EMAIL", cand.email), ("TEL", cand.telephone)):
+        if value and value.strip():
+            valeurs.setdefault(kind, []).append(value.strip())
     if cand.date_naissance:
         d = cand.date_naissance
         valeurs["NAISSANCE"] = [
@@ -348,6 +369,24 @@ CONSIGNE_TEXTE = (
     "Voici le texte extrait de la pièce (type : {type}). Extrais les informations demandées.\n"
     "<document>\n{texte}\n</document>"
 )
+#: Balise de délimitation (ouvrante ou fermante, toute casse, espaces, attributs, forme
+#: échappée HTML) : neutralisée dans le texte de la pièce pour qu'un document ne puisse pas
+#: « fermer » le bloc et glisser des consignes (injection de prompt).
+_BALISE_DOCUMENT = re.compile(
+    r"(?:<|&lt;|＜|‹)\s*(/?)\s*document\b[^>\n]{0,200}?(?:>|&gt;|＞|›)", re.IGNORECASE
+)
+
+
+def neutraliser_balises(texte: str) -> str:
+    """Remplace toute balise ``<document>`` / ``</document>`` (et variantes) par un repère
+    inerte ``[balise document retirée]``."""
+    return _BALISE_DOCUMENT.sub("[balise document retirée]", texte)
+
+
+def consigne_texte(libelle: str, texte: str) -> str:
+    return CONSIGNE_TEXTE.format(type=libelle, texte=neutraliser_balises(texte))
+
+
 CONSIGNE_VISION = (
     "La pièce jointe (type : {type}) est un document numérisé ou une image. Si plusieurs images "
     "sont jointes, ce sont les pages du document, dans l'ordre (page 1, page 2…). "
@@ -437,21 +476,35 @@ def texte_docx(content: bytes) -> str:
 
 
 def pages_tiff(content: bytes) -> list[bytes]:
-    """Pages d'un TIFF converties en PNG (Pillow, local), pour la vision."""
+    """Pages d'un TIFF converties en PNG (Pillow, local), pour la vision.
+
+    Protection contre les bombes d'image : nombre de pages et dimensions de **chaque** page
+    contrôlés sur l'en-tête, avant tout décodage ni conversion (``IMAGE_MAX_DIMENSION``) ; un
+    avertissement ``DecompressionBombWarning`` de Pillow est traité comme une erreur."""
     from PIL import Image, UnidentifiedImageError
 
     pages = []
     try:
-        with Image.open(io.BytesIO(content)) as img:
-            for i in range(getattr(img, "n_frames", 1)):
-                if i >= settings.AI_PDF_MAX_PAGES:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            with Image.open(io.BytesIO(content)) as img:
+                nb = getattr(img, "n_frames", 1)
+                if nb > settings.AI_PDF_MAX_PAGES:
                     raise _ignoree("trop_de_pages")
-                img.seek(i)
-                buf = io.BytesIO()
-                img.convert("RGB").save(buf, format="PNG")
-                pages.append(buf.getvalue())
+                for i in range(nb):  # en-têtes seulement : aucun pixel décodé
+                    img.seek(i)
+                    largeur, hauteur = img.size
+                    if largeur > IMAGE_MAX_DIMENSION or hauteur > IMAGE_MAX_DIMENSION:
+                        raise _ignoree("image_trop_grande", f"page {i + 1} : {largeur}×{hauteur}")
+                for i in range(nb):
+                    img.seek(i)
+                    buf = io.BytesIO()
+                    img.convert("RGB").save(buf, format="PNG")
+                    pages.append(buf.getvalue())
     except _Arret:
         raise
+    except Image.DecompressionBombWarning as exc:
+        raise _ignoree("image_trop_grande", type(exc).__name__) from exc
     except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError) as exc:
         raise _echec("image_illisible", type(exc).__name__) from exc
     return pages
@@ -464,12 +517,13 @@ def _texte_a_envoyer(texte: str, libelle: str, extraction: Extraction):
         raise _ignoree("texte_trop_long")
     extraction.methode = Extraction.Methode.PDF_TEXTE
     extraction.texte = texte
-    return CONSIGNE_TEXTE.format(type=libelle, texte=texte)
+    return consigne_texte(libelle, texte)
 
 
 def _preparer(piece: Piece, content: bytes, extraction: Extraction):
     """Méthode, texte à envoyer et pièces jointes (règles 4 à 6) ; renvoie aussi le nombre de
-    pages du document (contrôle des segments d'un dossier combiné)."""
+    pages du document (contrôle des segments d'un dossier combiné) et, en mode texte, le texte
+    de la pièce tel qu'envoyé (avant pseudonymisation), pour le contrôle des extraits cités."""
     fmt = detecter_format(content)
     libelle = piece.get_type_display()
     jointes: list[PieceJointe]
@@ -489,9 +543,8 @@ def _preparer(piece: Piece, content: bytes, extraction: Extraction):
             extraction.methode = Extraction.Methode.PDF_TEXTE
             extraction.texte = pdf.balise
             extraction.pages_non_lues = sans_texte
-            return CONSIGNE_TEXTE.format(type=libelle, texte=pdf.balise), None, nb_pages
-        if nb_pages > settings.AI_PDF_MAX_PAGES:
-            raise _ignoree("trop_de_pages")
+            texte = neutraliser_balises(pdf.balise)
+            return consigne_texte(libelle, pdf.balise), None, nb_pages, texte
         jointes = [{"media_type": pieces_service.PDF, "data": content}]
     elif fmt == "docx":
         # Word : texte extrait localement (aucun appel réseau), une seule « page » logique.
@@ -499,7 +552,7 @@ def _preparer(piece: Piece, content: bytes, extraction: Extraction):
         if texte is None:
             raise _ignoree("format_non_lu", "document Word sans texte (images seules)")
         extraction.methode = Extraction.Methode.DOCX_TEXTE
-        return texte, None, 1
+        return texte, None, 1, neutraliser_balises(extraction.texte)
     elif fmt in ("png", "jpeg"):
         nb_pages = 1
         if len(content) > IMAGE_MAX_BYTES:
@@ -517,14 +570,18 @@ def _preparer(piece: Piece, content: bytes, extraction: Extraction):
     extraction.methode = Extraction.Methode.VISION
     if not _vision_autorisee():
         raise _ignoree("vision_non_autorisee")
-    return CONSIGNE_VISION.format(type=libelle), jointes, nb_pages
+    return CONSIGNE_VISION.format(type=libelle), jointes, nb_pages, None
 
 
-def controler_segments(data, nb_pages: int) -> list[str]:
-    """Contrôle déterministe du découpage d'un dossier combiné (règle 9 bis)."""
+def controler_segments(data, nb_pages: int, pages_non_lues=()) -> list[str]:
+    """Contrôle déterministe du découpage d'un dossier combiné (règle 9 bis) : pages dans le
+    document, sans chevauchement, blocs conformes au type, et **toutes les pages couvertes** (par
+    un segment, ou signalées non lues) — un découpage vide ou partiel est rejeté."""
     if not isinstance(data, LectureDossier):
         return []
     erreurs = []
+    if not data.segments:
+        erreurs.append("aucun segment")
     blocs = {"cv": "cv", "diplome": "diplome", "attestation_travail": "attestation"}
     fin_precedente = 0
     for seg in sorted(data.segments, key=lambda x: x.page_debut):
@@ -542,7 +599,76 @@ def controler_segments(data, nb_pages: int) -> list[str]:
                 erreurs.append(
                     f"bloc « {bloc} » incohérent avec un segment « {seg.type_document} »"
                 )
+    couvertes = {p for seg in data.segments for p in range(seg.page_debut, seg.page_fin + 1)}
+    manquantes = sorted(set(range(1, nb_pages + 1)) - couvertes - set(pages_non_lues or ()))
+    if data.segments and manquantes:
+        erreurs.append("pages non classées : " + ", ".join(str(p) for p in manquantes))
     return erreurs
+
+
+# --------------------------------------------------------------------------------------
+# Extraits cités (règle 9 ter) : contrôle déterministe en mode texte
+# --------------------------------------------------------------------------------------
+
+_PREFIXE_PAGE = re.compile(r"^\s*p(?:age|\.)?\s*\d+(?:\s*[-–]\s*\d+)?\s*[:–—-]\s*", re.I)
+_ELLIPSE = re.compile(r"…|\.{3}|\[\.\.\.\]|\[…\]")
+_ANNEE = re.compile(r"^\s*(\d{4})-")
+
+
+def _normaliser(texte: str) -> str:
+    return _BLANCS.sub(" ", texte or "").strip().casefold()
+
+
+def extrait_source(extrait: str, texte_norm: str, valeurs_dates=()) -> bool:
+    """L'extrait (normalisé : blancs et casse) figure-t-il dans le texte envoyé ? Un repère de
+    page initial (« p. 3 : ») est ignoré ; une ellipse (« … ») sépare des fragments qui doivent
+    tous y figurer. L'année de chaque date ISO de ``valeurs_dates`` doit figurer dans l'extrait.
+    Un extrait vide n'est jamais sourcé."""
+    extrait = _PREFIXE_PAGE.sub("", extrait or "")
+    fragments = [_normaliser(f) for f in _ELLIPSE.split(extrait)]
+    fragments = [f for f in fragments if f]
+    if not fragments or not all(f in texte_norm for f in fragments):
+        return False
+    norm = _normaliser(extrait)
+    for valeur in valeurs_dates:
+        m = _ANNEE.match(valeur or "")
+        if m and m.group(1) not in norm:
+            return False
+    return True
+
+
+def _non_sources_document(data, texte_norm: str, prefixe: str = "") -> list[str]:
+    out = []
+    if isinstance(data, LectureCV):
+        for i, f in enumerate(data.formations):
+            if not extrait_source(f.extrait, texte_norm):
+                out.append(f"{prefixe}formations.{i}")
+        for i, x in enumerate(data.experiences):
+            if not extrait_source(x.extrait, texte_norm, (x.debut, x.fin)):
+                out.append(f"{prefixe}experiences.{i}")
+    elif isinstance(data, LectureDiplome):
+        if (data.intitule or data.niveau) and not extrait_source(data.extrait, texte_norm):
+            out.append(f"{prefixe}extrait")
+    elif isinstance(data, LectureAttestation):
+        for i, x in enumerate(data.periodes):
+            if not extrait_source(x.extrait, texte_norm, (x.debut, x.fin)):
+                out.append(f"{prefixe}periodes.{i}")
+    return out
+
+
+def verifier_extraits(data, texte_envoye: str) -> list[str]:
+    """Chemins (dans ``donnees``) des éléments dont l'extrait cité est introuvable dans le texte
+    envoyé : une valeur non sourcée ne peut fonder aucun verdict favorable (règle 9 ter)."""
+    texte_norm = _normaliser(texte_envoye)
+    if isinstance(data, LectureDossier):
+        out = []
+        for i, seg in enumerate(data.segments):
+            for bloc in ("cv", "diplome", "attestation"):
+                contenu = getattr(seg, bloc)
+                if contenu is not None:
+                    out += _non_sources_document(contenu, texte_norm, f"segments.{i}.{bloc}.")
+        return out
+    return _non_sources_document(data, texte_norm)
 
 
 def _journaliser(extraction: Extraction, piece: Piece) -> None:
@@ -580,15 +706,60 @@ def _journaliser(extraction: Extraction, piece: Piece) -> None:
     )
 
 
-def executer_lecture(extraction_id: int, *, client: AIClient | None = None) -> Extraction | None:
-    """Exécute une lecture « en attente ». Renvoie l'extraction complétée, l'extraction déjà
-    terminée qui la rend inutile (idempotence), ou ``None`` si elle n'est plus en attente."""
-    extraction = (
+#: Champs écrits à la clôture d'une lecture (sauvegarde conditionnée au statut « en cours »).
+_CHAMPS_CLOTURE = (
+    "type_piece",
+    "methode",
+    "statut",
+    "code",
+    "texte",
+    "donnees",
+    "modele",
+    "prompt_nom",
+    "prompt_version",
+    "empreinte",
+    "confiance",
+    "pages_non_lues",
+    "extraits_non_sources",
+    "erreur",
+    "appel_ia",
+    "terminee_le",
+)
+
+
+def _reserver(extraction_id: int) -> Extraction | None:
+    """Réservation atomique d'une lecture en attente (``UPDATE … WHERE statut='en_attente'``) :
+    une seule tâche peut la passer « en cours », donc un seul appel IA même si la tâche est
+    livrée deux fois ou exécutée en parallèle."""
+    reservee = Extraction.objects.filter(
+        pk=extraction_id, statut=Extraction.Statut.EN_ATTENTE
+    ).update(statut=Extraction.Statut.EN_COURS, demarree_le=timezone.now())
+    if not reservee:
+        return None
+    return (
         Extraction.objects.select_related("piece__candidature__candidat", "declenchee_par")
-        .filter(pk=extraction_id, statut=Extraction.Statut.EN_ATTENTE)
+        .filter(pk=extraction_id, statut=Extraction.Statut.EN_COURS)
         .first()
     )
-    if extraction is None:  # relivraison de la tâche, ou lecture déjà close
+
+
+def _cloturer(extraction: Extraction) -> bool:
+    """Écrit le résultat seulement si la lecture est toujours « en cours » : une lecture close
+    entre-temps (déclarée interrompue, par exemple) n'est jamais repassée « terminée »."""
+    champs = {f: getattr(extraction, f) for f in _CHAMPS_CLOTURE}
+    return bool(
+        Extraction.objects.filter(pk=extraction.pk, statut=Extraction.Statut.EN_COURS).update(
+            **champs
+        )
+    )
+
+
+def executer_lecture(extraction_id: int, *, client: AIClient | None = None) -> Extraction | None:
+    """Exécute une lecture « en attente ». Renvoie l'extraction complétée, l'extraction déjà
+    terminée qui la rend inutile (idempotence), ou ``None`` si elle n'est plus en attente
+    (relivraison, exécution concurrente) ou a été close pendant la lecture."""
+    extraction = _reserver(extraction_id)
+    if extraction is None:  # relivraison de la tâche, lecture déjà réservée ou close
         return None
     piece = extraction.piece
     resultat: Extraction | None = extraction
@@ -619,10 +790,12 @@ def executer_lecture(extraction_id: int, *, client: AIClient | None = None) -> E
             )
             if existante is not None:
                 # Déjà lue pour ce contenu et ce prompt (règle 13) : aucun appel.
-                extraction.delete()
+                Extraction.objects.filter(
+                    pk=extraction.pk, statut=Extraction.Statut.EN_COURS
+                ).delete()
                 resultat = existante
                 raise _Arret("", "deja_lue")
-        user_text, jointes, nb_pages = _preparer(piece, content, extraction)
+        user_text, jointes, nb_pages, texte_envoye = _preparer(piece, content, extraction)
         del content
         client = client or get_client()
         noms, valeurs = _noms_connus(piece)
@@ -636,16 +809,21 @@ def executer_lecture(extraction_id: int, *, client: AIClient | None = None) -> E
                 known_names=noms,
                 known_values=valeurs,
                 attachments=jointes,
+                piece_id=piece.pk,
+                candidature_id=piece.candidature_id,
             )
         except AIError as exc:
             extraction.appel_ia = exc.appel
             raise _echec(exc.code, str(exc)[:500]) from exc
         extraction.appel_ia = appel
-        erreurs = controler_segments(data, nb_pages)
+        extraction.modele = appel.modele  # modèle réellement utilisé (repli éventuel)
+        erreurs = controler_segments(data, nb_pages, extraction.pages_non_lues)
         if erreurs:
             raise _echec(
                 "sortie_invalide", "Découpage du dossier incohérent : " + " ; ".join(erreurs)
             )
+        if texte_envoye is not None:
+            extraction.extraits_non_sources = verifier_extraits(data, texte_envoye)
         extraction.donnees = data.model_dump(mode="json")
         extraction.confiance = data.confiance
         extraction.statut = Extraction.Statut.TERMINEE
@@ -657,7 +835,9 @@ def executer_lecture(extraction_id: int, *, client: AIClient | None = None) -> E
         extraction.code = arret.code
         extraction.erreur = arret.erreur
     extraction.terminee_le = timezone.now()
-    extraction.save()
+    if not _cloturer(extraction):
+        logger.warning("Extraction #%s close pendant la lecture : résultat ignoré", extraction.pk)
+        return None
     _journaliser(extraction, piece)
     _reevaluer_si_termine(piece.candidature_id)
     return extraction
@@ -682,7 +862,7 @@ def _reevaluer_si_termine(candidature_id: int) -> None:
         if candidature is None or candidature.est_spontanee or candidature.cible is None:
             return
         lectures = Extraction.objects.filter(piece__candidature_id=candidature_id)
-        if lectures.filter(statut=Extraction.Statut.EN_ATTENTE).exists():
+        if lectures.filter(statut__in=Extraction.STATUTS_OUVERTS).exists():
             return
         derniere = (
             VerificationEligibilite.objects.filter(candidature_id=candidature_id)
@@ -728,11 +908,11 @@ def etats_lecture(pieces: list[Piece]) -> list[EtatLecture]:
             (
                 e
                 for e in extractions
-                if e.statut == Extraction.Statut.EN_ATTENTE and e.created_at >= limite
+                if e.statut in Extraction.STATUTS_OUVERTS and e.created_at >= limite
             ),
             None,
         )
-        closes = [e for e in extractions if e.statut != Extraction.Statut.EN_ATTENTE]
+        closes = [e for e in extractions if e.statut not in Extraction.STATUTS_OUVERTS]
         derniere = closes[0] if closes else None
         if en_attente is not None:
             etat = "en_cours"

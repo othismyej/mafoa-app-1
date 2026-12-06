@@ -5,7 +5,9 @@
 - **Statut** : validée le 2026-11-27 (PO : avancer ; propositions par défaut retenues pour toutes
   les questions ouvertes). Amendée le même jour après le relevé des modèles du site
   (`docs/site/modeles-admin.md`, KAN-25) et la précision du PO sur les formats acceptés
-  (règles 1 bis, 4 bis, 9 bis, 22 bis ; CA26 à CA31 ; Q9 à Q13).
+  (règles 1 bis, 4 bis, 9 bis, 22 bis ; CA26 à CA31 ; Q9 à Q13). Amendée le 2026-12-06 après la
+  relecture de conformité et la revue de la PR #21 (règles 4 bis, 6, 9 bis, 9 ter, 12, 15, 22 ter,
+  24 ; CA32 à CA41 ; Q14 en attente du PO).
 
 ## Contexte
 
@@ -115,7 +117,11 @@ Contrôle de rôle côté serveur sur chaque vue et chaque fragment HTMX.
      qui **mêle** pages texte et pages numérisées part en vision si elle est permise ; sinon seules
      les pages texte sont lues et les pages numérisées sont signalées « non lues » sur la fiche ;
    - **PNG, JPEG** : vision ; **TIFF** (souvent multipage) : chaque page est convertie localement
-     en PNG (Pillow) puis envoyée en vision ;
+     en PNG (Pillow) puis envoyée en vision. Contre les **bombes d'image**, le nombre de pages et
+     les dimensions de **chaque** page sont lus dans les en-têtes **avant tout décodage ni
+     conversion** : au-delà de 8000 × 8000 pixels, lecture « ignorée » (« Image aux dimensions
+     excessives… : vérification humaine »), aucune conversion ; un avertissement
+     `DecompressionBombWarning` de Pillow est traité comme une erreur ;
    - **DOCX** : texte extrait **localement** (`python-docx` : paragraphes et tableaux), sans appel
      réseau, puis envoyé comme du texte (pseudonymisé) ; contrôle préalable des tailles
      décompressées annoncées (20 Mo au plus, taux de compression ≤ 100) contre les bombes de
@@ -132,8 +138,10 @@ Contrôle de rôle côté serveur sur chaque vue et chaque fragment HTMX.
    `pseudonymise = false` (règle 15).
 6. **Limites, sans troncature silencieuse.** Sont ignorées sans appel IA, avec un message clair :
    pièce plus grande que `AI_PIECE_MAX_BYTES` (taille connue ou constatée), image de plus de 5 Mo
-   (limite de l'API), PDF de plus de `AI_PDF_MAX_PAGES` pages (20), texte extrait de plus de
-   `AI_TEXTE_MAX_CARACTERES` caractères (60 000). Le texte n'est jamais tronqué avant envoi.
+   (limite de l'API), PDF de plus de `AI_PDF_MAX_PAGES` pages (20) — **contrôlé sur le nombre de
+   pages avant toute extraction de texte, quelle que soit la méthode** (texte ou vision) —, texte
+   extrait de plus de `AI_TEXTE_MAX_CARACTERES` caractères (60 000). Le texte n'est jamais
+   tronqué avant envoi.
 7. **Prompts versionnés par type** (`ai/prompts/`) : `lecture_cv.v1.md`,
    `lecture_diplome.v1.md`, `lecture_attestation.v1.md`. Toute modification d'un prompt crée un
    nouveau fichier `v2` (jamais de modification en place d'une version publiée).
@@ -159,8 +167,26 @@ Contrôle de rôle côté serveur sur chaque vue et chaque fragment HTMX.
    refusée par l'IA ».
 9 bis. **Contrôle du découpage** (déterministe, après validation du schéma) : pages comprises
     entre 1 et le nombre de pages du document, segments sans chevauchement, bloc renseigné
-    conforme au type du segment. Sinon : échec « Réponse de l'IA invalide » (« Découpage du dossier
-    incohérent »), aucune donnée enregistrée.
+    conforme au type du segment, **au moins un segment et toutes les pages couvertes** (par un
+    segment, ou signalées « non lues » en mode texte). Sinon : échec « Réponse de l'IA invalide »
+    (« Découpage du dossier incohérent : … pages non classées : 2, 3 »), aucune donnée
+    enregistrée ; jamais de lecture « terminée » sur un découpage vide ou partiel.
+9 ter. **Injection de prompt et valeurs non sourcées.**
+    - Dans le texte envoyé, toute balise de délimitation `<document>` / `</document>` et ses
+      variantes (casse, espaces, attributs, forme échappée `&lt;document&gt;`) est remplacée par
+      « [balise document retirée] » : un document ne peut pas fermer le bloc et ajouter des
+      consignes.
+    - **En mode texte** (PDF texte, Word), chaque élément utilisé par l'éligibilité doit être
+      **sourcé** : son `extrait`, après normalisation des blancs et de la casse (repère de page
+      « p. 3 : » ignoré, ellipses « … » acceptées entre fragments), doit figurer dans le texte
+      envoyé ; pour une période d'expérience, l'année de chaque date (début, fin) doit en outre
+      figurer dans l'extrait. Sinon l'élément est enregistré dans
+      `Extraction.extraits_non_sources` (« experiences.0 », « segments.2.attestation.periodes.0 »…)
+      et le critère qu'il alimente (niveau et spécialité pour une formation ou un diplôme,
+      expérience pour une période) passe **« à vérifier »** avec la raison « Extrait cité
+      introuvable dans le texte de la pièce n° … : valeur non sourcée » et la mention « extrait
+      non sourcé » sur la fiche. Aucun verdict favorable ne repose sur une valeur non sourcée.
+      En vision, ce contrôle n'est pas possible (pas de texte de référence).
 10. **Aucune donnée sensible extraite.** Les schémas ne contiennent ni civilité, ni sexe, ni âge, ni date de
     naissance, ni photo, ni situation familiale, ni nationalité, ni région ou adresse ; les
     prompts l'interdisent explicitement ; un tel champ dans la réponse la fait rejeter (règle 9).
@@ -174,9 +200,14 @@ Contrôle de rôle côté serveur sur chaque vue et chaque fragment HTMX.
 ### B. Exécution, idempotence, déclenchement
 
 12. **Une tâche Celery par pièce** (`documents.lire_piece`). À la mise en file, une `Extraction`
-    « en attente » est créée pour la pièce ; la tâche la complète (terminée, échec ou ignorée).
-    Une pièce qui a déjà une lecture en attente de moins de 30 minutes n'est pas remise en file
-    (pas de doublon) ; au-delà, la lecture en attente est considérée comme perdue et remplacée.
+    « en attente » est créée pour la pièce ; la tâche la **réserve de façon atomique**
+    (`UPDATE … SET statut = 'en_cours' WHERE statut = 'en_attente'`) avant tout appel : une tâche
+    livrée deux fois ou exécutée en parallèle ne fait qu'**un seul appel IA**. Le résultat
+    (terminée, échec ou ignorée) n'est écrit que si la lecture est toujours « en cours » : une
+    lecture close entre-temps (déclarée interrompue) n'est jamais repassée « terminée ».
+    Une pièce qui a déjà une lecture en attente ou en cours de moins de 30 minutes n'est pas
+    remise en file (pas de doublon) ; au-delà, la lecture est considérée comme perdue
+    (« interrompue ») et remplacée.
 13. **Idempotence par empreinte et version de prompt.** Une lecture n'est pas refaite si une
     extraction **terminée** existe pour la même pièce, la même empreinte du contenu et le même
     prompt (nom et version) : ni appel IA, ni nouvelle extraction. « Relire » (règle 17) force une
@@ -186,10 +217,21 @@ Contrôle de rôle côté serveur sur chaque vue et chaque fragment HTMX.
     inconnue). Une extraction dont l'empreinte ne correspond plus (pièce modifiée à la source) est
     **obsolète** : affichée comme telle et ignorée par l'éligibilité.
 15. **Journal de chaque appel IA** (`AppelIA`, via `AIClient`) : tâche (`lecture_cv`,
-    `lecture_diplome`, `lecture_attestation`), modèle (`AI_MODEL`), prompt et version, entrée
-    envoyée (texte pseudonymisé si `AI_PSEUDONYMIZE` ; pour la vision, description de la pièce
-    jointe — type, empreinte, taille — **sans le contenu**), sortie validée, statut, erreur,
-    durée, jetons d'entrée et de sortie. L'`Extraction` référence son `AppelIA`.
+    `lecture_diplome`, `lecture_attestation`), **modèle réellement utilisé** (`response.model`,
+    qui diffère du modèle demandé après un repli serveur), modèle demandé (`AI_MODEL`) et
+    indicateur de repli, prompt et version, entrée envoyée (texte pseudonymisé si
+    `AI_PSEUDONYMIZE` ; pour la vision, description de la pièce jointe — type, empreinte, taille —
+    **sans le contenu**), sortie validée, statut, erreur, durée, jetons d'entrée et de sortie.
+    L'`Extraction` référence son `AppelIA` et en reprend le modèle réellement utilisé.
+    - **Erreur sans contenu** : `AppelIA.erreur` ne contient jamais de valeur d'entrée ni de
+      sortie : pour une sortie invalide, seulement l'emplacement et le type de chaque erreur de
+      validation (`errors(include_input=False, include_url=False)`) ; pour une erreur HTTP, le
+      statut seul ; pour toute autre exception, son type seul.
+    - **Rattachement et purge** : l'`AppelIA` est rattaché à la pièce et à la candidature
+      (`on_delete = CASCADE`) : la suppression d'une pièce ou d'une candidature (purge KAN-31)
+      supprime ses traces d'appel (entrée pseudonymisée et sortie).
+    - **Administration** en lecture seule ; chaque consultation (liste, détail) est journalisée
+      (`ConsultationLoggingAdminMixin`, KAN-14).
 16. **Clé absente.** Si `ANTHROPIC_API_KEY` n'est pas configurée : aucune mise en file, aucun
     appel ; la fiche affiche « IA non configurée » et le bouton est désactivé ; un envoi direct du
     formulaire renvoie le même message. Les tests n'appellent jamais l'API réelle (transport
@@ -232,6 +274,13 @@ Contrôle de rôle côté serveur sur chaque vue et chaque fragment HTMX.
     résultat (pièces insuffisantes, incomplètes ou confiance faible) donne **« à vérifier »**,
     jamais « non éligible » (Q12). Le détail porte `source = pieces`. La tranche « niveau
     d'expérience » du profil n'est pas utilisée ici (conversion en années : KAN-44).
+22 ter. **Expérience déclarative (CV seul).** Une expérience établie sur le **seul CV** (aucune
+    attestation de travail lue, pièce ou segment de dossier) est déclarative. Réglage
+    `ELIGIBILITE_EXPERIENCE_CV_SEUL` (décision du PO en attente, Q14) :
+    - `a_verifier` (**défaut**) : le critère expérience passe « à vérifier » avec la mention
+      « déclaratif (CV seul) » ;
+    - `eligible` : le verdict de la règle 22 / 22 bis est conservé, avec la même mention.
+    Le détail porte `declaratif_cv_seul = true` ; la fiche affiche la mention à côté du critère.
 23. **Jamais de non-éligibilité sur la seule base de l'IA.** Un critère n'est « non éligible » que
     si le déclaré l'est **et** que les pièces le confirment avec une confiance suffisante, ou que
     le déclaré l'est et qu'aucune pièce n'alimente ce critère (comportement actuel). Une pièce lue
@@ -243,8 +292,10 @@ Contrôle de rôle côté serveur sur chaque vue et chaque fragment HTMX.
     `verdict_pieces`, `pieces` (identifiants), `references` (« n° 12 », « n° 14 p. 3-4 ») et
     `confiance` (minimum). Pour un dossier combiné, une source par segment utilisé, avec
     `pages` et le type du segment. La version enregistrée est
-    `1.1.0` (moteur inchangé + combinaison sur pièces) ; sans pièce lue, la vérification est
-    identique à aujourd'hui (`sources` = déclaré seul, version `1.0.0`).
+    `1.2.0` (moteur inchangé + combinaison sur pièces + garde-fous des règles 9 ter et 22 ter) ;
+    le détail porte aussi, le cas échéant, `non_sources` (références) et `declaratif_cv_seul`.
+    Sans pièce lue, la vérification est identique à aujourd'hui (`sources` = déclaré seul,
+    version `1.0.0`).
 25. **Relance automatique.** Quand la dernière lecture en attente d'une candidature se termine,
     `run_eligibility` est relancé une fois pour cette candidature (candidature de concours ou
     d'offre). Il ne reclasse jamais une candidature qui a une décision humaine et ne crée jamais
@@ -366,6 +417,33 @@ Contrôle de rôle côté serveur sur chaque vue et chaque fragment HTMX.
   décompressée est excessive refusé ; TIFF multipage converti en PNG pour la vision ; ZIP, RAR,
   7z, DOC, HEIC, inconnu → « Format non lu automatiquement » avec le format détecté, sans appel ni
   décompression, visible sur la fiche, y compris avec une extension trompeuse.
+- **CA32** — Une sortie simulée contenant `"date_naissance": "1990-03-14"` et `"civilite": "Mme"`
+  est rejetée ; `AppelIA.erreur` ne contient que l'emplacement et le type des erreurs (aucune de
+  ces valeurs) ; une erreur HTTP ou inattendue n'y laisse que son statut ou son type.
+- **CA33** — Un transport qui répond avec un autre modèle (repli) : `AppelIA.modele`,
+  `Extraction.modele` et le journal portent ce modèle ; `modele_demande` et `repli` sont tracés ;
+  le transport réel lit `response.model` et détecte le repli (`fallback`, `fallback_message`).
+- **CA34** — Chaque `AppelIA` d'une lecture est rattaché à la pièce et à la candidature ; il est
+  supprimé avec la pièce ou la candidature ; l'administration est en lecture seule (POST refusé)
+  et chaque consultation y est journalisée.
+- **CA35** — Deux exécutions de la même tâche (dont une pendant la lecture) : un seul appel IA ;
+  une lecture close pendant l'appel n'est jamais repassée « terminée » ; une lecture « en cours »
+  n'est pas remise en file.
+- **CA36** — TIFF compressé de 9000 × 9000 pixels : « ignorée » (dimensions excessives), aucune
+  conversion, aucun appel ; un `DecompressionBombWarning` est traité comme une erreur.
+- **CA37** — Balises `<document>` / `</document>` (et variantes) du texte neutralisées ; un
+  extrait cité absent du texte envoyé est enregistré « non sourcé » et le critère concerné passe
+  « à vérifier » (raison et mention sur la fiche).
+- **CA38** — Injection : le document demande une expérience inventée et l'IA renvoie une période
+  absente du document → le critère expérience n'est jamais « éligible ».
+- **CA39** — Expérience établie sur le seul CV : « à vérifier » et mention « déclaratif (CV
+  seul) » (défaut) ; conservée avec la mention si `ELIGIBILITE_EXPERIENCE_CV_SEUL=eligible` ;
+  plus de mention dès qu'une attestation est lue ; valeur invalide du réglage refusée au
+  démarrage.
+- **CA40** — Dossier combiné : découpage vide ou ne couvrant pas toutes les pages (hors pages
+  signalées non lues) → échec « Réponse de l'IA invalide » listant les pages non classées.
+- **CA41** — PDF texte de plus de `AI_PDF_MAX_PAGES` pages : « ignorée » avant toute extraction
+  de texte, aucun appel.
 
 ## Cas limites et erreurs
 
@@ -382,6 +460,10 @@ Contrôle de rôle côté serveur sur chaque vue et chaque fragment HTMX.
 - Plusieurs CV ou diplômes : tous sont lus et cumulés.
 - Deux tâches qui terminent en même temps la dernière lecture d'une candidature : la relance est
   faite sous verrou de la candidature ; au pire deux vérifications identiques.
+- Même tâche livrée deux fois : la seconde ne réserve rien (lecture déjà « en cours » ou close)
+  et se termine sans appel (règle 12).
+- Utilisateur non connecté sur le bouton « Lire les pièces » : redirection vers la connexion
+  (jamais de 403 ni de mise en file).
 
 ## Traçabilité et conformité
 
@@ -392,8 +474,12 @@ Contrôle de rôle côté serveur sur chaque vue et chaque fragment HTMX.
 - **Traçabilité IA** : `AppelIA` pour chaque appel (règle 15) ; `Extraction` garde modèle,
   prompt, version, empreinte lue et lien vers l'appel ; prompts versionnés dans le dépôt.
 - **Pseudonymisation** (`AI_PSEUDONYMIZE`, activée par défaut) : texte envoyé sans nom, prénom,
-  CIN, téléphone ni email ; restauration côté serveur. Vision non pseudonymisable : désactivée
-  par défaut quand la pseudonymisation est active (règle 5, Q1).
+  CIN, téléphone ni email ; restauration côté serveur. La CIN est reconnue quelle que soit la
+  casse ; la CIN, l'email, le téléphone et la date de naissance **connus du candidat** sont en
+  outre masqués tels quels (`known_values`, sans tenir compte de la casse). Vision non
+  pseudonymisable : désactivée par défaut quand la pseudonymisation est active (règle 5, Q1).
+  Avec `AI_VISION_NON_PSEUDONYMISEE=true`, un dossier combiné contenant une seule page
+  numérisée part **en entier, en clair**, en vision (documenté dans `.env.example`).
 - **Transfert hors du Maroc** : l'appel à l'API Claude reste soumis à la validation CNDP avant
   mise en production avec des données réelles (`CLAUDE.md` §6) ; seules des données fictives sont
   utilisées en développement et en test.
@@ -453,6 +539,11 @@ Contrôle de rôle côté serveur sur chaque vue et chaque fragment HTMX.
   confiance suffisante ; « non éligible » jamais sans vérification humaine.
 - [x] **Q13 — Tranche « niveau d'expérience » du profil** : *Proposition par défaut* : non
   utilisée par KAN-41 ; sa conversion en années et sa confrontation aux pièces relèvent de KAN-44.
+- [ ] **Q14 — Expérience sur le seul CV** (décision du PO attendue) : une expérience qui
+  n'apparaît que dans le CV, sans attestation de travail, est déclarative. *Proposition par
+  défaut* (implémentée) : `ELIGIBILITE_EXPERIENCE_CV_SEUL=a_verifier` — critère « à vérifier »
+  avec la mention « déclaratif (CV seul) » ; alternative `eligible` — verdict conservé avec la
+  mention (règle 22 ter).
 - [x] **Q8 — Modèle** : *Proposition par défaut* : `AI_MODEL` (défaut `claude-opus-5-5`), effort
   `AI_EFFORT` (défaut `medium`), repli serveur en cas de refus (`AI_FALLBACKS=true`) ; un
   changement de modèle ne relance pas les lectures (« Relire » si besoin).

@@ -108,7 +108,17 @@ def criteres(details) -> list[dict]:
     """Lignes du tableau des critères, robustes à des ``details`` mal formés."""
     if not isinstance(details, list):
         return []
-    return [{k: _text(d, k) for k in CRITERE_KEYS} for d in details if isinstance(d, dict)]
+    return [
+        {
+            **{k: _text(d, k) for k in CRITERE_KEYS},
+            # Mentions de la lecture des pièces (KAN-41) : expérience déclarative, extrait
+            # non sourcé.
+            "declaratif_cv_seul": d.get("declaratif_cv_seul") is True,
+            "non_sources": bool(d.get("non_sources")),
+        }
+        for d in details
+        if isinstance(d, dict)
+    ]
 
 
 # Statut de la candidature ramené à un verdict d'éligibilité (bandeau d'écart, règle 10).

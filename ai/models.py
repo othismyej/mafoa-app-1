@@ -11,7 +11,28 @@ class AppelIA(models.Model):
 
     created_at = models.DateTimeField("date", auto_now_add=True, db_index=True)
     tache = models.CharField("tâche", max_length=100)
+    #: Modèle qui a réellement produit la réponse (``response.model``) ; à défaut, le demandé.
     modele = models.CharField("modèle", max_length=100)
+    modele_demande = models.CharField("modèle demandé", max_length=100, blank=True)
+    repli = models.BooleanField("repli sur un autre modèle", default=False)
+    #: Rattachement au dossier : la trace (entrée pseudonymisée, sortie) est supprimée avec la
+    #: pièce ou la candidature (purge des données personnelles, KAN-31).
+    piece = models.ForeignKey(
+        "recruitment.Piece",
+        verbose_name="pièce",
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="appels_ia",
+    )
+    candidature = models.ForeignKey(
+        "recruitment.Candidature",
+        verbose_name="candidature",
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="appels_ia",
+    )
     prompt_nom = models.CharField("prompt", max_length=100)
     prompt_version = models.CharField("version du prompt", max_length=20)
     pseudonymise = models.BooleanField("entrée pseudonymisée", default=True)

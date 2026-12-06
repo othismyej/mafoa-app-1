@@ -108,12 +108,16 @@ def evaluer_candidature(candidature: Candidature):
         extrait.confiance_niveau,
         tuple(extrait.references_niveau),
         declare_absent=not profil_declare.diplomes,
+        non_sources=tuple(extrait.non_sources_niveau),
     )
     experience = Alimentation(
         tuple(extrait.pieces_experience),
         extrait.confiance_experience,
         tuple(extrait.references_experience),
         declare_absent=profil_declare.experiences is None,
+        non_sources=tuple(extrait.non_sources_experience),
+        cv_seul=extrait.experience_cv_seul,
+        cv_seul_mode=settings.ELIGIBILITE_EXPERIENCE_CV_SEUL,
     )
     combine = combiner(
         declare,

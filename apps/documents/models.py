@@ -19,6 +19,8 @@ class Extraction(models.Model):
 
     class Statut(models.TextChoices):
         EN_ATTENTE = "en_attente", "En attente"
+        #: Réservée par une tâche (``UPDATE … WHERE statut = 'en_attente'``) : un seul appel IA.
+        EN_COURS = "en_cours", "En cours"
         TERMINEE = "terminee", "Terminée"
         ECHEC = "echec", "Échec"
         IGNOREE = "ignoree", "Ignorée"
@@ -46,6 +48,10 @@ class Extraction(models.Model):
     confiance = models.FloatField("confiance", null=True, blank=True)
     #: Pages sans couche texte non lues (PDF mêlant texte et scans, vision non permise).
     pages_non_lues = models.JSONField("pages non lues", default=list, blank=True)
+    #: Champs dont l'extrait cité est introuvable dans le texte envoyé (mode texte) :
+    #: chemins dans ``donnees`` (« experiences.0 », « segments.2.attestation.periodes.0 »…).
+    #: Le critère qu'ils alimentent passe « à vérifier » (KAN-41, règle 9 ter).
+    extraits_non_sources = models.JSONField("extraits non sourcés", default=list, blank=True)
     erreur = models.TextField("erreur", blank=True)
     appel_ia = models.ForeignKey(
         "ai.AppelIA", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
@@ -63,6 +69,7 @@ class Extraction(models.Model):
         verbose_name="déclenchée par",
     )
     created_at = models.DateTimeField("créée le", auto_now_add=True)
+    demarree_le = models.DateTimeField("démarrée le", null=True, blank=True)
     terminee_le = models.DateTimeField("terminée le", null=True, blank=True)
 
     class Meta:
@@ -74,6 +81,9 @@ class Extraction(models.Model):
                 fields=["piece", "statut", "-created_at"], name="extraction_piece_statut_idx"
             ),
         ]
+
+    #: Statuts d'une lecture non close (en file ou réservée par une tâche).
+    STATUTS_OUVERTS = (Statut.EN_ATTENTE, Statut.EN_COURS)
 
     def __str__(self) -> str:
         return f"Extraction #{self.pk} — pièce #{self.piece_id} ({self.get_statut_display()})"

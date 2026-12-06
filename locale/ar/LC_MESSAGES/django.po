@@ -2632,3 +2632,17 @@ msgid ""
 "offre d’emploi. Qualifiez-les : conserver au vivier ou rejeter, toujours "
 "avec un motif."
 msgstr ""
+
+#: apps/documents/lecture.py
+msgid ""
+"Image aux dimensions excessives (plus de 8000 × 8000 pixels) : vérification "
+"humaine"
+msgstr ""
+
+#: templates/recruitment/candidature_detail.html
+msgid "déclaratif (CV seul)"
+msgstr ""
+
+#: templates/recruitment/candidature_detail.html
+msgid "extrait non sourcé"
+msgstr ""

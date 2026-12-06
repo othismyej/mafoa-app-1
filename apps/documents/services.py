@@ -148,6 +148,17 @@ class ProfilExtrait:
     #: Références citées dans les raisons (« n° 12 », « n° 14 p. 3-4 »).
     references_niveau: list[str] = field(default_factory=list)
     references_experience: list[str] = field(default_factory=list)
+    #: Documents dont un élément utilisé n'est pas sourcé (extrait cité introuvable dans le
+    #: texte envoyé, règle 9 ter) : le critère concerné passe « à vérifier ».
+    non_sources_niveau: list[str] = field(default_factory=list)
+    non_sources_experience: list[str] = field(default_factory=list)
+    #: Types des documents qui fournissent des périodes d'expérience (« cv », « attestation… »).
+    types_experience: set[str] = field(default_factory=set)
+
+    @property
+    def experience_cv_seul(self) -> bool:
+        """Expérience établie sur le seul CV (aucune attestation de travail lue) : déclaratif."""
+        return bool(self.pieces_experience) and self.types_experience == {Piece.Type.CV}
 
     @property
     def vide(self) -> bool:
@@ -183,6 +194,8 @@ class DocumentLu:
     donnees: BaseModel | None
     confiance: float | None
     description: str = ""
+    #: Chemins (relatifs à ``donnees``) des éléments non sourcés (règle 9 ter).
+    non_sources: frozenset[str] = frozenset()
 
     @property
     def reference(self) -> str:
@@ -199,13 +212,22 @@ def documents_de(extraction: Extraction) -> list[DocumentLu]:
     data = donnees_validees(extraction)
     if data is None:
         return []
+    non_sources = list(extraction.extraits_non_sources or [])
     if not isinstance(data, LectureDossier):
         type_ = extraction.type_piece or extraction.piece.type
         return [
-            DocumentLu(extraction.piece_id, extraction.pk, type_, None, data, extraction.confiance)
+            DocumentLu(
+                extraction.piece_id,
+                extraction.pk,
+                type_,
+                None,
+                data,
+                extraction.confiance,
+                non_sources=frozenset(non_sources),
+            )
         ]
     docs = []
-    for seg in sorted(data.segments, key=lambda x: x.page_debut):
+    for index, seg in sorted(enumerate(data.segments), key=lambda x: x[1].page_debut):
         donnees = {
             "cv": seg.cv,
             "diplome": seg.diplome,
@@ -213,6 +235,10 @@ def documents_de(extraction: Extraction) -> list[DocumentLu]:
         }.get(seg.type_document)
         # Confiance du segment (bornée par celle du dossier : un découpage douteux compte).
         conf = _min(getattr(donnees, "confiance", None), extraction.confiance)
+        bloc = {"cv": "cv", "diplome": "diplome", "attestation_travail": "attestation"}.get(
+            seg.type_document, ""
+        )
+        prefixe = f"segments.{index}.{bloc}."
         docs.append(
             DocumentLu(
                 extraction.piece_id,
@@ -222,6 +248,7 @@ def documents_de(extraction: Extraction) -> list[DocumentLu]:
                 donnees,
                 conf,
                 seg.description,
+                frozenset(c[len(prefixe) :] for c in non_sources if c.startswith(prefixe)),
             )
         )
     return docs
@@ -256,6 +283,12 @@ def profil_depuis_extractions(extractions: list[Extraction]) -> ProfilExtrait:
             _ajouter(out.pieces_experience, doc.piece_id)
             out.references_experience.append(doc.reference)
             out.confiance_experience = _min(out.confiance_experience, doc.confiance)
+            out.types_experience.add(doc.type)
+        ns = doc.non_sources
+        if any(c.startswith("formations.") for c in ns) or "extrait" in ns:
+            out.non_sources_niveau.append(doc.reference)
+        if any(c.startswith(("experiences.", "periodes.")) for c in ns):
+            out.non_sources_experience.append(doc.reference)
         if isinstance(data, LectureDiplome):
             if data.intitule or data.niveau:
                 out.diplomes.append(

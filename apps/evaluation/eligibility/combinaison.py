@@ -11,6 +11,14 @@ Pour chaque critère alimenté par des pièces lues :
 
 Conséquence : un critère n'est jamais « non éligible » sur la seule base des pièces lues par
 l'IA ; il ne l'est que si le déclaré l'est aussi.
+
+Deux garde-fous s'appliquent ensuite au critère (version 1.2.0) :
+
+- **valeur non sourcée** : un élément utilisé dont l'extrait cité est introuvable dans le texte
+  envoyé à l'IA → « à vérifier » (protection contre l'injection de prompt et les inventions) ;
+- **expérience déclarative** : expérience établie sur le seul CV, sans attestation de travail →
+  mention « déclaratif (CV seul) » et, selon ``ELIGIBILITE_EXPERIENCE_CV_SEUL`` (« a_verifier »
+  par défaut, ou « eligible »), « à vérifier ».
 """
 
 from __future__ import annotations
@@ -19,7 +27,12 @@ from dataclasses import dataclass, field
 
 from .engine import ResultatCritere, ResultatEligibilite, Verdict
 
-COMBINAISON_VERSION = "1.1.0"
+COMBINAISON_VERSION = "1.2.0"
+
+#: Valeurs de ``ELIGIBILITE_EXPERIENCE_CV_SEUL``.
+CV_SEUL_A_VERIFIER = "a_verifier"
+CV_SEUL_ELIGIBLE = "eligible"
+MENTION_CV_SEUL = "déclaratif (CV seul)"
 
 LIBELLES_VERDICT = {
     Verdict.ELIGIBLE: "Éligible",
@@ -38,6 +51,11 @@ class Alimentation:
     references: tuple[str, ...] = ()
     #: Le déclaré ne renseigne pas ce critère : les pièces sont la seule source.
     declare_absent: bool = False
+    #: Références des documents dont un élément utilisé n'est pas sourcé (règle 9 ter).
+    non_sources: tuple[str, ...] = ()
+    #: Critère établi sur le seul CV (expérience sans attestation de travail) et traitement.
+    cv_seul: bool = False
+    cv_seul_mode: str = CV_SEUL_A_VERIFIER
 
     def texte(self) -> str:
         refs = self.references or tuple(f"n° {i}" for i in self.pieces)
@@ -134,6 +152,7 @@ def combiner(
                 f"Déclaré : {d.raison}"
             )
             constate = d.constate
+        verdict, raison, extra = _garde_fous(verdict, raison, alim)
         criteres.append(ResultatCritere(d.critere, d.libelle, verdict, raison, d.attendu, constate))
         details.append(
             {
@@ -146,6 +165,7 @@ def combiner(
                 "pieces": list(ids),
                 "references": list(dict.fromkeys(alim.references)),
                 "confiance": alim.confiance,
+                **extra,
             }
         )
     verdicts = {c.verdict for c in criteres}
@@ -156,3 +176,28 @@ def combiner(
     else:
         verdict = Verdict.ELIGIBLE
     return ResultatCombine(verdict=verdict, criteres=criteres, details=details)
+
+
+def _garde_fous(verdict: Verdict, raison: str, alim: Alimentation) -> tuple[Verdict, str, dict]:
+    """Valeurs non sourcées et expérience déclarative (CV seul) : voir l'en-tête du module."""
+    extra: dict = {}
+    if alim.non_sources:
+        refs = ", ".join(dict.fromkeys(alim.non_sources))
+        extra["non_sources"] = list(dict.fromkeys(alim.non_sources))
+        if verdict != Verdict.A_VERIFIER:
+            verdict = Verdict.A_VERIFIER
+        raison = (
+            f"{raison} Extrait cité introuvable dans le texte de la pièce {refs} : valeur non "
+            "sourcée, vérification humaine requise."
+        )
+    if alim.cv_seul:
+        extra["declaratif_cv_seul"] = True
+        if alim.cv_seul_mode != CV_SEUL_ELIGIBLE and verdict != Verdict.A_VERIFIER:
+            verdict = Verdict.A_VERIFIER
+            raison = (
+                f"{raison} Expérience {MENTION_CV_SEUL}, sans attestation de travail : "
+                "vérification humaine requise."
+            )
+        else:
+            raison = f"{raison} Expérience {MENTION_CV_SEUL}."
+    return verdict, raison, extra

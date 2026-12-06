@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from django.conf import settings
 from django.contrib import messages
+from django.contrib.auth.views import redirect_to_login
 from django.db.models import Prefetch
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.translation import gettext as _
@@ -61,7 +63,10 @@ def _message_rapport(rapport) -> str:
 def lecture_lancer(request, pk: int):
     """« Lire les pièces » / « Relire » (règle 17). Refus renvoyés (jamais levés) pour que la
     trace ``access_denied`` survive à ``ATOMIC_REQUESTS``."""
-    if not (request.user.is_authenticated and request.user.has_role(*DIRECTION_ROLES)):
+    if not request.user.is_authenticated:
+        # Normalement déjà fait par LoginRequiredMiddleware : connexion, jamais une 403.
+        return redirect_to_login(request.get_full_path(), settings.LOGIN_URL)
+    if not request.user.has_role(*DIRECTION_ROLES):
         return deny(request, candidature_id=pk)
     candidature = get_object_or_404(
         Candidature.objects.select_related("poste_concours", "offre"), pk=pk

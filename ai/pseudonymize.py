@@ -12,8 +12,8 @@ from dataclasses import dataclass, field
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 # Téléphones marocains : 06/07/05 ou +212 / 00212, avec séparateurs éventuels.
 PHONE_RE = re.compile(r"(?:\+212|00212|0)\s?[5-7](?:[\s.-]?\d{2}){4}")
-# CIN marocaine : 1 ou 2 lettres suivies de 3 à 6 chiffres.
-CIN_RE = re.compile(r"\b[A-Z]{1,2}\d{3,6}\b")
+# CIN marocaine : 1 ou 2 lettres (toute casse) suivies de 3 à 6 chiffres.
+CIN_RE = re.compile(r"\b[A-Z]{1,2}\d{3,6}\b", re.IGNORECASE)
 
 
 @dataclass
@@ -43,7 +43,7 @@ class Pseudonymizer:
         text = CIN_RE.sub(lambda m: self._token("CIN", m.group(0)), text)
         for kind, values in (known_values or {}).items():
             for value in sorted({v for v in values if v}, key=len, reverse=True):
-                pattern = re.compile(rf"(?<!\w){re.escape(value)}(?!\w)")
+                pattern = re.compile(rf"(?<!\w){re.escape(value)}(?!\w)", re.IGNORECASE)
                 text = pattern.sub(lambda m, k=kind: self._token(k, m.group(0)), text)
         # Les noms en dernier : sinon ils casseraient la détection des emails.
         names = sorted({n for n in (known_names or []) if n and len(n) > 1}, key=len, reverse=True)
