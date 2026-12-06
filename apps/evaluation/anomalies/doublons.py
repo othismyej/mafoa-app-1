@@ -33,6 +33,8 @@ def _valeur(critere: str, candidat: Candidat) -> str:
     valeur = getattr(candidat, dict(CRITERES)[critere]) or ""
     if critere == "telephone" and len(valeur) < TELEPHONE_MIN_CHIFFRES:
         return ""
+    if critere == "identite" and not valeur.partition("|")[0].strip():
+        return ""  # nom normalisé vide (« |AAAA-MM-JJ ») : la date seule ne rapproche pas
     return valeur
 
 

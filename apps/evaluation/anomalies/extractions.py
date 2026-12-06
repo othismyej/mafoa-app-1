@@ -24,11 +24,16 @@ KAN41_DISPONIBLE = False
 
 @dataclass(frozen=True)
 class ChampExtrait:
-    """Valeur lue sur une pièce, avec la confiance du modèle (0 à 1) et l'extrait cité."""
+    """Valeur lue sur une pièce, avec la confiance du modèle (0 à 1), l'extrait cité et sa
+    référence dans la pièce (page/segment, ex. ``"p1:s3"``).
+
+    L'extrait n'est jamais recopié dans une anomalie : il est relu à l'affichage par
+    :func:`extrait_cite` (minimisation)."""
 
     valeur: Any
     confiance: float
     extrait: str = ""
+    reference: str = ""
 
 
 @dataclass(frozen=True)
@@ -70,6 +75,35 @@ def extractions_par_candidature(candidature_ids: Iterable[int]) -> dict[int, lis
 def extractions_candidature(candidature) -> list[PieceExtraite]:
     """Interface de la spec (règle 13) pour une candidature."""
     return extractions_par_candidature([candidature.pk]).get(candidature.pk, [])
+
+
+def extrait_cite(extraites: list[PieceExtraite], extraction_id, chemin: str) -> str | None:
+    """Extrait cité du champ ``chemin`` (``"diplome.niveau"``, ``"periodes.0"``…) de
+    l'extraction ``extraction_id``, relu dans ``extraites`` (dernières extractions de la
+    candidature). ``None`` si l'extraction n'est plus la dernière ou si le champ est absent :
+    l'extrait n'est alors pas affiché. Ne lève jamais d'erreur."""
+    px = next((x for x in extraites if x.extraction_id == extraction_id), None)
+    if px is None or not chemin:
+        return None
+    nom, _sep, suite = chemin.partition(".")
+    champ: Any = None
+    if (
+        nom == "diplome"
+        and px.diplome is not None
+        and suite
+        in (
+            "intitule",
+            "niveau",
+            "specialite",
+            "annee_obtention",
+        )
+    ):
+        champ = getattr(px.diplome, suite)
+    elif nom == "periodes" and suite.isdigit() and int(suite) < len(px.periodes):
+        champ = px.periodes[int(suite)]
+    if not isinstance(champ, ChampExtrait) or not isinstance(champ.extrait, str):
+        return None
+    return champ.extrait or None
 
 
 def signaler_extraction_terminee(piece) -> None:

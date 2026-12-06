@@ -662,7 +662,8 @@ def test_ca27_niveau_lu_inferieur(ref):
         detecter_tout()
     a = une(ref.a7, type="ecart_declaration")
     assert (a.code, a.gravite) == ("niveau", "haute")
-    assert a.details["valeur_lue"] == "Bac+3" and a.details["extrait"] == "niveau : Bac+3"
+    assert a.details["valeur_lue"] == "Bac+3" and a.details["champ"] == "diplome.niveau"
+    assert "extrait" not in a.details  # relu à l'affichage, jamais stocké
 
     p5 = PosteConcours.objects.create(concours=ref.c2, intitule="P5", niveau_etudes_min=3)
     c = candidature(Candidat.objects.create(nom="Niveau", prenom="Quatre"), p5, ["cv", "diplome"])
@@ -1276,9 +1277,11 @@ def test_ca55_libelles_sources_et_date(client, direction_user, ref):
 def test_ca55_source_extraction(client, direction_user, ref):
     with simuler(extraction(piece(ref.a7, "diplome"), diplome=dip(niveau="Bac+3"))):
         detecter(ref.a7)
-    html = fiche(client, direction_user, ref.a7)
+        html = fiche(client, direction_user, ref.a7)
     assert "Extraction du 02/11/2026, modèle modele-fictif, prompt extraction_diplome.v1" in html
     assert "niveau : Bac+3" in html
+    # Extraction remplacée ou indisponible : l'extrait n'est plus affiché (jamais stocké).
+    assert "niveau : Bac+3" not in fiche(client, direction_user, ref.a7)
 
 
 FORM = re.compile(r"<form[^>]*data-anomalie-form.*?</form>", re.S)
@@ -1407,3 +1410,225 @@ def test_ca60_erreur_sur_un_lot(ref):
     assert Anomalie.objects.filter(candidature=ref.a1).exists()
     entree = JournalAudit.objects.get(action=AuditAction.DETECTION)
     assert entree.metadata["erreurs_ids"] == en_erreur
+
+
+# --------------------------------------------------------------------------------------
+# Correctifs de revue (Codex, relecture conformité)
+# --------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("annee", [10000, 0, -5, 1899, 2101, "10000", "0000"])
+def test_annee_hors_bornes_illisible(ref, annee):
+    """Une année d'obtention hors bornes est illisible : aucune ``date`` construite, aucune
+    erreur ; le contrôle « expérience antérieure au diplôme » est « non exécuté »."""
+    c = candidature(
+        Candidat.objects.create(nom="Annee", prenom="Bornes"),
+        ref.p1,
+        ["cv", "diplome"],
+        declare(
+            [{"intitule": "Master", "niveau": "Bac+5", "annee_obtention": annee}],
+            [{"debut": "2015-01-01", "fin": "2020-12-31", "employeur": "A"}],
+        ),
+    )
+    rapport = detecter(c, ref.a1)
+    assert rapport.erreurs == []
+    assert rapport.examinees == 2
+    assert rapport.non_executes["experience_avant_diplome"] == 1
+    assert anomalies(c, type="incoherence_dates") == []
+    assert Candidature.objects.get(pk=c.pk).anomalies_verifiees_le is not None
+
+
+def test_candidature_malformee_isolee_dans_son_lot(ref, caplog):
+    """Une candidature dont un contrôle lève une erreur est comptée en erreur seule : les
+    autres candidatures du même lot sont traitées ; le journal applicatif ne contient que le
+    type d'erreur et l'identifiant."""
+    from apps.evaluation.anomalies import regles
+
+    original = regles.controle_dates
+    cible = ref.a3.pk
+
+    def controle(c):
+        if c.pk == cible:
+            raise ValueError("donnée du dossier : EL AMRANI 1990-04-12")
+        return original(c)
+
+    with mock.patch.object(detection, "controle_dates", controle), caplog.at_level("ERROR"):
+        rapport = detecter(ref.a1, ref.a3, ref.a9, etendre=False)
+    assert rapport.erreurs == [cible]
+    assert rapport.examinees == 2
+    assert anomalies(ref.a1) and anomalies(ref.a9)
+    assert anomalies(ref.a3) == []
+    assert Candidature.objects.get(pk=cible).anomalies_verifiees_le is None
+    messages = [r.getMessage() for r in caplog.records]
+    assert any(f"candidature {cible} (ValueError)" in m for m in messages)
+    assert all("AMRANI" not in m and "1990" not in m for m in messages)
+    assert all(r.exc_info is None for r in caplog.records)
+
+
+def test_echec_de_lot_journal_sans_message(ref, caplog):
+    def traiter(ids, ctx):
+        raise RuntimeError("secret EL AMRANI")
+
+    with mock.patch.object(detection, "_traiter_lot", traiter), caplog.at_level("ERROR"):
+        rapport = detecter(ref.a1)
+    assert rapport.erreurs == [ref.a1.pk]
+    (record,) = [r for r in caplog.records if r.name == detection.logger.name]
+    assert "RuntimeError" in record.getMessage()
+    assert "AMRANI" not in record.getMessage() and record.exc_info is None
+
+
+def test_identite_nom_vide_ignoree(ref):
+    """Une clé d'identité sans nom (« |AAAA-MM-JJ ») ne rapproche pas deux comptes."""
+    x = Candidat.objects.create(nom="", prenom="", date_naissance=date(1979, 9, 9))
+    y = Candidat.objects.create(nom=" ", prenom="-", date_naissance=date(1979, 9, 9))
+    assert x.cle_identite.startswith("|") and y.cle_identite.startswith("|")
+    cx = candidature(x, ref.p3, ["cv", "diplome"])
+    cy = candidature(y, ref.p3, ["cv", "diplome"])
+    detecter(cx, cy)
+    assert doublons(cx) == [] and doublons(cy) == []
+
+
+def test_extrait_cite_non_stocke_et_nom_masque(client, direction_user, ref):
+    """L'extrait cité peut contenir le nom du candidat : il n'est jamais stocké dans
+    ``details`` (seulement extraction_id, champ et référence) et, relu à l'affichage depuis
+    l'extraction, le nom du candidat est masqué."""
+    p = piece(ref.a7, "diplome")
+    champ = ChampExtrait(
+        "Bac+3", 0.95, "Nous attestons que Mme Nora ZIANI a obtenu la Licence (Bac+3)", "p1:s2"
+    )
+    with simuler(extraction(p, diplome=DiplomeExtrait(niveau=champ))):
+        detecter(ref.a7)
+        a = une(ref.a7, type="ecart_declaration")
+        brut = json.dumps(a.details, ensure_ascii=False)
+        assert "Nora" not in brut and "ZIANI" not in brut and "attestons" not in brut
+        assert a.details["extraction_id"] == 9000 + p.pk
+        assert (a.details["champ"], a.details["reference"]) == ("diplome.niveau", "p1:s2")
+        html = fiche(client, direction_user, ref.a7)
+    (citation,) = re.findall(r"<blockquote[^>]*data-extrait>(.*?)</blockquote>", html, re.S)
+    assert citation == "Nous attestons que Mme ••• ••• a obtenu la Licence (Bac+3)"
+
+
+def test_extrait_cite_periode_relu(ref):
+    """Le chemin d'un champ de période désigne la période d'origine de l'extraction."""
+    autre = ChampExtrait({"employeur": "Sans lien", "debut": "2010-01-01"}, 0.9, "autre")
+    utile = ChampExtrait(
+        {"employeur": "Société Fictive Eau", "debut": "2021-01-01", "fin": "2023-12-31"},
+        0.9,
+        "atteste que M. Periode Test",
+    )
+    p6 = PosteConcours.objects.create(concours=ref.c2, intitule="P6")
+    c = candidature(
+        Candidat.objects.create(nom="Periode", prenom="Test"),
+        p6,
+        ["cv", "diplome", "attestation_travail"],
+        declare(experiences=[{"debut": "2019-01-01", "fin": "2023-12-31",
+                              "employeur": "Société Fictive Eau"}]),
+    )  # fmt: skip
+    px = extraction(piece(c, "attestation_travail"), periodes=[autre, utile])
+    with simuler(px):
+        detecter(c)
+    a = une(c, type="ecart_declaration")
+    assert a.details["champ"] == "periodes.1" and "extrait" not in a.details
+    assert ext.extrait_cite([px], a.details["extraction_id"], "periodes.1") == utile.extrait
+    assert ext.extrait_cite([px], 1, "periodes.1") is None
+    assert ext.extrait_cite([px], px.extraction_id, "periodes.9") is None
+    assert ext.extrait_cite([px], px.extraction_id, "titulaire") is None
+
+
+def test_verrou_avant_lecture_des_donnees(ref):
+    """Le verrou consultatif est pris avant de lire les données du lot (pas de faux « cause
+    disparue » d'une anomalie créée par une exécution concurrente)."""
+    ordre = []
+    verrou, charger = detection._verrouiller, detection._charger
+
+    def v(ids):
+        ordre.append(("verrou", tuple(ids)))
+        return verrou(ids)
+
+    def ch(ids):
+        ordre.append(("lecture", tuple(ids)))
+        return charger(ids)
+
+    with (
+        mock.patch.object(detection, "_verrouiller", v),
+        mock.patch.object(detection, "_charger", ch),
+    ):
+        detecter(ref.a1)
+    assert ordre[0] == ("verrou", (ref.a1.pk,))
+    assert ordre[1] == ("lecture", (ref.a1.pk,))
+    # Candidatures liées (symétrie) : verrouillées avant d'être relues.
+    assert [o[0] for o in ordre[2:]] == ["verrou", "lecture"]
+    assert ordre[2][1] == ordre[3][1] and ref.a2.pk in ordre[2][1]
+
+
+@pytest.mark.parametrize("status", [400, 409, 503])
+def test_entete_fragment_sur_les_blocs_de_l_application(client, direction_user, ref, status):
+    """Les réponses des formulaires de décision et d'anomalie portent ``X-Mafoa-Fragment`` :
+    decision.js ne remplace le bloc sur 400/409/503 qu'en sa présence."""
+    client.force_login(direction_user)
+    detecter_tout()
+    a = une(ref.a1, type="plusieurs_postes_concours")
+    if status == 503:
+        with mock.patch.object(detection, "_traiter_lot", side_effect=RuntimeError("x")):
+            r = relancer(client, direction_user, ref.a1, **HX)
+    elif status == 400:
+        r = client.post(url_op(ref.a1, a), {"issue": "confirmee", "motif": ""}, **HX)
+    else:
+        resolution.resoudre(a.pk, direction_user, "confirmee", MOTIF)
+        r = client.post(url_op(ref.a1, a), {"issue": "confirmee", "motif": MOTIF}, **HX)
+    assert r.status_code == status
+    assert r["X-Mafoa-Fragment"] == "1"
+    # Réponse sans refus (200) : en-tête également présent.
+    assert relancer(client, direction_user, ref.a1, **HX)["X-Mafoa-Fragment"] == "1"
+
+
+def test_entete_fragment_decision(client, direction_user, ref):
+    client.force_login(direction_user)
+    url = reverse("recruitment:decision_enregistrer", args=[ref.a1.pk])
+    r = client.post(url, {"decision": "", "motif": ""}, **HX)
+    assert r.status_code == 400 and r["X-Mafoa-Fragment"] == "1"
+    refus = Client()
+    refus.force_login(make_user("autre-role@example.org", role=Role.CONSULTANT))
+    assert "X-Mafoa-Fragment" not in refus.post(url, {}, **HX)
+
+
+def test_decision_js_verifie_l_entete():
+    from pathlib import Path
+
+    from django.conf import settings
+
+    js = (Path(settings.BASE_DIR) / "static" / "js" / "decision.js").read_text()
+    assert 'getResponseHeader("X-Mafoa-Fragment")' in js
+    assert "requestConfig.elt" in js
+
+
+def test_reconciliation_par_candidature_sans_melange(ref):
+    """Index des anomalies existantes par candidature : une même clé sur deux candidatures du
+    périmètre est réconciliée indépendamment (seule la cause disparue est marquée)."""
+    detecter(ref.a3, ref.a6, etendre=False)
+    a3 = une(ref.a3, cle="piece_manquante:diplome")
+    autre = candidature(Candidat.objects.create(nom="Sans", prenom="Diplome"), ref.p1, ["cv"])
+    detecter(autre, etendre=False)
+    a_autre = une(autre, cle="piece_manquante:diplome")
+    Piece.objects.filter(candidature=ref.a3, type="diplome").update(taille=1000)
+    rapport = detecter(ref.a3, autre, etendre=False)
+    a3.refresh_from_db()
+    a_autre.refresh_from_db()
+    assert a3.cause_disparue_le is not None and a_autre.cause_disparue_le is None
+    assert rapport.cause_disparue == 1 and rapport.total_creees == 0
+
+
+def test_migration_0004_sans_code_applicatif_vivant():
+    import importlib
+    import inspect
+
+    from apps.recruitment.normalization import normalize_cin
+
+    migration = importlib.import_module(
+        "apps.recruitment.migrations.0004_kan42_pieces_obligatoires"
+    )
+    source = inspect.getsource(migration)
+    assert "import apps.recruitment.normalization" not in source
+    assert "from apps.recruitment.normalization" not in source
+    for valeur in (None, "", "ab1", "zz 000-202", "AB.123.456", "x1y2z3"):
+        assert migration.normalize_cin(valeur) == normalize_cin(valeur)

@@ -239,8 +239,12 @@ réponse partielle HTMX. L'admin Django des anomalies passe en **lecture seule**
       l'autre ; une expérience sans attestation rapprochée ne produit **aucune** anomalie (le
       manque d'attestation relève des pièces obligatoires) ;
     - les détails citent l'`extraction_id`, le modèle, la version du prompt, la valeur lue
-      (niveau, spécialité, année, dates — jamais le nom lu), la confiance et l'extrait cité,
-      pour l'explicabilité ; la valeur du nom lu n'est pas recopiée (minimisation, règle 4) ;
+      (niveau, spécialité, année, dates — jamais le nom lu), la confiance et la **référence**
+      de l'extrait cité (chemin du champ, ex. `diplome.niveau`, et page/segment), pour
+      l'explicabilité ; ni la valeur du nom lu ni le **texte** de l'extrait (qui peut citer le
+      candidat : « Nous attestons que M. X… ») ne sont recopiés (minimisation, règle 4) :
+      l'extrait est relu à l'affichage depuis la dernière extraction, chaque mot du nom ou du
+      prénom du candidat masqué ; extraction remplacée ou indisponible : extrait non affiché ;
     - tant que KAN-41 n'est pas fusionné, l'interface renvoie une liste vide : ces contrôles ne
       produisent rien et sont comptés « non exécutés » au rapport (règle 23).
 
@@ -354,7 +358,8 @@ réponse partielle HTMX. L'admin Django des anomalies passe en **lecture seule**
     résolues, y compris « cause disparue »). Aucun autre effet sur les décisions.
 30. **Fiche** (bloc Anomalies, KAN-11 règle 11, complété) : libellé du code (ex. « Pièce
     obligatoire manquante — Diplôme »), source (« Données déclarées », « Pièce : Diplôme
-    (fichier.pdf) », « Extraction du JJ/MM/AAAA, modèle …, prompt … » avec l'extrait cité,
+    (fichier.pdf) », « Extraction du JJ/MM/AAAA, modèle …, prompt … » avec l'extrait cité
+    (relu depuis l'extraction, nom du candidat masqué, règle 13),
     « Compte rapproché par : email, identité »), badge « cause disparue », issue et motif de
     résolution pour une anomalie résolue, formulaires « Résoudre » et « Rouvrir » (motif + issue,
     un seul `.btn-primary` par formulaire), bouton « Relancer la détection », mention
@@ -675,7 +680,12 @@ sauf mention contraire ; l'interface d'extraction (KAN-41) est simulée.
   `sha256` vide (empreintes non calculées, `compute_hashes=False`) → pas de contrôle de pièce en
   double ; cible sans date de référence → `experience_avant_diplome` non exécuté (règle 21) ;
   `donnees_declarees` mal formé (`formation` non liste, entrée sans clé) → entrée ignorée, aucune
-  erreur 500.
+  erreur 500 ; année d'obtention hors bornes (avant 1900, après 2100, ex. `0` ou `10000`) →
+  année illisible (aucune date construite). Clé d'identité dont le nom normalisé est vide
+  (« |AAAA-MM-JJ ») → ignorée (pas de rapprochement sur la seule date). Toute autre erreur
+  levée par une candidature aux données malformées est **isolée** : la candidature est comptée
+  en erreur au rapport (identifiant seul ; le journal applicatif ne contient que le type
+  d'erreur), les autres candidatures du lot sont traitées.
 - **Données importées incohérentes** : valeur de `Piece.type` inconnue → traitée comme `autre`.
 - **Translittérations** (« El Amrani » / « Al Amrani », « Bennani » / « Benani ») : produisent une
   anomalie `incoherence_nom` de gravité moyenne (mots partiellement communs) ou haute ; la
@@ -693,7 +703,12 @@ sauf mention contraire ; l'interface d'extraction (KAN-41) est simulée.
   - détection et décision simultanées : l'avertissement est évalué au moment de la décision
     (sous verrou de la candidature, KAN-13) ; une anomalie haute apparue entre récapitulatif et
     exécution d'un lot produit l'échec « nouvel avertissement non confirmé » (KAN-15, CA30) ;
-  - deux exécutions de la détection : verrou consultatif et unicité (CA32) ;
+  - deux exécutions de la détection : verrou consultatif et unicité (CA32) ; le verrou est pris
+    **avant** la lecture des données du lot (puis, pour les candidatures liées, avant leur
+    relecture) : les constats portent sur l'état validé par l'exécution concurrente, sans faux
+    « cause disparue ». Un interblocage éventuel entre deux exécutions (verrous des candidatures
+    liées) est détecté par PostgreSQL : le lot concerné est compté en erreur et repris à la
+    synchronisation suivante ;
   - résolution pendant une détection : la détection n'écrit jamais `resolue` ; si elle marque
     « cause disparue » une anomalie résolue entre-temps, la marque est sans effet sur la
     résolution (la ligne est relue sous verrou avant écriture) ;
@@ -745,6 +760,10 @@ sauf mention contraire ; l'interface d'extraction (KAN-41) est simulée.
 - Notification du candidat, du client ou du site ; l'application n'écrit jamais dans la base du
   site.
 - Tableau de bord de contrôle des écarts par sexe et région (vague 2).
+- Détection incrémentale après synchronisation : la synchronisation actuelle (`FixtureSource`,
+  `DatabaseSource`) réexamine toute la base à chaque passage ; restreindre la détection aux
+  candidatures nouvelles ou modifiées est à traiter avec l'`ApiSource` incrémentale (webhooks et
+  rattrapage par date de modification).
 
 ## Questions ouvertes
 

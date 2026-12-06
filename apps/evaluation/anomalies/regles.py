@@ -119,13 +119,22 @@ def date_candidature(c: Candidature) -> date:
     return timezone.localdate(c.date_candidature)
 
 
+#: Années d'obtention plausibles ; hors bornes, l'année est traitée comme illisible (aucune
+#: ``date`` n'est construite à partir d'une valeur importée invalide, ex. 0 ou 10000).
+ANNEE_MIN, ANNEE_MAX = 1900, 2100
+
+
 def _annee(value) -> int | None:
     if isinstance(value, bool):
         return None
     if isinstance(value, int):
-        return value
-    texte = str(value or "").strip()
-    return int(texte) if texte.isdigit() and len(texte) == 4 else None
+        annee = value
+    else:
+        texte = str(value or "").strip()
+        if not (texte.isdigit() and len(texte) == 4):
+            return None
+        annee = int(texte)
+    return annee if ANNEE_MIN <= annee <= ANNEE_MAX else None
 
 
 def _vide(value) -> bool:
@@ -464,7 +473,11 @@ def _fiable(champ: ChampExtrait | None) -> bool:
         return False
 
 
-def _source_extraction(px: PieceExtraite, champ: ChampExtrait, *, valeur=True) -> dict:
+def _source_extraction(px: PieceExtraite, champ: ChampExtrait, chemin: str, *, valeur=True) -> dict:
+    """Référence de la source. Le **texte** de l'extrait cité n'est jamais recopié (il peut
+    contenir le nom du candidat, minimisation règle 4) : seuls l'``extraction_id``, le chemin du
+    champ et sa référence page/segment sont stockés ; l'extrait est relu à l'affichage depuis
+    l'extraction, nom du candidat masqué (``presentation``)."""
     details = {
         "source": "extraction",
         "extraction_id": px.extraction_id,
@@ -474,8 +487,10 @@ def _source_extraction(px: PieceExtraite, champ: ChampExtrait, *, valeur=True) -
         "confiance": float(champ.confiance),
     }
     if valeur:
-        # Jamais pour le nom lu (minimisation, règle 13) : ni la valeur, ni l'extrait cité.
-        details["extrait"] = champ.extrait
+        # Jamais pour le nom lu (règle 13) : l'extrait cité n'est pas même référencé.
+        details["champ"] = chemin
+        if champ.reference:
+            details["reference"] = str(champ.reference)[:100]
     return details
 
 
@@ -535,7 +550,7 @@ def controle_extractions(
                             + ")."
                         ),
                         details={
-                            **_source_extraction(px, px.titulaire, valeur=False),
+                            **_source_extraction(px, px.titulaire, "titulaire", valeur=False),
                             "mots_communs": communs,
                         },
                         piece_id=piece.pk,
@@ -569,7 +584,7 @@ def controle_extractions(
                             gravite=HAUTE if haute else MOYENNE,
                             description=texte,
                             details={
-                                **_source_extraction(px, dip.niveau),
+                                **_source_extraction(px, dip.niveau, "diplome.niveau"),
                                 "valeur_lue": libelle_niveau(lu),
                                 "valeur_declaree": libelle_niveau(ref.niveau),
                                 "minimum": libelle_niveau(niveau_min) if niveau_min else None,
@@ -594,7 +609,7 @@ def controle_extractions(
                                 f"avec la spécialité déclarée (« {ref.specialite} »)."
                             ),
                             details={
-                                **_source_extraction(px, dip.specialite),
+                                **_source_extraction(px, dip.specialite, "diplome.specialite"),
                                 "valeur_lue": lue,
                                 "valeur_declaree": ref.specialite,
                             },
@@ -617,7 +632,9 @@ def controle_extractions(
                                 f"de l'année déclarée ({ref.annee})."
                             ),
                             details={
-                                **_source_extraction(px, dip.annee_obtention),
+                                **_source_extraction(
+                                    px, dip.annee_obtention, "diplome.annee_obtention"
+                                ),
                                 "valeur_lue": annee_lue,
                                 "valeur_declaree": ref.annee,
                             },
@@ -704,7 +721,7 @@ def _controle_periodes(c, piece, px, periodes) -> list[Constat]:
                 gravite=HAUTE if haute else MOYENNE,
                 description=texte,
                 details={
-                    **_source_extraction(px, champ),
+                    **_source_extraction(px, champ, f"periodes.{px.periodes.index(champ)}"),
                     "experience": e.numero,
                     "declare": {
                         "debut": e.debut.isoformat(),

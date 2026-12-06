@@ -23,7 +23,7 @@ from apps.evaluation.anomalies.service import detecter_anomalies
 from apps.evaluation.models import Anomalie
 
 from .models import Candidature
-from .views import _fiche_context, _fiche_queryset
+from .views import FRAGMENT_HEADER, _fiche_context, _fiche_queryset
 
 
 def _autorise(request) -> bool:
@@ -46,6 +46,7 @@ def _reponse(request, pk: int, anomalie_form: dict, status: int = 200):
         log_consultation(request, candidature, "fiche_apres_decision", operation="anomalie")
         response = render(request, "recruitment/candidature_detail.html", context, status=status)
     patch_vary_headers(response, ["HX-Request"])
+    response[FRAGMENT_HEADER] = "1"  # bloc renvoyé par l'application (decision.js)
     return response
 
 

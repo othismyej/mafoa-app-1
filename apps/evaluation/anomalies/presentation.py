@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 from django.utils.dateparse import parse_datetime
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_noop
 
+from apps.recruitment.normalization import normalize_text
+
 from ..models import Anomalie
+from . import extractions as extractions_module
 from .regles import TYPES_PIECE
 from .resolution import issues_permises
 
@@ -87,7 +91,30 @@ def libelle_code(a: Anomalie) -> str:
     return _(libelle) if libelle else ""
 
 
-def _sources(a: Anomalie) -> tuple[list[str], str]:
+MASQUE = "•••"
+_MOT = re.compile(r"\w+")
+
+
+def masquer_nom(texte: str, candidat) -> str:
+    """Masque, dans un extrait cité, chaque mot du nom ou du prénom du candidat (casse et
+    accents ignorés) : l'extrait relu depuis l'extraction peut citer le titulaire."""
+    mots = set(normalize_text(f"{candidat.nom or ''} {candidat.prenom or ''}").split())
+    if not mots:
+        return texte
+    return _MOT.sub(lambda m: MASQUE if normalize_text(m.group(0)) in mots else m.group(0), texte)
+
+
+def _extrait(details: dict, extraites, candidat) -> str:
+    """Extrait relu depuis l'extraction référencée (jamais stocké dans l'anomalie)."""
+    if extraites is None or not details.get("champ"):
+        return ""
+    texte = extractions_module.extrait_cite(
+        extraites, details.get("extraction_id"), str(details["champ"])
+    )
+    return masquer_nom(texte, candidat) if texte else ""
+
+
+def _sources(a: Anomalie, extraites=None, candidat=None) -> tuple[list[str], str]:
     details = a.details or {}
     source = details.get("source")
     sources, extrait = [], ""
@@ -109,7 +136,7 @@ def _sources(a: Anomalie) -> tuple[list[str], str]:
                 "c": f"{details.get('confiance', 0):.2f}".replace(".", ","),
             }
         )
-        extrait = details.get("extrait") or ""
+        extrait = _extrait(details, extraites, candidat)
     if a.piece_id and a.piece is not None:
         sources.append(
             _("Pièce : %(t)s (%(f)s)") % {"t": a.piece.get_type_display(), "f": a.piece.nom_fichier}
@@ -128,9 +155,18 @@ def presenter(candidature, anomalies: list[Anomalie]) -> list[AnomalieVue]:
         ).values_list("candidature_id", "type", "resolue"):
             # Non résolue si au moins une anomalie correspondante l'est.
             etats[(cid, type_)] = etats.get((cid, type_), True) and resolue
+    # Extraits cités relus depuis les dernières extractions : une lecture au plus.
+    extraites = None
+    if any((a.details or {}).get("champ") for a in anomalies):
+        try:
+            extraites = extractions_module.extractions_par_candidature([candidature.pk]).get(
+                candidature.pk, []
+            )
+        except Exception:  # noqa: BLE001 — l'extrait est un complément : la fiche s'affiche
+            extraites = None
     vues = []
     for a in anomalies:
-        sources, extrait = _sources(a)
+        sources, extrait = _sources(a, extraites, candidature.candidat)
         etat = ""
         if a.candidature_liee_id and (a.candidature_liee_id, a.type) in etats:
             etat = "resolue" if etats[(a.candidature_liee_id, a.type)] else "non_resolue"

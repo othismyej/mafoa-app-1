@@ -122,6 +122,10 @@ SORT_HEADERS = [
 
 
 HISTORIQUE_VERIFICATIONS = 20
+#: En-tête posé sur les blocs renvoyés par les formulaires de décision (KAN-13) et d'anomalie
+#: (KAN-42) : ``static/js/decision.js`` ne remplace le bloc sur 400/409/503 qu'en sa présence
+#: (une erreur d'un proxy ou du serveur garde le comportement htmx par défaut).
+FRAGMENT_HEADER = "X-Mafoa-Fragment"
 
 
 def _fiche_queryset():
@@ -337,10 +341,13 @@ def decision_enregistrer(request, pk: int):
     candidature = _fiche_queryset().get(pk=pk)
     context = _fiche_context(candidature, form)
     if htmx:
-        return render(request, "recruitment/_decisions.html", context, status=status)
-    # Sans JavaScript, la fiche complète est réaffichée : c'est une consultation (§5).
-    log_consultation(request, candidature, "fiche_apres_decision")
-    return render(request, "recruitment/candidature_detail.html", context, status=status)
+        response = render(request, "recruitment/_decisions.html", context, status=status)
+    else:
+        # Sans JavaScript, la fiche complète est réaffichée : c'est une consultation (§5).
+        log_consultation(request, candidature, "fiche_apres_decision")
+        response = render(request, "recruitment/candidature_detail.html", context, status=status)
+    response[FRAGMENT_HEADER] = "1"  # bloc renvoyé par l'application (decision.js)
+    return response
 
 
 # --------------------------------------------------------------------------------------

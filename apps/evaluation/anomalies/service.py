@@ -11,7 +11,8 @@ Garanties :
 - **idempotence** : clé non nominative par constat, unicité ``(candidature, cle)`` en base,
   verrous consultatifs PostgreSQL par candidature (règles 17 et 33) ;
 - **volumes** : lots de ``DETECTION_LOT_TAILLE`` candidatures, une transaction par lot, nombre
-  de requêtes borné par lot, écritures groupées ; l'échec d'un lot est compté et n'interrompt
+  de requêtes borné par lot, écritures groupées ; une candidature aux données malformées est
+  isolée (comptée en erreur, son lot est traité) ; l'échec d'un lot est compté et n'interrompt
   pas les autres (règle 33).
 """
 
@@ -141,10 +142,17 @@ def detecter_anomalies(
         try:
             with transaction.atomic():
                 _traiter_lot(lot, ctx)
-        except Exception:  # noqa: BLE001 — un lot en échec n'interrompt pas les autres
-            # Journal applicatif : identifiants internes seulement.
-            logger.exception("Détection d'anomalies : échec du lot %s…%s", lot[0], lot[-1])
-            rapport.erreurs.extend(lot)
+        except Exception as exc:  # noqa: BLE001 — un lot en échec n'interrompt pas les autres
+            # Journal applicatif : type d'erreur et identifiants internes seulement (le message
+            # ou la trace pourraient citer une donnée du dossier).
+            logger.error(
+                "Détection d'anomalies : échec du lot %s…%s (%s)",
+                lot[0],
+                lot[-1],
+                type(exc).__name__,
+            )
+            deja = set(rapport.erreurs)  # candidatures déjà isolées en erreur dans ce lot
+            rapport.erreurs.extend(c for c in lot if c not in deja)
     rapport.duree_s = time.monotonic() - debut
     metadata = rapport.as_metadata()
     if objet is not None:
@@ -194,41 +202,68 @@ def _verrouiller(ids) -> None:
         )
 
 
+def _constats_candidature(c: Candidature, pieces, extraites, doublons, rapport):
+    """Constats et couverture d'une candidature examinée en entier (aucune requête SQL)."""
+    constats: list[Constat] = []
+    couverture = Couverture(FAMILLES_TOUTES, set(PREFIXES_TOUJOURS))
+    non_executes: list[str] = []
+    constats.extend(doublons.constats.get(c.pk, []))
+    constats.extend(controle_pieces_obligatoires(c, pieces))
+    constats.extend(controle_dates(c))
+    trouves, execute = controle_experience_avant_diplome(c)
+    constats.extend(trouves)
+    if execute:
+        couverture.prefixes.add(CLE_EXPERIENCE_AVANT_DIPLOME)
+    else:
+        non_executes.append("experience_avant_diplome")
+    if extraites:
+        trouves, couverts = controle_extractions(c, pieces, extraites)
+        constats.extend(trouves)
+        couverture.prefixes |= couverts
+    else:
+        non_executes += ["incoherence_nom", "ecart_declaration"]
+    for nom in non_executes:
+        rapport.non_executes[nom] += 1
+    return constats, couverture
+
+
 def _traiter_lot(ids: list[int], ctx: _Contexte) -> None:
     rapport = ctx.rapport
+    # Verrou pris AVANT toute lecture (règle 33) : les constats sont calculés sur l'état validé
+    # par une exécution concurrente, jamais sur un état antérieur (pas de faux « cause
+    # disparue » d'une anomalie créée entre-temps).
+    _verrouiller(ids)
     candidatures, pieces = _charger(ids)
     toutes_pieces = [p for c in candidatures for p in pieces[c.pk]]
 
-    # Constats et couverture de chaque candidature examinée en entier.
+    # Constats et couverture de chaque candidature examinée en entier. Une candidature aux
+    # données malformées est isolée : comptée en erreur, sans faire échouer son lot.
     constats: dict[int, list[Constat]] = defaultdict(list)
     couvertures: dict[int, Couverture] = {}
     doublons = detecter_doublons(candidatures, toutes_pieces)
     extraites = extractions_module.extractions_par_candidature([c.pk for c in candidatures])
+    examinees: set[int] = set()
     for c in candidatures:
-        couverture = Couverture(FAMILLES_TOUTES, set(PREFIXES_TOUJOURS))
-        constats[c.pk].extend(doublons.constats.get(c.pk, []))
-        constats[c.pk].extend(controle_pieces_obligatoires(c, pieces[c.pk]))
-        constats[c.pk].extend(controle_dates(c))
-        trouves, execute = controle_experience_avant_diplome(c)
+        try:
+            trouves, couverture = _constats_candidature(
+                c, pieces[c.pk], extraites.get(c.pk) or [], doublons, rapport
+            )
+        except Exception as exc:  # noqa: BLE001 — isolement par candidature
+            logger.error(
+                "Détection d'anomalies : échec de la candidature %s (%s)", c.pk, type(exc).__name__
+            )
+            rapport.erreurs.append(c.pk)
+            continue
         constats[c.pk].extend(trouves)
-        if execute:
-            couverture.prefixes.add(CLE_EXPERIENCE_AVANT_DIPLOME)
-        else:
-            rapport.non_executes["experience_avant_diplome"] += 1
-        px = extraites.get(c.pk) or []
-        if px:
-            trouves, couverts = controle_extractions(c, pieces[c.pk], px)
-            constats[c.pk].extend(trouves)
-            couverture.prefixes |= couverts
-        else:
-            rapport.non_executes["incoherence_nom"] += 1
-            rapport.non_executes["ecart_declaration"] += 1
         couvertures[c.pk] = couverture
+        examinees.add(c.pk)
 
-    # Symétrie : comptes rapprochés réexaminés pour les seuls contrôles de doublons.
-    examinees = {c.pk for c in candidatures}
-    liees = sorted(doublons.liees - examinees) if ctx.etendre else []
+    # Symétrie : comptes rapprochés réexaminés pour les seuls contrôles de doublons, verrouillés
+    # avant d'être relus.
+    lot = {c.pk for c in candidatures}
+    liees = sorted(doublons.liees - lot) if ctx.etendre else []
     if liees:
+        _verrouiller(liees)
         autres, autres_pieces = _charger(liees)
         resultat = detecter_doublons(autres, [p for c in autres for p in autres_pieces[c.pk]])
         for c in autres:
@@ -236,7 +271,6 @@ def _traiter_lot(ids: list[int], ctx: _Contexte) -> None:
             couvertures[c.pk] = Couverture(FAMILLES_DOUBLONS, set(FAMILLES_DOUBLONS))
 
     perimetre = sorted(couvertures)
-    _verrouiller(perimetre)
     _reconcilier(perimetre, constats, couvertures, ctx)
     Candidature.objects.filter(pk__in=list(examinees)).update(anomalies_verifiees_le=ctx.now)
     rapport.examinees += len(examinees)
@@ -245,15 +279,16 @@ def _traiter_lot(ids: list[int], ctx: _Contexte) -> None:
 def _reconcilier(perimetre, constats, couvertures, ctx: _Contexte) -> None:
     """Règle 18 : création, marque « cause disparue », marque retirée ; rien d'autre."""
     rapport = ctx.rapport
-    existantes: dict[tuple[int, str], Anomalie] = {}
+    existantes: dict[int, dict[str, Anomalie]] = defaultdict(dict)
     # Relues sous verrou : une résolution concurrente est visible ou attend (cas limites).
+    # Indexées par candidature : coût linéaire en nombre d'anomalies du périmètre.
     for a in (
         Anomalie.objects.select_for_update(of=("self",))
         .filter(candidature_id__in=perimetre)
         .exclude(cle="")
         .only("id", "candidature_id", "cle", "resolue", "cause_disparue_le", "piece_id", "type")
     ):
-        existantes[(a.candidature_id, a.cle)] = a
+        existantes[a.candidature_id][a.cle] = a
 
     a_creer: list[Anomalie] = []
     a_marquer: list[Anomalie] = []
@@ -262,8 +297,9 @@ def _reconcilier(perimetre, constats, couvertures, ctx: _Contexte) -> None:
         vus: dict[str, Constat] = {}
         for constat in constats.get(cid, []):
             vus.setdefault(constat.cle, constat)
+        du_dossier = existantes.get(cid, {})
         for cle, constat in vus.items():
-            existante = existantes.get((cid, cle))
+            existante = du_dossier.get(cle)
             if existante is None:
                 a_creer.append(
                     Anomalie(
@@ -282,10 +318,9 @@ def _reconcilier(perimetre, constats, couvertures, ctx: _Contexte) -> None:
             elif not existante.resolue and existante.cause_disparue_le is not None:
                 a_demarquer.append(existante)
         couverture = couvertures[cid]
-        for (acid, cle), existante in existantes.items():
+        for cle, existante in du_dossier.items():
             if (
-                acid == cid
-                and cle not in vus
+                cle not in vus
                 and not existante.resolue
                 and existante.cause_disparue_le is None
                 and couverture.couvre(cle, existante.piece_id)
