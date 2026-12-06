@@ -17,6 +17,7 @@ from ai.client import ia_configuree
 from apps.accounts.permissions import DIRECTION_ROLES
 from apps.audit.services import deny, log_consultation, role_required_logged
 from apps.recruitment.models import Candidature, OffreEmploi
+from apps.recruitment.views import FRAGMENT_HEADER
 
 from . import presenters, services
 
@@ -49,6 +50,7 @@ def _section(request, candidature, *, message="", ton="info", status=200, confir
     )
     response = render(request, "adequation/_section.html", context, status=status)
     response["Cache-Control"] = "no-store"
+    response[FRAGMENT_HEADER] = "1"  # bloc renvoyé par l'application (decision.js)
     return response
 
 
