@@ -1,0 +1,1 @@
+{% load i18n %}<a href="{% url 'recruitment:piece_contenu' c.pk piece_id %}" target="_blank" rel="noopener" hx-get="{% url 'recruitment:piece_visionneuse' c.pk piece_id %}" hx-target="#visionneuse" class="link not-italic" data-consulter-extrait="{{ piece_id }}">{% translate "Consulter" %}<span class="sr-only"> : {% translate "CV" %}</span></a>

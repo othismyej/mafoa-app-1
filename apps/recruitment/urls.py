@@ -1,5 +1,7 @@
 from django.urls import path
 
+from apps.adequation import views as adequation_views
+
 from . import lecture_views, lot_views, offre_views, spontanee_views, views
 
 app_name = "recruitment"
@@ -23,6 +25,11 @@ urlpatterns = [
     ),
     path("offres/", offre_views.offres_liste, name="offres_liste"),
     path("offres/<int:pk>/", offre_views.offre_detail, name="offre_detail"),
+    path(
+        "offres/<int:pk>/adequation/",
+        adequation_views.lancer_offre,
+        name="adequation_lancer_offre",
+    ),
     path("a-verifier/", offre_views.a_verifier, name="a_verifier"),
     path(
         "candidatures-spontanees/",
@@ -49,6 +56,16 @@ urlpatterns = [
         "candidatures/<int:pk>/pieces/lecture/etat/",
         lecture_views.lecture_etat,
         name="lecture_pieces_etat",
+    ),
+    path(
+        "candidatures/<int:pk>/adequation/",
+        adequation_views.lancer,
+        name="adequation_lancer",
+    ),
+    path(
+        "candidatures/<int:pk>/adequation/etat/",
+        adequation_views.etat,
+        name="adequation_etat",
     ),
     path(
         "candidatures/<int:pk>/decision/",

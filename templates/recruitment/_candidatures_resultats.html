@@ -12,6 +12,7 @@
     {% blocktranslate count n=page.paginator.count with m=total %}{{ n }} candidature affichée sur {{ m }}{% plural %}{{ n }} candidatures affichées sur {{ m }}{% endblocktranslate %}
   </p>
   {% if page.paginator.count %}<p class="hint">{% translate "Le verdict est celui du moteur d’éligibilité ; il ne constitue pas une décision." %}</p>
+  {% if offre %}<p class="hint w-full" data-aide-adequation>{% translate "Adéquation : aide à la décision, pas une décision : ce score ne modifie pas le statut de la candidature. La décision reste humaine et motivée." %}</p>{% endif %}
   {# L'export KAN-37 ne couvre que les postes de concours : pas de bouton sur la page d'une offre. #}
   {% if poste %}<a class="btn-secondary btn-sm" href="{% url 'exports:poste_candidatures_xlsx' concours.pk poste.pk %}{% if querystring %}?{{ querystring }}{% endif %}" hx-boost="false" download data-export="poste">{% include "components/icon.html" with name="file" size="h-4 w-4" %}{% translate "Exporter en Excel (filtres appliqués)" %}</a>{% endif %}{% endif %}
 </div>
@@ -42,6 +43,14 @@
           <span class="badge badge-plain badge-{{ c.gravite_max|default:'info' }}" data-gravite="{{ c.gravite_max }}">{% if c.gravite_max == "haute" %}{% translate "haute" %}{% elif c.gravite_max == "moyenne" %}{% translate "moyenne" %}{% else %}{% translate "info" %}{% endif %}</span></span>
         {% endif %}
       </td>
+      {% if offre %}
+      <td data-col="adequation" class="whitespace-nowrap">
+        {% if c.adequation_affichage == "en_cours" %}<span class="meta" data-adequation-etat="en_cours">{% translate "en cours" %}</span>
+        {% elif c.adequation_affichage == "score" %}<span class="font-semibold tabular-nums text-ink-900" data-adequation-score>{{ c.adequation_score }}</span>
+          {% for m in c.adequation_marqueurs %}<span class="ms-1 text-xs text-amber-800" data-adequation-marqueur="{{ m }}">{% if m == "perimee" %}{% translate "périmée" %}{% else %}{% translate "partiel" %}{% endif %}</span>{% endfor %}
+        {% else %}<span class="text-ink-600" data-adequation-etat="aucun">—</span>{% endif %}
+      </td>
+      {% endif %}
     </tr>
   {% endfor %}
   </tbody>

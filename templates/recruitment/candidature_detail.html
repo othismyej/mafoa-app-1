@@ -167,9 +167,10 @@
   {% else %}
   <p class="text-sm text-ink-600">{% translate "Éligibilité non encore vérifiée" %}</p>
   {% endif %}
-  <p class="mt-4 border-t border-ink-100 pt-3 text-xs text-ink-600">{% translate "Score sur grille : non disponible" %}</p>
+  {% if c.type != "offre" %}<p class="mt-4 border-t border-ink-100 pt-3 text-xs text-ink-600">{% translate "Score sur grille : non disponible" %}</p>{% endif %}
   </div>
 </section>
+{% if c.type == "offre" %}{% include "adequation/_section.html" %}{% endif %}
 {% include "recruitment/_lecture_pieces.html" %}
 {% endif %}
 

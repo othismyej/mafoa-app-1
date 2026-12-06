@@ -1,0 +1,630 @@
+"""Construction de l'entrée IA et interprétation de la réponse (spec KAN-43, C, D, H).
+
+Tout ce qui fonde une note est déterministe : niveaux et années par le moteur d'éligibilité,
+statuts et niveaux IA convertis en notes par :mod:`.calcul`, extraits vérifiés mot pour mot,
+sortie contrôlée contre un lexique interdit. Aucun accès base dans ce module.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass, field
+from datetime import date
+from decimal import Decimal
+
+from ai.schemas import AdequationCV, LectureCV
+from apps.documents.services import _periode
+from apps.evaluation.eligibility.engine import Diplome
+from apps.evaluation.eligibility.experience import Periode, compute_experience
+from apps.evaluation.eligibility.levels import NiveauEtudes, normalize_text
+from apps.evaluation.eligibility.specialites import match_specialite
+
+from . import calcul
+from .calcul import A_VERIFIER, EVALUE, NON_APPLICABLE
+from .entree import CompetenceOffre, Source, typo
+
+LIBELLES = {
+    "competences": "Compétences attendues",
+    "experience_pertinence": "Pertinence des expériences",
+    "experience_duree": "Années d’expérience",
+    "niveau": "Niveau d’études",
+    "specialite": "Spécialité de formation",
+    "langues": "Langues",
+    "secteur": "Connaissance du secteur",
+}
+MAX_POINTS_FORTS = 6
+MAX_ECARTS = 6
+MAX_QUESTIONS = 8
+MIN_QUESTIONS = 3
+MAX_EXIGENCES_DEDUITES = 8
+#: Longueur maximale d'un texte produit par l'IA conservé (affichage).
+TEXTE_MAX = 600
+NON_RETROUVE = "extrait non retrouvé"
+
+
+def _court(texte: str | None) -> str:
+    texte = (texte or "").strip()
+    return texte if len(texte) <= TEXTE_MAX else texte[: TEXTE_MAX - 1] + "…"
+
+
+def _num(value: Decimal | None) -> float | None:
+    return None if value is None else float(value)
+
+
+def _fmt_annees(value: Decimal) -> str:
+    return f"{value:.2f}".replace(".", ",")
+
+
+def _ans(value: Decimal) -> str:
+    """« 5 », « 2,5 » (années d'une offre)."""
+    texte = f"{value:f}"
+    if "." in texte:
+        texte = texte.rstrip("0").rstrip(".")
+    return texte.replace(".", ",")
+
+
+# --------------------------------------------------------------------------------------
+# Entrée envoyée à l'IA (règles 7, 35)
+# --------------------------------------------------------------------------------------
+
+#: Balises de délimitation neutralisées dans les textes (injection, comme KAN-41).
+_BALISES = re.compile(
+    r"(?:<|&lt;|＜|‹)\s*/?\s*(?:cv|offre|donnees_cv|document)\b[^>\n]{0,200}?(?:>|&gt;|＞|›)",
+    re.IGNORECASE,
+)
+
+
+def neutraliser(texte: str) -> str:
+    return _BALISES.sub("[balise retirée]", texte or "")
+
+
+def donnees_cv(data: LectureCV | None) -> dict:
+    """Données structurées du CV envoyées (jamais le nom du titulaire ni les remarques)."""
+    if data is None:
+        return {"formations": [], "experiences": [], "competences": []}
+    return {
+        "formations": [
+            {
+                "intitule": f.intitule,
+                "niveau": f.niveau,
+                "specialite": f.specialite,
+                "etablissement": f.etablissement,
+                "annee_obtention": f.annee_obtention,
+            }
+            for f in data.formations
+        ],
+        "experiences": [
+            {
+                "poste": x.poste,
+                "employeur": x.employeur,
+                "debut": x.debut,
+                "fin": x.fin,
+                "en_cours": x.en_cours,
+            }
+            for x in data.experiences
+        ],
+        "competences": list(data.competences),
+    }
+
+
+def consigne(exigences: dict, data: LectureCV | None, texte_cv: str) -> str:
+    offre = json.dumps(exigences, ensure_ascii=False, indent=1)
+    cv = json.dumps(donnees_cv(data), ensure_ascii=False, indent=1)
+    return (
+        "Analyse l'adéquation du CV ci-dessous avec l'offre d'emploi.\n"
+        f"<offre>\n{neutraliser(offre)}\n</offre>\n"
+        f"<donnees_cv>\n{neutraliser(cv)}\n</donnees_cv>\n"
+        f"<cv>\n{neutraliser(texte_cv)}\n</cv>"
+    )
+
+
+# --------------------------------------------------------------------------------------
+# Critères déterministes (règles 14 à 16)
+# --------------------------------------------------------------------------------------
+
+
+@dataclass
+class Critere:
+    code: str
+    etat: str = NON_APPLICABLE
+    evaluation: str = "deterministe"  # « deterministe » | « ia »
+    note: Decimal | None = None
+    attendu: str = ""
+    constate: str = ""
+    justification: str = ""
+    extraits: list[dict] = field(default_factory=list)
+    elements: list[dict] = field(default_factory=list)
+    mention: str = ""
+    #: Spécialité sans correspondance automatique : la proposition IA peut la compléter.
+    proposable: bool = False
+
+    def as_dict(self, ponderation: int, contribution: Decimal | None) -> dict:
+        return {
+            "code": self.code,
+            "libelle": LIBELLES[self.code],
+            "ponderation": ponderation,
+            "etat": self.etat,
+            "evaluation": self.evaluation,
+            "note": _num(self.note) if self.etat == EVALUE else None,
+            "contribution": _num(contribution),
+            "attendu": self.attendu,
+            "constate": self.constate,
+            "justification": self.justification,
+            "extraits": self.extraits,
+            "elements": self.elements,
+            "mention": self.mention,
+        }
+
+
+@dataclass
+class ProfilCV:
+    """Diplômes et périodes du CV (éléments sourcés seulement), à défaut le déclaré."""
+
+    diplomes: list[Diplome]
+    periodes: list[Periode]
+    source_diplomes: str  # « cv » | « donnees_declarees » | ""
+    source_experience: str
+
+
+def profil_cv(data: LectureCV | None, non_sources: frozenset[str], declare) -> ProfilCV:
+    """``declare`` : profil déclaré (``profil_from_declared``). Un élément du CV dont l'extrait
+    n'a pas été retrouvé à la lecture (KAN-41, règle 9 ter) ne fonde aucune note."""
+    diplomes: list[Diplome] = []
+    periodes: list[Periode] = []
+    if data is not None:
+        diplomes = [
+            Diplome(f.intitule or "", f.niveau, f.specialite or "", f.annee_obtention)
+            for i, f in enumerate(data.formations)
+            if f"formations.{i}" not in non_sources
+        ]
+        periodes = [
+            _periode(x.debut, x.fin, x.en_cours, x.employeur, x.poste)
+            for i, x in enumerate(data.experiences)
+            if f"experiences.{i}" not in non_sources
+        ]
+    source_dipl = "cv" if diplomes else ""
+    if not diplomes and declare.diplomes:
+        diplomes, source_dipl = list(declare.diplomes), "donnees_declarees"
+    source_exp = "cv" if any(p.debut for p in periodes) else ""
+    if not source_exp and declare.experiences and any(p.debut for p in declare.experiences):
+        periodes, source_exp = list(declare.experiences), "donnees_declarees"
+    return ProfilCV(diplomes, periodes, source_dipl, source_exp)
+
+
+def _source_libelle(source: str) -> str:
+    return {"cv": "CV", "donnees_declarees": "Données déclarées"}.get(source, "")
+
+
+def critere_experience(offre, profil: ProfilCV, reference: date) -> tuple[Critere, dict | None]:
+    c = Critere("experience_duree")
+    minimum = offre.experience_min_annees
+    maximum = offre.experience_max_annees
+    if minimum is None:
+        c.constate = "Aucune expérience minimale demandée."
+        return c, None
+    c.attendu = f"Au moins {_ans(minimum)} an(s)"
+    if not profil.source_experience:
+        c.etat = A_VERIFIER
+        c.constate = "Aucune date d’expérience exploitable dans le CV ni dans les données déclarées."
+        return c, None
+    res = compute_experience(profil.periodes, reference)
+    source = _source_libelle(profil.source_experience)
+    c.constate = f"{_fmt_annees(res.annees)} an(s) au {reference:%d/%m/%Y} (source : {source})"
+    if maximum is not None and res.annees > maximum:
+        # Le maximum n'est jamais pénalisant (substitut possible de l'âge, règle 14, Q4).
+        c.constate += f" ; au-delà du maximum indiqué ({_ans(maximum)} an(s)), sans effet sur la note"
+    if res.avertissements:
+        c.justification = " ".join(res.avertissements)
+    if res.annees >= minimum:
+        c.etat, c.note = EVALUE, Decimal(100)
+        return c, None
+    if res.incertain:
+        # Des périodes non datées pourraient combler l'écart : prudence (« à vérifier »).
+        c.etat = A_VERIFIER
+        c.mention = "périodes non datées"
+        return c, None
+    c.etat, c.note = EVALUE, calcul.note_experience(res.annees, minimum)
+    ecart = {
+        "texte": f"Expérience constatée {_fmt_annees(res.annees)} an(s), {_ans(minimum)} an(s) demandés.",
+        "critere": "experience_duree",
+        "exigence": c.attendu,
+        "extrait": "",
+        "origine": "deterministe",
+    }
+    return c, ecart
+
+
+def _meilleur_niveau(diplomes: list[Diplome]) -> NiveauEtudes | None:
+    niveaux = [n for n in (d.niveau_resolu() for d in diplomes) if n is not None]
+    return max(niveaux) if niveaux else None
+
+
+def critere_niveau(offre, profil: ProfilCV) -> tuple[Critere, dict | None]:
+    c = Critere("niveau")
+    if offre.niveau_etudes_min is None:
+        c.constate = "Aucun niveau minimum demandé."
+        return c, None
+    attendu = NiveauEtudes(offre.niveau_etudes_min)
+    c.attendu = attendu.label
+    niveau = _meilleur_niveau(profil.diplomes)
+    if niveau is None:
+        c.etat = A_VERIFIER
+        c.constate = "Aucun niveau d’études reconnu dans le CV ni dans les données déclarées."
+        return c, None
+    c.constate = f"{niveau.label} (source : {_source_libelle(profil.source_diplomes)})"
+    if niveau >= attendu:
+        c.etat, c.note = EVALUE, Decimal(100)
+        return c, None
+    c.etat, c.note = EVALUE, Decimal(0)
+    ecart = {
+        "texte": f"Niveau constaté {niveau.label}, {attendu.label} demandé",
+        "critere": "niveau",
+        "exigence": attendu.label,
+        "extrait": "",
+        "origine": "deterministe",
+    }
+    return c, ecart
+
+
+def critere_specialite(offre, profil: ProfilCV) -> Critere:
+    """Correspondance déterministe ; sinon complétée par la proposition IA (règle 16)."""
+    c = Critere("specialite")
+    acceptees = [s for s in (offre.specialites_acceptees or []) if s]
+    if not acceptees:
+        c.constate = "Toute spécialité acceptée."
+        return c
+    c.attendu = " ; ".join(acceptees)
+    specialites = [d.specialite for d in profil.diplomes if d.specialite]
+    if not specialites:
+        c.etat = A_VERIFIER
+        c.constate = "Aucune spécialité de formation trouvée."
+        return c
+    source = _source_libelle(profil.source_diplomes)
+    c.constate = f"{' ; '.join(specialites)} (source : {source})"
+    for spec in specialites:
+        trouvee, explication = match_specialite(spec, acceptees)
+        if trouvee:
+            c.etat, c.note = EVALUE, Decimal(100)
+            c.justification = f"{spec} : {explication} ({trouvee})."
+            return c
+    c.etat = A_VERIFIER  # en attente de la proposition IA
+    c.proposable = True
+    c.justification = "Aucune correspondance automatique."
+    return c
+
+
+# --------------------------------------------------------------------------------------
+# Interprétation de la réponse IA (règles 12, 13, 17 à 22)
+# --------------------------------------------------------------------------------------
+
+
+@dataclass
+class Resultat:
+    criteres: dict[str, Critere]
+    points_forts: list[dict]
+    ecarts: list[dict]
+    questions: list[dict]
+    nb_ecartes: int
+    questions_insuffisantes: bool = False
+
+
+def textes_reponse(r: AdequationCV) -> list[str]:
+    """Textes rédigés par l'IA dans la réponse brute, soumis au contrôle de conformité (règle
+    37) avant toute vérification : un élément fautif écarte l'analyse même s'il aurait été
+    écarté faute de source."""
+    out: list[str] = []
+    out += [c.justification for c in r.competences]
+    for d in r.exigences_deduites:
+        out += [d.libelle, d.justification]
+    for n in (r.pertinence_experiences, r.secteur, r.proximite_specialite):
+        if n is not None:
+            out.append(n.justification)
+    out += [lang.langue for lang in r.langues]
+    out += [p.texte for p in r.points_forts]
+    out += [e.texte for e in r.ecarts]
+    out += [q.question for q in r.questions]
+    return [t for t in out if t]
+
+
+def _extrait(texte: str, piece_id: int | None, source: str = "cv") -> dict:
+    return {"texte": _court(texte), "piece_id": piece_id, "source": source}
+
+
+def _cle(texte: str) -> str:
+    return normalize_text(typo(texte))
+
+
+class Interpretation:
+    """Applique les règles de vérification à une réponse IA validée par schéma."""
+
+    def __init__(
+        self,
+        offre,
+        competences: list[CompetenceOffre],
+        cv: Source,
+        fiche: Source,
+        piece_id: int | None,
+    ):
+        self.offre = offre
+        self.competences = competences
+        self.cv = cv
+        self.fiche = fiche
+        self.piece_id = piece_id
+        self.nb_ecartes = 0
+        #: Exigences connues (libellés et citations vérifiées), pour rattacher écarts et questions.
+        self.exigences: set[str] = {_cle(c.libelle) for c in competences}
+
+    # --- Outils ---------------------------------------------------------------------
+    def exigence_connue(self, texte: str) -> bool:
+        cle = _cle(texte)
+        if not cle:
+            return False
+        if cle in self.exigences:
+            return True
+        offre = self.offre
+        champs = [offre.intitule, offre.secteur, offre.get_fonction_display() if offre.fonction else ""]
+        champs += list(offre.specialites_acceptees or [])
+        if any(cle == _cle(x or "") for x in champs):
+            return True
+        return self.fiche.contient(texte)
+
+    # --- Critères IA ----------------------------------------------------------------
+    def competences_(self, r: AdequationCV) -> Critere:
+        c = Critere("competences", evaluation="ia")
+        if self.competences:
+            reponses = {}
+            for item in r.competences:
+                reponses.setdefault(_cle(item.libelle), item)
+            items = [
+                (comp, reponses.get(_cle(comp.libelle)), False, "") for comp in self.competences
+            ]
+            c.attendu = " ; ".join(
+                comp.libelle + (" (souhaitée)" if comp.souhaitee else "") for comp in self.competences
+            )
+        elif (self.offre.fiche_de_poste or "").strip():
+            items = []
+            for d in r.exigences_deduites[:MAX_EXIGENCES_DEDUITES]:
+                if not d.libelle.strip() or not self.fiche.contient(d.citation_fiche):
+                    self.nb_ecartes += 1
+                    continue
+                self.exigences.add(_cle(d.libelle))
+                items.append((CompetenceOffre(d.libelle.strip()), d, True, d.citation_fiche))
+            c.attendu = "Exigences déduites de la fiche de poste"
+            if not items:
+                c.etat = A_VERIFIER
+                c.mention = "aucune exigence vérifiable déduite de la fiche de poste"
+                return c
+        else:
+            c.constate = "L’offre ne liste aucune compétence et n’a pas de fiche de poste."
+            return c
+        notes = []
+        for comp, rep, deduite, citation in items:
+            poids = calcul.POIDS_SOUHAITEE if comp.souhaitee else calcul.POIDS_REQUISE
+            el = {
+                "libelle": _court(comp.libelle),
+                "souhaitee": comp.souhaitee,
+                "deduite": deduite,
+                "citation_fiche": _court(citation),
+                "statut": A_VERIFIER,
+                "justification": "",
+                "extrait": "",
+                "mention": "",
+            }
+            if rep is None:
+                el["mention"] = "absente de la réponse de l’IA"
+            else:
+                el["justification"] = _court(rep.justification)
+                if rep.statut != "non_trouvee" and not self.cv.contient(rep.extrait_cv):
+                    el["mention"] = NON_RETROUVE
+                    el["extrait"] = _court(rep.extrait_cv)
+                else:
+                    el["statut"] = rep.statut
+                    el["extrait"] = _court(rep.extrait_cv) if rep.statut != "non_trouvee" else ""
+                    notes.append((rep.statut, poids))
+            c.elements.append(el)
+        note = calcul.note_competences(notes)
+        if note is None:
+            c.etat = A_VERIFIER
+            c.mention = "aucune compétence vérifiable"
+        else:
+            c.etat, c.note = EVALUE, note
+            couvertes = sum(1 for e in c.elements if e["statut"] == "couverte")
+            partielles = sum(1 for e in c.elements if e["statut"] == "partielle")
+            c.constate = (
+                f"{couvertes} couverte(s), {partielles} partielle(s) sur {len(c.elements)}"
+            )
+            a_verifier = sum(1 for e in c.elements if e["statut"] == A_VERIFIER)
+            if a_verifier:
+                c.mention = f"{a_verifier} à vérifier (hors calcul)"
+        return c
+
+    def niveau_ia(self, code: str, rep, attendu: str) -> Critere:
+        c = Critere(code, evaluation="ia", attendu=attendu)
+        if rep is None:
+            c.etat = A_VERIFIER
+            c.mention = "non évalué par l’IA"
+            return c
+        c.justification = _court(rep.justification)
+        if rep.niveau > 0 and not self.cv.contient(rep.extrait_cv):
+            c.etat = A_VERIFIER
+            c.mention = NON_RETROUVE
+            if rep.extrait_cv:
+                c.extraits.append(_extrait(rep.extrait_cv, self.piece_id))
+            return c
+        c.etat, c.note = EVALUE, calcul.note_niveau(rep.niveau)
+        c.constate = f"Niveau {rep.niveau} sur 4"
+        if rep.extrait_cv and self.cv.contient(rep.extrait_cv):
+            c.extraits.append(_extrait(rep.extrait_cv, self.piece_id))
+        return c
+
+    def langues_(self, r: AdequationCV) -> Critere:
+        c = Critere("langues", evaluation="ia")
+        exigees = []
+        for lang in r.langues:
+            if not lang.langue.strip() or not self.fiche.contient(lang.citation_fiche):
+                self.nb_ecartes += 1
+                continue
+            exigees.append(lang)
+        if not exigees:
+            c.constate = "Aucune langue exigée par la fiche de poste."
+            return c
+        c.attendu = " ; ".join(lang.langue.strip() for lang in exigees)
+        attestees = evaluables = 0
+        for lang in exigees:
+            self.exigences.add(_cle(lang.langue))
+            el = {
+                "libelle": _court(lang.langue),
+                "citation_fiche": _court(lang.citation_fiche),
+                "statut": lang.statut,
+                "extrait": _court(lang.extrait_cv) if lang.statut == "attestee" else "",
+                "mention": "",
+                "justification": "",
+            }
+            if lang.statut == "attestee" and not self.cv.contient(lang.extrait_cv):
+                el["statut"], el["mention"] = A_VERIFIER, NON_RETROUVE
+            else:
+                evaluables += 1
+                attestees += lang.statut == "attestee"
+            c.elements.append(el)
+        note = calcul.note_langues(attestees, evaluables)
+        if note is None:
+            c.etat = A_VERIFIER
+            c.mention = NON_RETROUVE
+        else:
+            c.etat, c.note = EVALUE, note
+            c.constate = f"{attestees} langue(s) attestée(s) sur {evaluables}"
+        return c
+
+    def specialite_ia(self, c: Critere, rep) -> Critere:
+        """Proposition IA pour une spécialité sans correspondance automatique (règle 16)."""
+        if not c.proposable:
+            return c
+        propose = self.niveau_ia("specialite", rep, c.attendu)
+        propose.constate = c.constate + (f" — {propose.constate}" if propose.constate else "")
+        propose.justification = propose.justification or c.justification
+        return propose
+
+    # --- Points forts, écarts, questions (règles 19 à 22) ---------------------------
+    def points_forts(self, r: AdequationCV) -> list[dict]:
+        out = []
+        for p in r.points_forts:
+            if len(out) >= MAX_POINTS_FORTS:
+                break
+            comp = (p.competence or "").strip()
+            if not self.cv.contient(p.extrait_cv) or (comp and not self.exigence_connue(comp)):
+                self.nb_ecartes += 1
+                continue
+            out.append(
+                {
+                    "texte": _court(p.texte),
+                    "critere": p.critere,
+                    "competence": _court(comp),
+                    "extrait": _extrait(p.extrait_cv, self.piece_id),
+                }
+            )
+        return out
+
+    def ecarts(self, r: AdequationCV, deterministes: list[dict]) -> list[dict]:
+        out = list(deterministes)
+        for e in r.ecarts:
+            if len(out) >= MAX_ECARTS:
+                break
+            if e.critere in ("niveau", "experience_duree"):
+                continue  # écarts déterministes produits par le code (règle 21)
+            if not self.exigence_connue(e.exigence) or (
+                e.extrait_cv and not self.cv.contient(e.extrait_cv)
+            ):
+                self.nb_ecartes += 1
+                continue
+            out.append(
+                {
+                    "texte": _court(e.texte),
+                    "critere": e.critere,
+                    "exigence": _court(e.exigence),
+                    "extrait": _court(e.extrait_cv),
+                    "origine": "ia",
+                }
+            )
+        return out[:MAX_ECARTS]
+
+    def questions(self, r: AdequationCV) -> list[dict]:
+        out = []
+        for q in r.questions:
+            if len(out) >= MAX_QUESTIONS:
+                break
+            extrait_ok = bool(q.extrait_cv) and self.cv.contient(q.extrait_cv)
+            exigence_ok = bool(q.exigence) and self.exigence_connue(q.exigence)
+            if (q.extrait_cv and not extrait_ok) or not (extrait_ok or exigence_ok):
+                self.nb_ecartes += 1
+                continue
+            out.append(
+                {
+                    "question": _court(q.question),
+                    "critere": q.critere,
+                    "exigence": _court(q.exigence) if exigence_ok else "",
+                    "extrait": _court(q.extrait_cv) if extrait_ok else "",
+                }
+            )
+        return out
+
+
+def interpreter(
+    reponse: AdequationCV | None,
+    *,
+    offre,
+    competences: list[CompetenceOffre],
+    profil: ProfilCV,
+    reference: date,
+    texte_cv: str,
+    texte_fiche: str,
+    piece_id: int | None,
+) -> Resultat:
+    """Critères, points forts, écarts et questions à partir de la réponse IA (``None`` : aucune
+    exigence exploitable, aucun appel)."""
+    duree, ecart_duree = critere_experience(offre, profil, reference)
+    niveau, ecart_niveau = critere_niveau(offre, profil)
+    specialite = critere_specialite(offre, profil)
+    deterministes = [e for e in (ecart_niveau, ecart_duree) if e]
+    if reponse is None:
+        criteres = {
+            "competences": Critere("competences", evaluation="ia"),
+            "experience_pertinence": Critere("experience_pertinence", evaluation="ia"),
+            "experience_duree": duree,
+            "niveau": niveau,
+            "specialite": specialite,
+            "langues": Critere("langues", evaluation="ia"),
+            "secteur": Critere("secteur", evaluation="ia"),
+        }
+        return Resultat(criteres, [], deterministes, [], 0)
+    it = Interpretation(offre, competences, Source(texte_cv), Source(texte_fiche), piece_id)
+    attendu_pertinence = offre.intitule + (
+        f" ({offre.get_fonction_display()})" if offre.fonction else ""
+    )
+    secteur = (
+        it.niveau_ia("secteur", reponse.secteur, offre.secteur)
+        if (offre.secteur or "").strip()
+        else Critere("secteur", evaluation="ia", constate="Aucun secteur indiqué par l’offre.")
+    )
+    criteres = {
+        "competences": it.competences_(reponse),
+        "experience_pertinence": it.niveau_ia(
+            "experience_pertinence", reponse.pertinence_experiences, attendu_pertinence
+        ),
+        "experience_duree": duree,
+        "niveau": niveau,
+        "specialite": it.specialite_ia(specialite, reponse.proximite_specialite),
+        "langues": it.langues_(reponse),
+        "secteur": secteur,
+    }
+    points_forts = it.points_forts(reponse)
+    ecarts = it.ecarts(reponse, deterministes)
+    questions = it.questions(reponse)
+    return Resultat(
+        criteres,
+        points_forts,
+        ecarts,
+        questions,
+        it.nb_ecartes,
+        questions_insuffisantes=len(questions) < MIN_QUESTIONS,
+    )

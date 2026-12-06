@@ -16,6 +16,7 @@ from django.views.defaults import permission_denied
 
 from apps.accounts.permissions import DIRECTION_ROLES, role_required
 from apps.audit.models import AuditAction
+from apps.adequation import presenters as adequation_presenters
 from apps.audit.services import log, log_access_denied, log_consultation, role_required_logged
 from apps.documents.models import Extraction
 from apps.documents.presenters import lecture_context
@@ -29,7 +30,7 @@ from . import pieces as pieces_service
 from . import presenters
 from . import spontanees as spontanees_service
 from .filters import ANOMALIE_CHOICES, PAGE_SIZES, VERDICT_CHOICES, filter_candidatures
-from .models import Candidature, Concours, Piece, PosteConcours
+from .models import Candidature, Concours, OffreEmploi, Piece, PosteConcours
 from .selectors import concours_stats
 
 
@@ -67,6 +68,11 @@ def _liste_candidatures(request, cible, page_template: str, extra: dict):
     queryset, flt = filter_candidatures(cible, request.GET)
     page = Paginator(queryset, flt.taille).get_page(flt.page)
     total = cible.candidatures.count()
+    offre = isinstance(cible, OffreEmploi)
+    if offre:
+        # Colonne « Adéquation » (KAN-43, règle 34) : requêtes en nombre constant.
+        page.object_list = list(page.object_list)
+        adequation_presenters.colonne_adequation(page.object_list, cible)
     context = {
         **extra,
         "flt": flt,
@@ -87,7 +93,7 @@ def _liste_candidatures(request, cible, page_template: str, extra: dict):
                 "active": key == flt.tri,
                 "desc": flt.desc,
             }
-            for key, label in SORT_HEADERS
+            for key, label in (SORT_HEADERS_OFFRE if offre else SORT_HEADERS)
         ],
     }
     if context.get("lot_actif"):
@@ -120,6 +126,7 @@ SORT_HEADERS = [
     ("verdict", _("Verdict d’éligibilité")),
     ("anomalies", _("Anomalies")),
 ]
+SORT_HEADERS_OFFRE = [*SORT_HEADERS, ("adequation", _("Adéquation"))]
 
 
 HISTORIQUE_VERIFICATIONS = 20
@@ -235,6 +242,12 @@ def _fiche_context(candidature: Candidature, form: dict | None = None) -> dict:
         **(_spontanee_context(candidature) if candidature.est_spontanee else {}),
         # Lecture des pièces par l'IA (KAN-41) : concours et offres uniquement (Q3).
         **({} if candidature.est_spontanee else lecture_context(candidature, pieces)),
+        # Adéquation CV / offre (KAN-43) : candidatures à une offre uniquement (règle 4).
+        **(
+            adequation_presenters.fiche_context(candidature)
+            if candidature.type == Candidature.Type.OFFRE
+            else {}
+        ),
     }
 
 

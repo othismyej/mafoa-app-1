@@ -133,3 +133,94 @@ class LectureDossier(_Strict):
     segments: list[SegmentDossier] = Field(default_factory=list)
     confiance: float = Field(ge=0, le=1)
     remarques: list[str] = Field(default_factory=list)
+
+
+# --------------------------------------------------------------------------------------
+# Adéquation CV / offre d'emploi (KAN-43, règles 12 à 22)
+# --------------------------------------------------------------------------------------
+# L'IA ne renvoie que des statuts et niveaux discrets, des justifications et des citations :
+# aucune note sur 100 ni score global (règle 18). Toute note et tout score sont calculés par le
+# code (``apps.adequation.calcul``), et chaque citation est vérifiée mot pour mot (règle 19).
+
+CodeCritere = Literal[
+    "competences",
+    "experience_pertinence",
+    "experience_duree",
+    "niveau",
+    "specialite",
+    "langues",
+    "secteur",
+]
+_CITATION_CV = "Passage recopié mot pour mot du CV (vide si aucun)."
+_CITATION_FICHE = "Passage recopié mot pour mot de la fiche de poste."
+
+
+class CompetenceEvaluee(_Strict):
+    libelle: str = Field(description="Libellé exact de la compétence, tel que fourni par l'offre.")
+    statut: Literal["couverte", "partielle", "non_trouvee"]
+    justification: str = Field(description="Une phrase factuelle, sans jugement sur la personne.")
+    extrait_cv: str = Field("", description=_CITATION_CV + " Obligatoire sauf « non_trouvee ».")
+
+
+class ExigenceDeduite(_Strict):
+    """Exigence déduite de la fiche de poste quand l'offre ne liste aucune compétence (règle 13)."""
+
+    libelle: str = Field(description="Exigence courte (ex. « Gestion de la paie »).")
+    citation_fiche: str = Field(description=_CITATION_FICHE)
+    statut: Literal["couverte", "partielle", "non_trouvee"]
+    justification: str
+    extrait_cv: str = Field("", description=_CITATION_CV + " Obligatoire sauf « non_trouvee ».")
+
+
+class NiveauJustifie(_Strict):
+    niveau: int = Field(
+        ge=0, le=4, description="0 aucune, 1 faible, 2 partielle, 3 bonne, 4 forte."
+    )
+    justification: str
+    extrait_cv: str = Field("", description=_CITATION_CV)
+
+
+class LangueExigee(_Strict):
+    langue: str = Field(description="Langue exigée par la fiche de poste (ex. « Anglais »).")
+    citation_fiche: str = Field(description=_CITATION_FICHE)
+    statut: Literal["attestee", "non_trouvee"]
+    extrait_cv: str = Field("", description=_CITATION_CV + " Obligatoire si « attestee ».")
+
+
+class PointFortAdequation(_Strict):
+    texte: str = Field(description="Point fort, une phrase courte.")
+    critere: CodeCritere
+    competence: str | None = Field(None, description="Libellé de la compétence concernée, s'il y a lieu.")
+    extrait_cv: str = Field(description=_CITATION_CV)
+
+
+class EcartAdequation(_Strict):
+    texte: str = Field(description="Écart, formulé de façon neutre (jamais comme un motif de rejet).")
+    critere: CodeCritere
+    exigence: str = Field(
+        description="Exigence de l'offre concernée : libellé de compétence ou citation de la fiche."
+    )
+    extrait_cv: str = Field("", description=_CITATION_CV)
+
+
+class QuestionEntretien(_Strict):
+    question: str = Field(
+        description="Question sur les compétences, expériences, formation, langues ou motivation."
+    )
+    critere: CodeCritere
+    exigence: str = Field("", description="Exigence de l'offre à laquelle la question se rapporte.")
+    extrait_cv: str = Field("", description=_CITATION_CV)
+
+
+class AdequationCV(_Strict):
+    """Sortie de l'analyse d'adéquation (prompt ``adequation_cv``)."""
+
+    competences: list[CompetenceEvaluee] = Field(default_factory=list)
+    exigences_deduites: list[ExigenceDeduite] = Field(default_factory=list)
+    pertinence_experiences: NiveauJustifie | None = None
+    secteur: NiveauJustifie | None = None
+    proximite_specialite: NiveauJustifie | None = None
+    langues: list[LangueExigee] = Field(default_factory=list)
+    points_forts: list[PointFortAdequation] = Field(default_factory=list)
+    ecarts: list[EcartAdequation] = Field(default_factory=list)
+    questions: list[QuestionEntretien] = Field(default_factory=list)

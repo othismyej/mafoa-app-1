@@ -10,7 +10,18 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from urllib.parse import urlencode
 
-from django.db.models import Case, Count, IntegerField, OuterRef, Q, QuerySet, Subquery, Value, When
+from django.db.models import (
+    Case,
+    Count,
+    F,
+    IntegerField,
+    OuterRef,
+    Q,
+    QuerySet,
+    Subquery,
+    Value,
+    When,
+)
 from django.db.models.functions import Coalesce
 from django.http import QueryDict
 from django.utils.translation import gettext_lazy as _
@@ -34,6 +45,9 @@ ANOMALIE_CHOICES = [
     (ANOMALIES_SANS, _("Sans anomalie non résolue")),
 ]
 SORT_KEYS = ("candidat", "date", "statut", "verdict", "anomalies")
+#: Liste d'une offre : tri supplémentaire par score d'adéquation (KAN-43, règle 34).
+SORT_KEYS_OFFRE = (*SORT_KEYS, "adequation")
+DESC_FIRST_SORT_KEYS = ("adequation",)
 DEFAULT_SORT = "date"
 PAGE_SIZES = (25, 50, 100)
 DEFAULT_PAGE_SIZE = 50
@@ -70,8 +84,12 @@ class CandidatureFilter:
     taille: int = DEFAULT_PAGE_SIZE
 
     @classmethod
-    def from_querydict(cls, params: QueryDict) -> CandidatureFilter:
-        """Lit les paramètres d'URL ; toute valeur inconnue est ignorée (règle 13)."""
+    def from_querydict(
+        cls, params: QueryDict, sort_keys: tuple[str, ...] = SORT_KEYS
+    ) -> CandidatureFilter:
+        """Lit les paramètres d'URL ; toute valeur inconnue est ignorée (règle 13).
+
+        ``sort_keys`` : clés de tri permises (``adequation`` pour une offre seulement)."""
         valid_statuts = {v for v, _ in Candidature.statut_choices_avec_cible()}
         valid_verdicts = {v for v, _ in VERDICT_CHOICES}
         statuts = [s for s in dict.fromkeys(params.getlist("statut")) if s in valid_statuts]
@@ -82,7 +100,7 @@ class CandidatureFilter:
         tri_raw = params.get("tri", DEFAULT_SORT)
         desc = tri_raw.startswith("-")
         tri = tri_raw[1:] if desc else tri_raw  # un seul « - » accepté
-        if tri not in SORT_KEYS:
+        if tri not in sort_keys:
             tri, desc = DEFAULT_SORT, False
         try:
             taille = int(params.get("taille", DEFAULT_PAGE_SIZE))
@@ -127,7 +145,8 @@ class CandidatureFilter:
         """Paramètre ``tri`` d'un en-tête : bascule l'ordre si la colonne est déjà triée."""
         if key == self.tri:
             return key if self.desc else f"-{key}"
-        return key
+        # Adéquation : le premier clic trie du score le plus élevé au plus bas (KAN-43).
+        return f"-{key}" if key in DESC_FIRST_SORT_KEYS else key
 
     def querystring(self, include_tri: bool = True, include_q: bool = True) -> str:
         """Paramètres d'URL reconstruits à partir de l'état validé (jamais des valeurs brutes).
@@ -180,6 +199,13 @@ class CandidatureFilter:
 
     def ordering(self) -> list:
         prefix = "-" if self.desc else ""
+        if self.tri == "adequation":
+            # Sans score : toujours en fin de liste, dans les deux sens (KAN-43, règle 34).
+            score = F("adequation_score")
+            return [
+                score.desc(nulls_last=True) if self.desc else score.asc(nulls_last=True),
+                f"{prefix}id",
+            ]
         column = {
             "candidat": "candidat__nom_normalise",
             "date": "date_candidature",
@@ -232,10 +258,16 @@ def candidatures_de(cible: Cible) -> QuerySet[Candidature]:
 def filter_candidatures(cible: Cible, params: QueryDict | CandidatureFilter):
     """Point d'entrée réutilisable (KAN-15, KAN-38) : candidatures d'une cible (poste ou
     offre) pour ces paramètres."""
+    offre = isinstance(cible, OffreEmploi)
     flt = (
         params
         if isinstance(params, CandidatureFilter)
-        else CandidatureFilter.from_querydict(params)
+        else CandidatureFilter.from_querydict(params, SORT_KEYS_OFFRE if offre else SORT_KEYS)
     )
-    qs = flt.apply(candidatures_de(cible).select_related("candidat"))
+    base = candidatures_de(cible).select_related("candidat")
+    if offre:
+        from apps.adequation.selectors import annoter_adequation
+
+        base = annoter_adequation(base)
+    qs = flt.apply(base)
     return qs, flt

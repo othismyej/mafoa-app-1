@@ -1,0 +1,159 @@
+{% load i18n %}
+{% comment %}
+Adéquation avec l'offre (KAN-43, règle 32). Aide à la décision : aucun libellé de recommandation,
+aucune couleur rouge / verte associée au score. Pendant une analyse active, le fragment est
+rafraîchi toutes les 3 s et n'affiche que l'état (aucune donnée du dossier).
+{% endcomment %}
+<section id="adequation" class="card" aria-labelledby="titre-adequation" data-adequation
+  {% if adq_active %}hx-get="{% url 'recruitment:adequation_etat' c.pk %}" hx-trigger="every 3s" hx-swap="outerHTML" data-adequation-polling{% endif %}>
+  <div class="card-header">
+    <h2 id="titre-adequation" class="section-title flex items-center gap-2">{% include "components/icon.html" with name="scale" size="h-5 w-5 text-ink-500" %}{% translate "Adéquation avec l’offre" %}</h2>
+  </div>
+  <div class="card-body space-y-5" aria-live="polite">
+  <p class="rounded-control border border-ink-200 bg-ink-50 px-4 py-3 text-sm font-medium text-ink-800" data-aide-decision>{% translate "Aide à la décision, pas une décision : ce score ne modifie pas le statut de la candidature. La décision reste humaine et motivée." %}</p>
+
+  {% if adq_message %}{% include "components/alert.html" with message=adq_message tone=adq_message_ton %}{% endif %}
+  {% if not adq_ia %}
+  <div class="alert alert-warning" role="note" data-adequation-ia-indisponible>{% include "components/icon.html" with name="alert" size="alert-icon" %}<p>{% translate "Analyse IA indisponible : service non configuré." %}</p></div>
+  {% endif %}
+  {% if adq_aucun_cv %}
+  <p class="text-sm text-ink-700" data-adequation-aucun-cv>{% translate "Aucun CV reçu : l’analyse d’adéquation est impossible." %}</p>
+  {% endif %}
+
+  {% if adq_active %}
+  <p class="flex items-center gap-2 text-sm text-ink-800" data-adequation-en-cours><span class="badge badge-en_analyse">{% translate "Analyse en cours…" %}</span>
+    {% if adq_active.attente_lecture %}<span class="meta">{% translate "Lecture du CV par l’IA en cours ; l’analyse suivra." %}</span>{% endif %}</p>
+  {% elif adq_expiree %}
+  <p class="text-sm text-amber-800" data-adequation-expiree>{% translate "L’analyse précédente n’a pas abouti dans le délai : vous pouvez la relancer." %}</p>
+  {% endif %}
+  {% if adq_derniere and adq_motif and not adq_active %}
+  <div class="alert alert-warning" role="note" data-adequation-motif="{{ adq_derniere.statut }}">{% include "components/icon.html" with name="alert" size="alert-icon" %}<p>{{ adq_motif }}</p></div>
+  {% endif %}
+  {% if not adq_active and not adq_aucun_cv and adq_cv_etat != "lu" and adq_cv_etat != "echec_lecture" %}
+  <p class="meta" data-adequation-cv-non-lu>{% translate "Le CV n’a pas encore été lu par l’IA : sa lecture sera demandée avant l’analyse." %}</p>
+  {% endif %}
+
+  {% if adq_confirmation %}
+  <form method="post" action="{% url 'recruitment:adequation_lancer' c.pk %}" hx-post="{% url 'recruitment:adequation_lancer' c.pk %}" hx-target="#adequation" hx-swap="outerHTML" class="flex flex-wrap items-center gap-2" data-adequation-confirmation>
+    {% csrf_token %}<input type="hidden" name="confirmer" value="1">
+    <button type="submit" class="btn-secondary btn-sm min-h-10" data-adequation-confirmer>{% translate "Confirmer la nouvelle analyse" %}</button>
+    <a href="{% url 'recruitment:candidature_detail' c.pk %}" class="btn-ghost btn-sm min-h-10">{% translate "Annuler" %}</a>
+  </form>
+  {% elif not adq_active %}
+  <form method="post" action="{% url 'recruitment:adequation_lancer' c.pk %}" hx-post="{% url 'recruitment:adequation_lancer' c.pk %}" hx-target="#adequation" hx-swap="outerHTML" data-adequation-form>
+    {% csrf_token %}
+    <button type="submit" class="btn-secondary btn-sm min-h-10" data-adequation-lancer{% if not adq_peut_lancer %} disabled{% endif %}>{% if adq_relance %}{% translate "Relancer l’analyse" %}{% else %}{% translate "Analyser l’adéquation" %}{% endif %}</button>
+  </form>
+  {% endif %}
+
+  {% if adq_resultat %}{% with r=adq_resultat a=adq_resultat.analyse %}
+  {% if adq_perimee %}
+  <div class="alert alert-warning" role="note" data-adequation-perimee>{% include "components/icon.html" with name="alert" size="alert-icon" %}<p>{% translate "L’offre ou le CV a changé depuis cette analyse : relancez-la pour un résultat à jour." %}</p></div>
+  {% endif %}
+  <div class="flex flex-wrap items-center gap-x-6 gap-y-3 rounded-control border border-ink-200 px-4 py-4" data-adequation-score>
+    {% if a.score_global is not None %}
+    <p class="font-display text-3xl font-semibold tabular-nums text-ink-900" data-score-global>{% blocktranslate with s=a.score_global %}{{ s }} / 100{% endblocktranslate %}</p>
+    <div class="min-w-40 flex-1">
+      <div class="h-2 w-full overflow-hidden rounded-full bg-ink-100" role="img" aria-label="{% blocktranslate with s=a.score_global %}Score {{ s }} sur 100{% endblocktranslate %}"><div class="h-full rounded-full bg-ink-700" style="width: {{ a.score_global }}%"></div></div>
+      <p class="meta mt-2" data-couverture>{% blocktranslate with n=a.couverture %}calculé sur {{ n }} % des critères applicables{% endblocktranslate %}</p>
+    </div>
+    {% else %}
+    <p class="font-display text-lg font-semibold text-ink-900" data-score-non-calculable>{% translate "Score non calculable" %}</p>
+    {% endif %}
+  </div>
+  {% if r.partiel %}<p class="text-sm font-medium text-amber-800" data-score-partiel>{% translate "Score partiel : plusieurs critères sont à vérifier" %}</p>{% endif %}
+  {% for m in r.mentions %}<p class="text-sm text-amber-800" data-adequation-mention>{{ m }}</p>{% endfor %}
+
+  <ol class="space-y-3" aria-label="{% translate 'Critères d’adéquation' %}" data-adequation-criteres>
+    {% for d in r.criteres %}
+    <li class="rounded-control border p-4 text-sm {% if d.etat == 'a_verifier' %}border-amber-300 bg-amber-50/40{% else %}border-ink-200{% endif %}" data-critere-adequation="{{ d.code }}" data-etat="{{ d.etat }}">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <span class="font-display font-semibold text-ink-900">{{ d.libelle }}
+          <span class="meta ms-1 font-normal">· {% blocktranslate with p=d.ponderation %}pondération {{ p }}{% endblocktranslate %}</span></span>
+        <span class="flex flex-wrap items-center gap-2">
+          <span class="badge badge-plain {% if d.evaluation == 'deterministe' %}badge-neutre{% else %}badge-non_evaluee{% endif %}" data-origine="{{ d.evaluation }}">{{ d.origine_label }}</span>
+          <span class="badge badge-plain {% if d.etat == 'a_verifier' %}badge-a_verifier{% elif d.etat == 'non_applicable' %}badge-non_evaluee{% else %}badge-neutre{% endif %}">{{ d.etat_label }}</span>
+          {% if d.etat == "evalue" %}<span class="font-semibold tabular-nums text-ink-900" data-note>{{ d.note|floatformat:"-1" }}</span><span class="meta">/ 100 · {% blocktranslate with c=d.contribution|floatformat:1 %}contribution {{ c }} pt{% endblocktranslate %}</span>{% endif %}
+        </span>
+      </div>
+      {% if d.etat != "non_applicable" or d.constate %}
+      <dl class="mt-3 grid gap-3 sm:grid-cols-2">
+        <div><dt class="meta font-medium uppercase tracking-wide">{% translate "Attendu" %}</dt><dd class="mt-0.5 text-ink-900">{{ d.attendu|default:"—" }}</dd></div>
+        <div><dt class="meta font-medium uppercase tracking-wide">{% translate "Constaté" %}</dt><dd class="mt-0.5 text-ink-900" data-constate>{{ d.constate|default:"—" }}</dd></div>
+        {% if d.justification %}<div class="sm:col-span-2"><dt class="meta font-medium uppercase tracking-wide">{% translate "Justification" %}</dt><dd class="mt-0.5 text-ink-800">{{ d.justification }}</dd></div>{% endif %}
+      </dl>
+      {% endif %}
+      {% if d.mention %}<p class="mt-2 text-xs font-medium text-amber-800" data-mention>{{ d.mention }}</p>{% endif %}
+      {% if d.elements %}
+      <ul class="mt-3 divide-y divide-ink-100 rounded-control border border-ink-100" data-elements>
+        {% for e in d.elements %}
+        <li class="px-3 py-2" data-element="{{ e.statut }}">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="font-medium text-ink-900">{{ e.libelle }}</span>
+            {% if e.souhaitee %}<span class="meta">({% translate "souhaitée" %})</span>{% endif %}
+            {% if e.deduite %}<span class="meta" data-exigence-deduite>· {% translate "exigence déduite de la fiche de poste" %}</span>{% endif %}
+            <span class="badge badge-plain {% if e.statut == 'a_verifier' %}badge-a_verifier{% else %}badge-neutre{% endif %}">{{ e.statut_label }}</span>
+            {% if e.mention %}<span class="text-xs text-amber-800" data-mention>{{ e.mention }}</span>{% endif %}
+          </div>
+          {% if e.justification %}<p class="mt-1 text-ink-700">{{ e.justification }}</p>{% endif %}
+          {% if e.citation_fiche %}<blockquote class="mt-1 border-s-2 border-ink-200 ps-3 text-xs text-ink-600" data-citation-fiche>{% translate "Fiche de poste" %} : « {{ e.citation_fiche }} »</blockquote>{% endif %}
+          {% if e.extrait %}<blockquote class="mt-1 border-s-2 border-ink-300 ps-3 text-xs italic text-ink-700" data-extrait>« {{ e.extrait }} »{% if e.statut != "a_verifier" and a.cv_piece_id %} {% include "adequation/_consulter.html" with piece_id=a.cv_piece_id %}{% endif %}</blockquote>{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+      {% for x in d.extraits %}<blockquote class="mt-2 border-s-2 border-ink-300 ps-3 text-xs italic text-ink-700" data-extrait>« {{ x.texte }} »{% if x.piece_id and d.mention != "extrait non retrouvé" %} {% include "adequation/_consulter.html" with piece_id=x.piece_id %}{% endif %}</blockquote>{% endfor %}
+    </li>
+    {% endfor %}
+  </ol>
+
+  <div class="grid gap-4 lg:grid-cols-2">
+    <section aria-labelledby="titre-points-forts" data-points-forts>
+      <h3 id="titre-points-forts" class="field-legend">{% translate "Points forts" %}</h3>
+      {% if r.points_forts %}<ul class="space-y-2 text-sm">{% for p in r.points_forts %}
+        <li class="rounded-control border border-ink-200 p-3" data-point-fort><p class="text-ink-900">{{ p.texte }}</p>
+          <p class="meta mt-1">{% translate "Exigence" %} : {% firstof p.competence "" %}{% if p.competence %} · {% endif %}{{ p.critere_libelle }}</p>
+          <blockquote class="mt-1 border-s-2 border-ink-300 ps-3 text-xs italic text-ink-700" data-extrait>« {{ p.extrait.texte }} »{% if p.extrait.piece_id %} {% include "adequation/_consulter.html" with piece_id=p.extrait.piece_id %}{% endif %}</blockquote></li>
+      {% endfor %}</ul>{% else %}<p class="text-sm text-ink-600">—</p>{% endif %}
+    </section>
+    <section aria-labelledby="titre-ecarts" data-ecarts-adequation>
+      <h3 id="titre-ecarts" class="field-legend">{% translate "Écarts" %}</h3>
+      {% if r.ecarts %}<ul class="space-y-2 text-sm">{% for e in r.ecarts %}
+        <li class="rounded-control border border-ink-200 p-3" data-ecart-adequation="{{ e.origine }}"><p class="text-ink-900">{{ e.texte }}</p>
+          <p class="meta mt-1">{% translate "Exigence" %} : {{ e.exigence }} · {{ e.critere_libelle }}{% if e.origine == "deterministe" %} · {% translate "Calcul déterministe" %}{% endif %}</p>
+          {% if e.extrait %}<blockquote class="mt-1 border-s-2 border-ink-300 ps-3 text-xs italic text-ink-700" data-extrait>« {{ e.extrait }} »</blockquote>{% endif %}</li>
+      {% endfor %}</ul>{% else %}<p class="text-sm text-ink-600">—</p>{% endif %}
+    </section>
+  </div>
+  <section aria-labelledby="titre-questions" data-questions>
+    <h3 id="titre-questions" class="field-legend">{% translate "Questions d’entretien" %}</h3>
+    {% if r.questions %}<ol class="list-decimal space-y-2 ps-5 text-sm">{% for q in r.questions %}
+      <li data-question><p class="text-ink-900">{{ q.question }}</p>
+        <p class="meta">{% translate "Référence" %} : {% if q.exigence %}{{ q.exigence }}{% else %}{{ q.critere_libelle }}{% endif %}{% if q.extrait %} · « {{ q.extrait }} »{% endif %}</p></li>
+    {% endfor %}</ol>{% else %}<p class="text-sm text-ink-600">—</p>{% endif %}
+  </section>
+  {% if a.nb_elements_ecartes %}<p class="text-xs text-ink-700" data-elements-ecartes>{% blocktranslate count n=a.nb_elements_ecartes %}{{ n }} élément écarté faute de source vérifiable.{% plural %}{{ n }} éléments écartés faute de source vérifiable.{% endblocktranslate %}</p>{% endif %}
+
+  <p class="border-t border-ink-100 pt-3 text-xs text-ink-600" data-adequation-pied>
+    {% blocktranslate with date=a.terminee_le|date:"d/m/Y H:i" qui=a.lance_par modele=a.modele|default:"—" prompt=a.prompt_version pond=a.ponderations_version calc=a.adequation_version %}Analyse du {{ date }}, lancée par {{ qui }} · modèle {{ modele }} · prompt v{{ prompt }} · pondérations v{{ pond }} · calcul v{{ calc }}{% endblocktranslate %}
+    {% if a.cv_piece_id %} · {% blocktranslate with n=a.cv_piece_id %}CV pièce n° {{ n }}{% endblocktranslate %}{% if a.cv_pages %} p. {{ a.cv_pages }}{% endif %}{% if a.piece_sha256 %} ({{ a.piece_sha256|slice:":12" }}…){% endif %}{% endif %}
+    {% if a.source_experience == "donnees_declarees" %} · {% translate "dates d’expérience : données déclarées" %}{% endif %}
+  </p>
+  {% endwith %}{% endif %}
+
+  {% if adq_precedentes %}
+  <details class="rounded-control border border-ink-200 px-4 py-3 text-sm" data-adequation-historique>
+    <summary class="link">{% blocktranslate count n=adq_precedentes|length %}{{ n }} analyse précédente{% plural %}{{ n }} analyses précédentes{% endblocktranslate %}</summary>
+    <ul class="mt-3 space-y-2">
+      {% for p in adq_precedentes %}
+      <li class="flex flex-wrap items-center gap-2" data-analyse-precedente="{{ p.pk }}"><span class="tabular-nums text-ink-700">{{ p.created_at|date:"d/m/Y H:i" }}</span>
+        <strong>{{ p.get_statut_display }}</strong>
+        {% if p.statut == "terminee" %}<span class="tabular-nums">{% if p.score_global is not None %}{{ p.score_global }} / 100{% else %}—{% endif %}</span>{% endif %}
+        <span class="meta">· prompt v{{ p.prompt_version|default:"—" }} · {% translate "pondérations" %} v{{ p.ponderations_version }} · {% translate "calcul" %} v{{ p.adequation_version }}</span></li>
+      {% endfor %}
+    </ul>
+    {% if adq_precedentes_masquees %}<p class="mt-2 text-xs text-ink-600">{% translate "Les analyses plus anciennes ne sont pas affichées." %}</p>{% endif %}
+  </details>
+  {% endif %}
+  </div>
+</section>

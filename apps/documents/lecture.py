@@ -830,6 +830,7 @@ def executer_lecture(extraction_id: int, *, client: AIClient | None = None) -> E
     except _Arret as arret:
         if arret.code == "deja_lue":
             _reevaluer_si_termine(piece.candidature_id)
+            _reprendre_adequation(piece.candidature_id)
             return resultat
         extraction.statut = arret.statut
         extraction.code = arret.code
@@ -840,7 +841,15 @@ def executer_lecture(extraction_id: int, *, client: AIClient | None = None) -> E
         return None
     _journaliser(extraction, piece)
     _reevaluer_si_termine(piece.candidature_id)
+    _reprendre_adequation(piece.candidature_id)
     return extraction
+
+
+def _reprendre_adequation(candidature_id: int) -> None:
+    """Reprend les analyses d'adéquation qui attendaient la lecture du CV (KAN-43, règle 6)."""
+    from apps.adequation.services import reprendre_apres_lecture
+
+    reprendre_apres_lecture(candidature_id)
 
 
 def _reevaluer_si_termine(candidature_id: int) -> None:

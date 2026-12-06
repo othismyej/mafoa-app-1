@@ -55,7 +55,15 @@
   </div>
 </section>
 
-<h2 id="titre-candidatures" class="section-title mb-3 text-lg">{% translate "Candidatures reçues sur cette offre" %}</h2>
+<div class="mb-3 flex flex-wrap items-center justify-between gap-3">
+<h2 id="titre-candidatures" class="section-title text-lg">{% translate "Candidatures reçues sur cette offre" %}</h2>
+{# Analyse d'adéquation sur toute l'offre (KAN-43, règle 28) : confirmation sur une page dédiée. #}
+<form method="post" action="{% url 'recruitment:adequation_lancer_offre' offre.pk %}" data-adequation-lot-form>
+  {% csrf_token %}
+  <button type="submit" class="btn-secondary btn-sm min-h-10" data-adequation-lot{% if not adq_ia or not adq_lot_n %} disabled{% endif %}>{% include "components/icon.html" with name="scale" size="h-4 w-4" %}{% blocktranslate with n=adq_lot_n %}Analyser les candidatures sans analyse à jour ({{ n }}){% endblocktranslate %}</button>
+</form>
+</div>
+{% if not adq_ia %}<p class="hint mb-3" data-adequation-ia-indisponible>{% translate "Analyse IA indisponible : service non configuré." %}</p>{% endif %}
 {% include "recruitment/_candidatures_filtres.html" %}
 <div id="resultats" hx-boost="true" hx-target="#resultats" hx-swap="innerHTML" hx-push-url="true">
   {% include "recruitment/_candidatures_resultats.html" %}

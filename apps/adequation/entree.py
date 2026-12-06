@@ -1,0 +1,308 @@
+"""Données d'entrée de l'analyse d'adéquation (spec KAN-43, règles 5 à 8 et 35).
+
+- exigences de l'offre (et seulement elles) et leur empreinte ;
+- CV utilisé : pièce « CV » la plus récente, sinon segment « CV » d'un dossier combiné (le champ
+  « Documents » unique du site), lu par l'IA (KAN-41, ``apps.documents.services``) ;
+- vérification déterministe des extraits cités (même principe que KAN-41, règle 9 ter).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+
+from django.conf import settings
+from django.utils import timezone
+
+from ai.schemas import LectureCV
+from apps.documents.lecture import extrait_source
+from apps.documents.models import Extraction
+from apps.documents.services import DocumentLu, documents_de, est_courante
+from apps.evaluation.eligibility.levels import normalize_text
+from apps.recruitment.models import Candidature, OffreEmploi, Piece
+
+# --------------------------------------------------------------------------------------
+# Exigences de l'offre (règles 7, 8, 12, 13)
+# --------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class CompetenceOffre:
+    libelle: str
+    souhaitee: bool = False
+
+
+def competences_offre(offre: OffreEmploi) -> list[CompetenceOffre]:
+    """Compétences de l'offre (Q5) : un texte = requise ; ``{"libelle", "type": "souhaitee"}``
+    = souhaitée. Doublons (même libellé normalisé) et valeurs illisibles ignorés."""
+    out: list[CompetenceOffre] = []
+    vues: set[str] = set()
+    for item in offre.competences or []:
+        if isinstance(item, str):
+            libelle, souhaitee = item, False
+        elif isinstance(item, dict) and isinstance(item.get("libelle"), str):
+            libelle, souhaitee = item["libelle"], item.get("type") == "souhaitee"
+        else:
+            continue
+        libelle = libelle.strip()
+        cle = normalize_text(libelle)
+        if not cle or cle in vues:
+            continue
+        vues.add(cle)
+        out.append(CompetenceOffre(libelle, souhaitee))
+    return out
+
+
+def _decimal(value) -> str | None:
+    return None if value is None else str(value)
+
+
+def exigences_offre(offre: OffreEmploi) -> dict:
+    """Champs de l'offre utilisés par l'analyse (règle 7) — jamais l'organisation, la ville ni
+    le salaire. Sérialisation stable : sert aussi à l'empreinte (règle 8)."""
+    return {
+        "intitule": offre.intitule or "",
+        "fonction": offre.get_fonction_display() if offre.fonction else "",
+        "secteur": offre.secteur or "",
+        "fiche_de_poste": offre.fiche_de_poste or "",
+        "competences": [
+            {"libelle": c.libelle, "type": "souhaitee" if c.souhaitee else "requise"}
+            for c in competences_offre(offre)
+        ],
+        "niveau_etudes_min": offre.get_niveau_etudes_min_display()
+        if offre.niveau_etudes_min is not None
+        else None,
+        "specialites_acceptees": [s for s in (offre.specialites_acceptees or []) if s],
+        "experience_min_annees": _decimal(offre.experience_min_annees),
+        "experience_max_annees": _decimal(offre.experience_max_annees),
+        "date_reference": offre.date_limite.isoformat() if offre.date_limite else None,
+    }
+
+
+def empreinte_offre(offre: OffreEmploi) -> str:
+    canon = json.dumps(exigences_offre(offre), sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(canon.encode("utf-8")).hexdigest()
+
+
+def sans_organisation(texte: str, offre: OffreEmploi) -> str:
+    """Retire le nom de l'organisation d'un texte de l'offre (règle 7)."""
+    nom = (offre.organisation.nom or "").strip() if offre.organisation_id else ""
+    if len(nom) < 2:
+        return texte
+    return re.sub(rf"(?<!\w){re.escape(nom)}(?!\w)", "l’entreprise", texte, flags=re.IGNORECASE)
+
+
+def a_des_exigences(offre: OffreEmploi) -> bool:
+    """L'offre exprime-t-elle au moins une exigence exploitable ? (cas limite de la spec)."""
+    return bool(
+        (offre.fiche_de_poste or "").strip()
+        or competences_offre(offre)
+        or (offre.secteur or "").strip()
+        or offre.niveau_etudes_min is not None
+        or [s for s in (offre.specialites_acceptees or []) if s]
+        or offre.experience_min_annees is not None
+    )
+
+
+# --------------------------------------------------------------------------------------
+# CV utilisé (règles 5, 6, 27)
+# --------------------------------------------------------------------------------------
+
+AUCUN = "aucun"  # aucune pièce CV ni dossier
+NON_LU = "non_lu"  # CV présent, jamais lu
+EN_LECTURE = "en_lecture"  # lecture KAN-41 en file ou en cours
+ECHEC_LECTURE = "echec_lecture"  # dernière lecture en échec ou ignorée
+LU = "lu"
+
+TYPES_CV = (Piece.Type.CV, Piece.Type.DOSSIER)
+_PAGE = re.compile(r"^=== Page (\d+) ===$", re.MULTILINE)
+
+
+@dataclass
+class CVUtilise:
+    etat: str
+    piece: Piece | None = None
+    extraction: Extraction | None = None
+    document: DocumentLu | None = None
+    #: Pièces CV présentes (pour le message « CV non lu »).
+    pieces: list[Piece] = field(default_factory=list)
+
+    @property
+    def donnees(self) -> LectureCV | None:
+        data = self.document.donnees if self.document else None
+        return data if isinstance(data, LectureCV) else None
+
+    @property
+    def extraction_id(self) -> int | None:
+        return self.extraction.pk if self.extraction else None
+
+    @property
+    def pages(self) -> str:
+        if not (self.document and self.document.pages):
+            return ""
+        a, b = self.document.pages
+        return str(a) if a == b else f"{a}-{b}"
+
+    def texte(self) -> str:
+        """Texte du CV lu (segment de pages pour un dossier combiné)."""
+        if self.extraction is None:
+            return ""
+        texte = self.extraction.texte or ""
+        if not (self.document and self.document.pages):
+            return texte
+        a, b = self.document.pages
+        morceaux = _PAGE.split(texte)
+        if len(morceaux) < 3:
+            return texte
+        pages = {int(morceaux[i]): morceaux[i + 1] for i in range(1, len(morceaux) - 1, 2)}
+        return "\n".join(
+            f"=== Page {p} ===\n{pages[p].strip()}" for p in range(a, b + 1) if p in pages
+        )
+
+
+_ORIGINE = datetime(1900, 1, 1, tzinfo=UTC)
+
+
+def _recence(piece: Piece):
+    return (piece.recue_le or _ORIGINE, piece.pk)
+
+
+def _limite_lecture():
+    return timezone.now() - timedelta(minutes=settings.AI_LECTURE_ATTENTE_MAX_MINUTES)
+
+
+def _extractions(piece: Piece) -> list[Extraction]:
+    """Extractions de la pièce, plus récentes d'abord (pré-chargées si possible)."""
+    return sorted(piece.extractions.all(), key=lambda e: (e.created_at, e.pk), reverse=True)
+
+
+def _etat_lecture(extractions: list[Extraction]) -> str:
+    """État d'une pièce sans lecture courante : en lecture, en échec, ou non lue (jamais lue,
+    ou lue pour un autre contenu)."""
+    limite = _limite_lecture()
+    if any(e.statut in Extraction.STATUTS_OUVERTS and e.created_at >= limite for e in extractions):
+        return EN_LECTURE
+    closes = [e for e in extractions if e.statut not in Extraction.STATUTS_OUVERTS]
+    if closes and closes[0].statut != Extraction.Statut.TERMINEE:
+        return ECHEC_LECTURE
+    return NON_LU
+
+
+def cv_utilise(pieces: list[Piece]) -> CVUtilise:
+    """CV d'une candidature à partir de ses pièces (extractions pré-chargées ou non).
+
+    La pièce « CV » la plus récente (``recue_le`` puis identifiant décroissants) ; à défaut, le
+    segment « CV » du dossier combiné le plus récent qui en contient un (un dossier non encore
+    lu est d'abord à lire ; un dossier en échec de lecture n'empêche pas d'utiliser un plus
+    ancien).
+    """
+    cvs = sorted((p for p in pieces if p.type == Piece.Type.CV), key=_recence, reverse=True)
+    dossiers = sorted(
+        (p for p in pieces if p.type == Piece.Type.DOSSIER), key=_recence, reverse=True
+    )
+    presentes = cvs + dossiers
+    if cvs:
+        piece = cvs[0]
+        extractions = _extractions(piece)
+        courante = next((e for e in extractions if est_courante(e, piece)), None)
+        if courante is None:
+            return CVUtilise(_etat_lecture(extractions), piece, pieces=presentes)
+        docs = documents_de(_avec_piece(courante, piece))
+        return CVUtilise(LU, piece, courante, docs[0] if docs else None, presentes)
+    echec: CVUtilise | None = None
+    for piece in dossiers:
+        extractions = _extractions(piece)
+        courante = next((e for e in extractions if est_courante(e, piece)), None)
+        if courante is None:
+            etat = _etat_lecture(extractions)
+            if etat != ECHEC_LECTURE:
+                return CVUtilise(etat, piece, pieces=presentes)
+            echec = echec or CVUtilise(etat, piece, pieces=presentes)
+            continue
+        docs = [d for d in documents_de(_avec_piece(courante, piece)) if d.type == Piece.Type.CV]
+        if docs:
+            return CVUtilise(LU, piece, courante, docs[0], presentes)
+    # Dossiers lus sans segment « CV » : aucun CV reçu.
+    return echec or CVUtilise(AUCUN, pieces=presentes)
+
+
+def _avec_piece(extraction: Extraction, piece: Piece) -> Extraction:
+    extraction.piece = piece
+    return extraction
+
+
+def pieces_cv(candidature_ids: list[int], *, avec_texte: bool = False) -> dict[int, list[Piece]]:
+    """Pièces CV et dossiers des candidatures, avec leurs extractions (deux requêtes)."""
+    from django.db.models import Prefetch
+
+    extractions = Extraction.objects.order_by("-created_at", "-id")
+    if not avec_texte:
+        extractions = extractions.defer("texte")
+    out: dict[int, list[Piece]] = {pk: [] for pk in candidature_ids}
+    for piece in (
+        Piece.objects.filter(candidature_id__in=candidature_ids, type__in=TYPES_CV)
+        .order_by("id")
+        .prefetch_related(Prefetch("extractions", queryset=extractions))
+    ):
+        out.setdefault(piece.candidature_id, []).append(piece)
+    return out
+
+
+def cv_de(candidature: Candidature, *, avec_texte: bool = False) -> CVUtilise:
+    return cv_utilise(pieces_cv([candidature.pk], avec_texte=avec_texte)[candidature.pk])
+
+
+# --------------------------------------------------------------------------------------
+# Vérification des extraits cités (règle 19)
+# --------------------------------------------------------------------------------------
+
+_TYPO = str.maketrans(
+    {
+        "’": "'",
+        "‘": "'",
+        "‛": "'",
+        "ʼ": "'",
+        "´": "'",
+        "`": "'",
+        "«": '"',
+        "»": '"',
+        "“": '"',
+        "”": '"',
+        "„": '"',
+        "‹": '"',
+        "›": '"',
+        "–": "-",
+        "—": "-",
+        "‑": "-",
+        "‐": "-",
+        " ": " ",
+        " ": " ",
+    }
+)
+
+
+def typo(texte: str) -> str:
+    """Ponctuation typographique ramenée à sa forme simple (apostrophes, guillemets, tirets,
+    espaces insécables)."""
+    return (texte or "").translate(_TYPO)
+
+
+def _norm(texte: str) -> str:
+    return re.sub(r"\s+", " ", typo(texte)).strip().casefold()
+
+
+class Source:
+    """Texte de référence d'une vérification d'extraits (CV envoyé ou fiche de poste)."""
+
+    def __init__(self, texte: str):
+        self.norm = _norm(texte)
+
+    def contient(self, extrait: str) -> bool:
+        """L'extrait figure-t-il mot pour mot dans le texte, à la casse, aux espaces et à la
+        ponctuation typographique près ? (réutilise ``extrait_source`` de KAN-41 : repère de
+        page initial ignoré, ellipse = fragments qui doivent tous figurer). Un extrait vide
+        n'est jamais sourcé."""
+        return bool(self.norm) and extrait_source(typo(extrait or ""), self.norm)
