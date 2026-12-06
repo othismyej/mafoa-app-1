@@ -4,8 +4,13 @@
 // comportement par défaut (aucun remplacement sur erreur).
 document.addEventListener("htmx:beforeSwap", function (evt) {
   var status = evt.detail.xhr.status;
-  var elt = evt.detail.elt;
-  var cible = elt.closest("[data-decision-form], [data-anomalie-form], [data-relancer-detection]");
+  // htmx 2 : ``detail.elt`` est la cible ; l'élément qui a émis la requête est dans
+  // ``requestConfig.elt``.
+  var source = (evt.detail.requestConfig && evt.detail.requestConfig.elt) || evt.detail.elt;
+  var cible =
+    source &&
+    source.closest &&
+    source.closest("[data-decision-form], [data-anomalie-form], [data-relancer-detection]");
   if ((status === 400 || status === 409 || status === 503) && cible) {
     evt.detail.shouldSwap = true;
     evt.detail.isError = false;
