@@ -72,9 +72,7 @@ def anomalies_detecter(request, pk: int):
             )
             % {"n": rapport.total_creees, "d": rapport.cause_disparue}
         }
-    if not _htmx(request) and not rapport.erreurs:
-        messages.success(request, form["succes"])
-        return redirect("recruitment:candidature_detail", pk=pk)
+    # Sans JavaScript, la fiche complète est renvoyée avec le message (CA42).
     return _reponse(request, pk, form, status=200 if not rapport.erreurs else 503)
 
 
