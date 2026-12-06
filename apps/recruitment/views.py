@@ -20,6 +20,7 @@ from apps.audit.services import log, log_access_denied, log_consultation, role_r
 from apps.documents.models import Extraction
 from apps.documents.presenters import lecture_context
 from apps.evaluation import decisions as decision_rules
+from apps.evaluation.anomalies import presentation as presentation_anomalies
 from apps.evaluation.decisions import ConfirmationRequise, DecisionError
 from apps.evaluation.models import Anomalie, Decision, VerificationEligibilite
 from apps.evaluation.services import record_decision
@@ -123,6 +124,10 @@ SORT_HEADERS = [
 
 
 HISTORIQUE_VERIFICATIONS = 20
+#: En-tête posé sur les blocs renvoyés par les formulaires de décision (KAN-13) et d'anomalie
+#: (KAN-42) : ``static/js/decision.js`` ne remplace le bloc sur 400/409/503 qu'en sa présence
+#: (une erreur d'un proxy ou du serveur garde le comportement htmx par défaut).
+FRAGMENT_HEADER = "X-Mafoa-Fragment"
 
 
 def _fiche_queryset():
@@ -145,7 +150,11 @@ def _fiche_queryset():
         Prefetch(
             "anomalies",
             queryset=Anomalie.objects.select_related(
-                "piece", "resolue_par", "candidature_liee__candidat"
+                "piece",
+                "resolue_par",
+                "candidature_liee__candidat",
+                "candidature_liee__poste_concours",
+                "candidature_liee__offre",
             ).order_by("resolue", "-created_at", "-id"),
         ),
         Prefetch(
@@ -186,7 +195,9 @@ def _spontanee_context(candidature: Candidature) -> dict:
     }
 
 
-def _fiche_context(candidature: Candidature, form: dict | None = None) -> dict:
+def _fiche_context(
+    candidature: Candidature, form: dict | None = None, anomalie_form: dict | None = None
+) -> dict:
     # Historique borné : la dernière vérification + les 20 précédentes (la page ne grossit pas
     # indéfiniment avec les réévaluations), et le nombre total pour information.
     # Candidature spontanée : aucune vérification d'éligibilité (KAN-39, règle 26).
@@ -216,6 +227,10 @@ def _fiche_context(candidature: Candidature, form: dict | None = None) -> dict:
         },
         "pieces_en_anomalie": {a.piece_id for a in anomalies if a.piece_id and not a.resolue},
         "anomalies": anomalies,
+        # KAN-42, règle 30 : libellé du code, source, état de l'anomalie symétrique, issues.
+        "anomalies_vues": presentation_anomalies.presenter(candidature, anomalies),
+        "anomalie_form": anomalie_form or {},
+        "motif_max": decision_rules.MOTIF_MAX,
         "nb_anomalies_non_resolues": sum(1 for a in anomalies if not a.resolue),
         "derniere_verification": derniere,
         "verifications_precedentes": verifications[1:],
@@ -339,10 +354,13 @@ def decision_enregistrer(request, pk: int):
     candidature = _fiche_queryset().get(pk=pk)
     context = _fiche_context(candidature, form)
     if htmx:
-        return render(request, "recruitment/_decisions.html", context, status=status)
-    # Sans JavaScript, la fiche complète est réaffichée : c'est une consultation (§5).
-    log_consultation(request, candidature, "fiche_apres_decision")
-    return render(request, "recruitment/candidature_detail.html", context, status=status)
+        response = render(request, "recruitment/_decisions.html", context, status=status)
+    else:
+        # Sans JavaScript, la fiche complète est réaffichée : c'est une consultation (§5).
+        log_consultation(request, candidature, "fiche_apres_decision")
+        response = render(request, "recruitment/candidature_detail.html", context, status=status)
+    response[FRAGMENT_HEADER] = "1"  # bloc renvoyé par l'application (decision.js)
+    return response
 
 
 # --------------------------------------------------------------------------------------

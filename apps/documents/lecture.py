@@ -840,7 +840,24 @@ def executer_lecture(extraction_id: int, *, client: AIClient | None = None) -> E
         return None
     _journaliser(extraction, piece)
     _reevaluer_si_termine(piece.candidature_id)
+    _signaler_detection(extraction, piece)
     return extraction
+
+
+def _signaler_detection(extraction: Extraction, piece: Piece) -> None:
+    """Détection d'anomalies de la candidature (KAN-42, règle 22) après une lecture terminée,
+    ou non aboutie de façon définitive (anomalie « pièce non lue automatiquement ») ; jamais
+    après un échec transitoire (la lecture sera relancée). Mise en file après validation ;
+    ne fait jamais échouer la lecture."""
+    from apps.evaluation.anomalies.extractions import (
+        ECHECS_DEFINITIFS,
+        signaler_extraction_terminee,
+    )
+
+    if extraction.statut in (Extraction.Statut.TERMINEE, Extraction.Statut.IGNOREE) or (
+        extraction.code in ECHECS_DEFINITIFS
+    ):
+        signaler_extraction_terminee(piece)
 
 
 def _reevaluer_si_termine(candidature_id: int) -> None:
