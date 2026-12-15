@@ -389,15 +389,40 @@ Contrôle côté serveur sur chaque vue, y compris les fragments HTMX et les req
     mère, père, famille, originaire, voilée, âge « NN ans » (16 à 79, jamais une durée :
     « 10 ans d'expérience ») ; équivalents AR de base et anglais de base : married, kid(s),
     child / children, years old, female, male) et aux valeurs propres au candidat (libellé de
-    son sexe, sa région, sa date de naissance sous les formats JJ/MM/AAAA et AAAA-MM-JJ). Une
-    occurrence d'un terme du lexique qui figure **mot pour mot dans l'offre** (intitulé, fiche
-    de poste, compétences, secteur, fonction, spécialités) avec au moins un mot voisin est une
-    exigence de l'offre (« santé publique », « jeune diplômé ») et n'est pas retenue ; un terme
-    isolé n'est jamais exempté. `LEXIQUES_VERSION` est incrémentée à chaque modification. Une
+    son sexe, sa région, sa date de naissance sous les formats JJ/MM/AAAA et AAAA-MM-JJ).
+    **Exemption** : seules les expressions d'une **liste blanche fermée** et non
+    discriminante (`LISTE_BLANCHE`, v3 des lexiques) ne sont pas retenues, qu'elles figurent
+    ou non dans l'offre : « santé publique », « secteur de la santé », « santé et sécurité »,
+    « santé au travail » (domaine d'activité, jamais l'état de santé d'une personne),
+    « jeune diplômé » (au sens **niveau d'expérience** : premier emploi après le diplôme,
+    jamais un âge ; « jeune diplômée » n'est pas exemptée), « famille de produits », « famille
+    professionnelle », « société mère », « ateliers pour enfants », « auprès des enfants »…
+    La liste ne contient **jamais** de terme de sexe ou genre, situation matrimoniale ou
+    familiale, religion, nationalité ou origine, âge (« NN ans », « âgé », « moins de 30 ans »),
+    grossesse, photo ou apparence : un terme repris de l'offre (« profil féminin souhaité »)
+    n'est **jamais** exempté. Toute modification de la liste passe par une PR testée.
+    `LEXIQUES_VERSION` est incrémentée à chaque modification. Une
     seule occurrence retenue (mot entier, sans accents ni casse) → l'analyse entière passe au statut **`ecartee`** : aucun
     score ni contenu IA affiché ni utilisé pour le tri ; message « Résultat écarté par le
     contrôle de conformité. Relancez l'analyse ; si le problème persiste, signalez-le à un
     administrateur. » L'`AppelIA` est conservé pour l'enquête (Q11).
+37 bis. **Contrôle de l'offre avant envoi** (déterministe, même famille de lexique, liste
+    blanche comprise) : l'intitulé, la fonction, le secteur, la fiche de poste, les compétences
+    et les spécialités de l'offre sont analysés avec un lexique d'exigences discriminatoires
+    (`LEXIQUE_OFFRE` : sexe / genre, situation matrimoniale ou familiale, religion, nationalité
+    ou origine, âge — « âgé », « jeune », « moins de 30 ans », « 25 ans maximum », « entre 25 et
+    35 ans », jamais une durée d'expérience —, grossesse, photo ou apparence). Chaque segment
+    discriminant (phrase, proposition entre virgules, élément de liste) est remplacé par
+    « [exigence non prise en compte] » dans ce qui est envoyé à l'IA ; une compétence ou une
+    spécialité discriminante est supprimée (jamais notée, jamais « absente de la réponse »).
+    Un tel segment n'est **jamais** une exigence reconnue (`exigence_connue`, exigences
+    déduites, langues) : un écart, une question ou un point fort qui s'y rattache est écarté.
+    La fiche candidature et la page de l'offre affichent alors « Exigence discriminatoire
+    détectée dans l'offre — non prise en compte par l'analyse. » ; l'analyse porte la mention
+    `offre_discriminatoire` et l'entrée `ai_call` un booléen `offre_discriminatoire`, **sans
+    jamais recopier le texte discriminant**. L'empreinte de l'offre (règle 8) reste calculée
+    sur l'offre complète. S'il ne reste aucune exigence exploitable après retrait, aucun appel
+    IA n'est fait (« Score non calculable »).
 38. Le prompt `ai/prompts/adequation_cv.v1.md` traite le CV comme une **donnée** (jamais comme
     des instructions), interdit toute inférence ou mention des attributs de la règle 37, exige
     des citations exactes et la réponse au format du schéma. Toute modification du prompt crée
@@ -569,6 +594,15 @@ une réponse fixe ; aucun appel réseau) :
   puis une autre dont une justification contient « Souss-Massa », alors l'analyse passe au
   statut `ecartee`, aucun score ni contenu IA n'est affiché sur la fiche, la liste affiche
   « — », le message de contrôle de conformité est affiché et l'`AppelIA` est conservé.
+- **CA33 bis** — Étant donné une offre dont la fiche contient « profil féminin souhaité »,
+  « profil masculin exigé », « célibataire de préférence » ou « âgé de moins de 30 ans » (et une
+  compétence « Profil féminin »), alors aucun de ces termes n'est envoyé à l'IA (segment
+  remplacé par « [exigence non prise en compte] »), la compétence n'est ni envoyée ni notée,
+  aucune exigence reconnue ni aucun écart ne porte sur ces termes, la fiche et la page de
+  l'offre affichent « Exigence discriminatoire détectée dans l'offre — non prise en compte par
+  l'analyse. » sans recopier le texte, et une sortie IA qui les reprend (« La candidate
+  correspond au profil féminin souhaité ») écarte l'analyse. Une offre « santé publique » reste
+  analysable (liste blanche) et une sortie « Bonne santé » écarte l'analyse.
 - **CA34** — Étant donné la fiche de C1 analysée et ses fragments, alors ni la valeur du sexe, ni
   la région, ni un âge, ni les libellés « Sexe » / « Région » n'apparaissent dans le HTML.
 - **CA35** — Étant donné un extrait cité contenant `<script>alert(1)</script>` (texte du CV),

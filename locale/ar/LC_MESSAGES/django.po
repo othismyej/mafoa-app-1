@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-15 22:49+0000\n"
+"POT-Creation-Date: 2026-12-15 23:00+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -64,7 +64,7 @@ msgstr ""
 msgid "Non applicable"
 msgstr ""
 
-#: apps/adequation/presenters.py:30 templates/adequation/_section.html:123
+#: apps/adequation/presenters.py:30 templates/adequation/_section.html:126
 msgid "Calcul déterministe"
 msgstr ""
 
@@ -144,12 +144,12 @@ msgid ""
 "L’analyse d’adéquation ne concerne que les candidatures à une offre d’emploi."
 msgstr ""
 
-#: apps/adequation/services.py:56 templates/adequation/_section.html:17
-#: templates/recruitment/offre_detail.html:66
+#: apps/adequation/services.py:56 templates/adequation/_section.html:20
+#: templates/recruitment/offre_detail.html:67
 msgid "Analyse IA indisponible : service non configuré."
 msgstr ""
 
-#: apps/adequation/services.py:57 templates/adequation/_section.html:20
+#: apps/adequation/services.py:57 templates/adequation/_section.html:23
 msgid "Aucun CV reçu : l’analyse d’adéquation est impossible."
 msgstr ""
 
@@ -828,7 +828,7 @@ msgstr ""
 msgid "Anomalies non résolues"
 msgstr ""
 
-#: apps/exports/candidatures.py:110 templates/adequation/_section.html:132
+#: apps/exports/candidatures.py:110 templates/adequation/_section.html:135
 #: templates/recruitment/concours_detail.html:41
 msgid "Référence"
 msgstr ""
@@ -1300,130 +1300,137 @@ msgid ""
 "la candidature. La décision reste humaine et motivée."
 msgstr ""
 
-#: templates/adequation/_section.html:24
-msgid "Analyse en cours…"
-msgstr ""
-
-#: templates/adequation/_section.html:25
-msgid "Lecture du CV par l’IA en cours ; l’analyse suivra."
+#: templates/adequation/_section.html:16
+#: templates/recruitment/offre_detail.html:66
+msgid ""
+"Exigence discriminatoire détectée dans l’offre — non prise en compte par "
+"l’analyse."
 msgstr ""
 
 #: templates/adequation/_section.html:27
+msgid "Analyse en cours…"
+msgstr ""
+
+#: templates/adequation/_section.html:28
+msgid "Lecture du CV par l’IA en cours ; l’analyse suivra."
+msgstr ""
+
+#: templates/adequation/_section.html:30
 msgid ""
 "L’analyse précédente n’a pas abouti dans le délai : vous pouvez la relancer."
 msgstr ""
 
-#: templates/adequation/_section.html:33
+#: templates/adequation/_section.html:36
 msgid ""
 "Le CV n’a pas encore été lu par l’IA : sa lecture sera demandée avant "
 "l’analyse."
 msgstr ""
 
-#: templates/adequation/_section.html:39
+#: templates/adequation/_section.html:42
 msgid "Confirmer la nouvelle analyse"
 msgstr ""
 
-#: templates/adequation/_section.html:40
+#: templates/adequation/_section.html:43
 #: templates/adequation/lot_confirmation.html:24
 msgid "Annuler"
 msgstr ""
 
-#: templates/adequation/_section.html:45
+#: templates/adequation/_section.html:48
 msgid "Relancer l’analyse"
 msgstr ""
 
-#: templates/adequation/_section.html:45
+#: templates/adequation/_section.html:48
 msgid "Analyser l’adéquation"
 msgstr ""
 
-#: templates/adequation/_section.html:51
+#: templates/adequation/_section.html:54
 msgid ""
 "L’offre ou le CV a changé depuis cette analyse : relancez-la pour un "
 "résultat à jour."
 msgstr ""
 
-#: templates/adequation/_section.html:55
+#: templates/adequation/_section.html:58
 #, python-format
 msgid "%(s)s / 100"
 msgstr ""
 
-#: templates/adequation/_section.html:57
+#: templates/adequation/_section.html:60
 #, python-format
 msgid "Score %(s)s sur 100"
 msgstr ""
 
-#: templates/adequation/_section.html:58
+#: templates/adequation/_section.html:61
 #, python-format
 msgid "calculé sur %(n)s %% des critères applicables"
 msgstr ""
 
-#: templates/adequation/_section.html:61
+#: templates/adequation/_section.html:64
 msgid "Score non calculable"
 msgstr ""
 
-#: templates/adequation/_section.html:64
+#: templates/adequation/_section.html:67
 msgid "Score partiel : plusieurs critères sont à vérifier"
 msgstr ""
 
-#: templates/adequation/_section.html:67
+#: templates/adequation/_section.html:70
 msgid "Critères d’adéquation"
 msgstr ""
 
-#: templates/adequation/_section.html:72
+#: templates/adequation/_section.html:75
 #, python-format
 msgid "pondération %(p)s"
 msgstr ""
 
-#: templates/adequation/_section.html:76
+#: templates/adequation/_section.html:79
 #, python-format
 msgid "contribution %(c)s pt"
 msgstr ""
 
-#: templates/adequation/_section.html:81
+#: templates/adequation/_section.html:84
 #: templates/recruitment/candidature_detail.html:146
 msgid "Attendu"
 msgstr ""
 
-#: templates/adequation/_section.html:82
+#: templates/adequation/_section.html:85
 #: templates/recruitment/candidature_detail.html:147
 msgid "Constaté"
 msgstr ""
 
-#: templates/adequation/_section.html:83
+#: templates/adequation/_section.html:86
 msgid "Justification"
 msgstr ""
 
-#: templates/adequation/_section.html:93
+#: templates/adequation/_section.html:96
 msgid "souhaitée"
 msgstr ""
 
-#: templates/adequation/_section.html:94
+#: templates/adequation/_section.html:97
 msgid "exigence déduite de la fiche de poste"
 msgstr ""
 
-#: templates/adequation/_section.html:99
+#: templates/adequation/_section.html:102
 #: templates/recruitment/offre_detail.html:28
 msgid "Fiche de poste"
 msgstr ""
 
-#: templates/adequation/_section.html:112
+#: templates/adequation/_section.html:115
 msgid "Points forts"
 msgstr ""
 
-#: templates/adequation/_section.html:115
-#: templates/adequation/_section.html:123
+#: templates/adequation/_section.html:118
+#: templates/adequation/_section.html:126
 msgid "Exigence"
 msgstr ""
 
-#: templates/adequation/_section.html:120
+#: templates/adequation/_section.html:123
 msgid "Écarts"
 msgstr ""
 
-#: templates/adequation/_section.html:129
+#: templates/adequation/_section.html:132
 msgid "Questions d’entretien"
 msgstr ""
 
-#: templates/adequation/_section.html:135
+#: templates/adequation/_section.html:138
 #, python-format
 msgid "%(n)s élément écarté faute de source vérifiable."
 msgid_plural "%(n)s éléments écartés faute de source vérifiable."
@@ -1434,23 +1441,23 @@ msgstr[3] ""
 msgstr[4] ""
 msgstr[5] ""
 
-#: templates/adequation/_section.html:138
+#: templates/adequation/_section.html:141
 #, python-format
 msgid ""
 "Analyse du %(date)s, lancée par %(qui)s · modèle %(modele)s · prompt "
 "v%(prompt)s · pondérations v%(pond)s · calcul v%(calc)s"
 msgstr ""
 
-#: templates/adequation/_section.html:139
+#: templates/adequation/_section.html:142
 #, python-format
 msgid "CV pièce n° %(n)s"
 msgstr ""
 
-#: templates/adequation/_section.html:140
+#: templates/adequation/_section.html:143
 msgid "dates d’expérience : données déclarées"
 msgstr ""
 
-#: templates/adequation/_section.html:146
+#: templates/adequation/_section.html:149
 #, python-format
 msgid "%(n)s analyse précédente"
 msgid_plural "%(n)s analyses précédentes"
@@ -1461,15 +1468,15 @@ msgstr[3] ""
 msgstr[4] ""
 msgstr[5] ""
 
-#: templates/adequation/_section.html:152
+#: templates/adequation/_section.html:155
 msgid "pondérations"
 msgstr ""
 
-#: templates/adequation/_section.html:152
+#: templates/adequation/_section.html:155
 msgid "calcul"
 msgstr ""
 
-#: templates/adequation/_section.html:155
+#: templates/adequation/_section.html:158
 msgid "Les analyses plus anciennes ne sont pas affichées."
 msgstr ""
 

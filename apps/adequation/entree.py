@@ -25,6 +25,12 @@ from apps.documents.services import DocumentLu, documents_de, est_courante
 from apps.evaluation.eligibility.levels import normalize_text
 from apps.recruitment.models import Candidature, OffreEmploi, Piece
 
+from .confidentialite import (
+    EXIGENCE_RETIREE,
+    est_discriminatoire,
+    retirer_exigences_discriminatoires,
+)
+
 # --------------------------------------------------------------------------------------
 # Exigences de l'offre (règles 7, 8, 12, 13)
 # --------------------------------------------------------------------------------------
@@ -172,6 +178,58 @@ def exigences_sans_organisation(exigences: dict, offre: OffreEmploi) -> dict:
         return valeur
 
     return {k: (v if k == "date_reference" else n(v)) for k, v in exigences.items()}
+
+
+def _textes_exigences(exigences: dict) -> list[str]:
+    return [
+        exigences.get("intitule") or "",
+        exigences.get("fonction") or "",
+        exigences.get("secteur") or "",
+        exigences.get("fiche_de_poste") or "",
+        *(c["libelle"] for c in exigences.get("competences") or []),
+        *(exigences.get("specialites_acceptees") or []),
+    ]
+
+
+def offre_discriminatoire(offre: OffreEmploi) -> bool:
+    """L'offre contient-elle une exigence discriminatoire (sexe, situation familiale, religion,
+    nationalité ou origine, âge, grossesse, apparence) ? (règle 37 bis ; affichage seulement)"""
+    return any(est_discriminatoire(t) for t in _textes_exigences(exigences_offre(offre)))
+
+
+def exigences_sans_discrimination(exigences: dict) -> tuple[dict, bool]:
+    """Exigences envoyées à l'IA sans les segments discriminatoires de l'offre (règle 37 bis) :
+    segment retiré des textes (intitulé, fonction, secteur, fiche), compétence ou spécialité
+    discriminatoire supprimée (jamais notée ni reconnue). Renvoie aussi ``True`` si un retrait a
+    eu lieu."""
+    out = dict(exigences)
+    retire = False
+    for cle in ("intitule", "fonction", "secteur", "fiche_de_poste"):
+        out[cle], r = retirer_exigences_discriminatoires(exigences.get(cle) or "")
+        retire = retire or r
+    competences = [
+        c for c in exigences.get("competences") or [] if not est_discriminatoire(c["libelle"])
+    ]
+    specialites = [
+        s for s in exigences.get("specialites_acceptees") or [] if not est_discriminatoire(s)
+    ]
+    retire = retire or len(competences) != len(exigences.get("competences") or [])
+    retire = retire or len(specialites) != len(exigences.get("specialites_acceptees") or [])
+    out["competences"], out["specialites_acceptees"] = competences, specialites
+    return out, retire
+
+
+def a_des_exigences_envoyees(exigences: dict) -> bool:
+    """Reste-t-il une exigence exploitable après retrait des segments discriminatoires ?"""
+    fiche = (exigences.get("fiche_de_poste") or "").replace(EXIGENCE_RETIREE, "")
+    return bool(
+        re.search(r"\w", fiche)
+        or exigences.get("competences")
+        or (exigences.get("secteur") or "").replace(EXIGENCE_RETIREE, "").strip()
+        or exigences.get("niveau_etudes_min") is not None
+        or exigences.get("specialites_acceptees")
+        or exigences.get("experience_min_annees") is not None
+    )
 
 
 def a_des_exigences(offre: OffreEmploi) -> bool:

@@ -23,7 +23,7 @@ from apps.evaluation.eligibility.specialites import match_specialite
 
 from . import calcul
 from .calcul import A_VERIFIER, EVALUE, NON_APPLICABLE
-from .confidentialite import normaliser
+from .confidentialite import est_discriminatoire, normaliser
 from .entree import CompetenceOffre, Source, typo
 
 LIBELLES = {
@@ -433,8 +433,8 @@ class Interpretation:
     # --- Outils ---------------------------------------------------------------------
     def exigence_connue(self, texte: str) -> bool:
         cle = _cle(texte)
-        if not cle:
-            return False
+        if not cle or est_discriminatoire(texte):
+            return False  # jamais une exigence discriminatoire de l'offre (règle 37 bis)
         if cle in self.exigences:
             return True
         if any(cle == _cle(x or "") for x in self.champs_offre):
@@ -466,7 +466,12 @@ class Interpretation:
         elif (self.offre.fiche_de_poste or "").strip():
             items = []
             for d in r.exigences_deduites[:MAX_EXIGENCES_DEDUITES]:
-                if not d.libelle.strip() or not self.fiche.contient(d.citation_fiche):
+                if (
+                    not d.libelle.strip()
+                    or not self.fiche.contient(d.citation_fiche)
+                    or est_discriminatoire(d.libelle)
+                    or est_discriminatoire(d.citation_fiche)
+                ):
                     self.nb_ecartes += 1
                     continue
                 self.exigences.add(_cle(d.libelle))
@@ -546,7 +551,11 @@ class Interpretation:
         c = Critere("langues", evaluation="ia")
         exigees = []
         for lang in r.langues:
-            if not lang.langue.strip() or not self.fiche.contient(lang.citation_fiche):
+            if (
+                not lang.langue.strip()
+                or not self.fiche.contient(lang.citation_fiche)
+                or est_discriminatoire(lang.citation_fiche)
+            ):
                 self.nb_ecartes += 1
                 continue
             exigees.append(lang)
@@ -689,12 +698,14 @@ def interpreter(
     it = Interpretation(
         offre, competences, Source(texte_cv), Source(texte_fiche), piece_id, champs_offre
     )
-    attendu_pertinence = offre.intitule + (
-        f" ({offre.get_fonction_display()})" if offre.fonction else ""
+    # Intitulé et secteur tels qu'envoyés (sans segment discriminatoire, règle 37 bis).
+    intitule, secteur_offre = (
+        (champs_offre[0], champs_offre[2]) if champs_offre else (offre.intitule, offre.secteur)
     )
+    attendu_pertinence = intitule + (f" ({offre.get_fonction_display()})" if offre.fonction else "")
     secteur = (
-        it.niveau_ia("secteur", reponse.secteur, offre.secteur)
-        if (offre.secteur or "").strip()
+        it.niveau_ia("secteur", reponse.secteur, secteur_offre)
+        if (secteur_offre or "").strip()
         else Critere("secteur", evaluation="ia", constate="Aucun secteur indiqué par l’offre.")
     )
     criteres = {

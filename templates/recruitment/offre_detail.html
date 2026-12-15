@@ -63,6 +63,7 @@
   <button type="submit" class="btn-secondary btn-sm min-h-10" data-adequation-lot{% if not adq_ia or not adq_lot_n %} disabled{% endif %}>{% include "components/icon.html" with name="scale" size="h-4 w-4" %}{% blocktranslate with n=adq_lot_n %}Analyser les candidatures sans analyse à jour ({{ n }}){% endblocktranslate %}</button>
 </form>
 </div>
+{% if adq_offre_discriminatoire %}<div class="alert alert-warning mb-3" role="note" data-adequation-offre-discriminatoire>{% include "components/icon.html" with name="alert" size="alert-icon" %}<p>{% translate "Exigence discriminatoire détectée dans l’offre — non prise en compte par l’analyse." %}</p></div>{% endif %}
 {% if not adq_ia %}<p class="hint mb-3" data-adequation-ia-indisponible>{% translate "Analyse IA indisponible : service non configuré." %}</p>{% endif %}
 {% include "recruitment/_candidatures_filtres.html" %}
 <div id="resultats" hx-boost="true" hx-target="#resultats" hx-swap="innerHTML" hx-push-url="true">

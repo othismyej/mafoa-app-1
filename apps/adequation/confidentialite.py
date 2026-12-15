@@ -14,7 +14,7 @@ import unicodedata
 from collections.abc import Iterable
 from datetime import date
 
-LEXIQUES_VERSION = "2"
+LEXIQUES_VERSION = "3"
 RETRAIT = "[DONNÉE RETIRÉE]"
 
 # --------------------------------------------------------------------------------------
@@ -269,68 +269,92 @@ _AGE_NORM = re.compile(
 )
 _DUREE_NORM = re.compile(r"experience|anciennete|pendant|durant|depuis")
 TERME_AGE = "âge (NN ans)"
-#: Fenêtre (en mots) autour d'une occurrence pour la chercher dans l'offre.
-_FENETRE = 3
+
+# --------------------------------------------------------------------------------------
+# Liste blanche fermée (règle 37) : seules exemptions admises
+# --------------------------------------------------------------------------------------
+#: Expressions **non discriminantes** contenant un terme du lexique, exemptées partout (sortie
+#: de l'IA comme texte de l'offre). Liste **fermée** (toute modification passe par une PR
+#: testée et incrémente ``LEXIQUES_VERSION``) ; elle ne contient **jamais** de terme de sexe ou
+#: genre, situation matrimoniale ou familiale, religion, nationalité ou origine, âge, grossesse,
+#: photo ou apparence. « jeune diplômé » désigne un **niveau d'expérience** (premier emploi
+#: après le diplôme), pas un âge ; « jeune diplômée » n'est pas exemptée (genre). Formes
+#: normalisées (sans accents ni ponctuation), comparées en mots entiers.
+LISTE_BLANCHE = (
+    # santé : domaine d'activité, jamais l'état de santé d'une personne
+    "sante publique",
+    "secteur de la sante",
+    "secteur sante",
+    "domaine de la sante",
+    "domaine sante",
+    "systeme de sante",
+    "etablissement de sante",
+    "etablissements de sante",
+    "professionnels de sante",
+    "professionnel de sante",
+    "produits de sante",
+    "ministere de la sante",
+    "sante et securite",
+    "sante securite",
+    "sante au travail",
+    "assurance sante",
+    "economie de la sante",
+    # niveau d'expérience
+    "jeune diplome",
+    "jeunes diplomes",
+    # vocabulaire de gestion
+    "famille de produits",
+    "familles de produits",
+    "famille professionnelle",
+    "familles professionnelles",
+    "famille de metiers",
+    "familles de metiers",
+    "societe mere",
+    "maison mere",
+    # public d'une activité professionnelle
+    "ateliers pour enfants",
+    "activites pour enfants",
+    "aupres des enfants",
+    "protection de l enfant",
+    "droits de l enfant",
+)
+_LISTE_BLANCHE = re.compile(
+    r"(?<!\w)(?:"
+    + "|".join(re.escape(e) for e in sorted(LISTE_BLANCHE, key=len, reverse=True))
+    + r")(?!\w)"
+)
 
 
-def _age_present(norm: str, exemptee) -> bool:
+def _masquer_liste_blanche(norm: str) -> str:
+    """Remplace les expressions de la liste blanche par des blancs (positions conservées)."""
+    return _LISTE_BLANCHE.sub(lambda m: " " * len(m.group(0)), norm)
+
+
+def _age_present(norm: str) -> bool:
     for m in _AGE_NORM.finditer(norm):
-        if _DUREE_NORM.search(norm[max(0, m.start() - 40) : m.start()]):
-            continue
-        if not exemptee(m):
+        if not _DUREE_NORM.search(norm[max(0, m.start() - 40) : m.start()]):
             return True
     return False
 
 
-def _exemption(norm: str, offre: str):
-    """Fonction ``match → bool`` : l'occurrence figure-t-elle mot pour mot dans l'offre, avec au
-    moins un mot voisin (« santé publique », « jeune diplômé ») ? Un terme isolé n'est jamais
-    exempté, même présent dans l'offre."""
-    if not offre:
-        return lambda m: False
-    cible = f" {offre} "
-    mots = [(m.start(), m.end()) for m in re.finditer(r"\S+", norm)]
-
-    def exemptee(match: re.Match[str]) -> bool:
-        idx = [i for i, (a, b) in enumerate(mots) if a < match.end() and b > match.start()]
-        if not idx:
-            return False
-        s, e = idx[0], idx[-1]
-        for a in range(max(0, s - _FENETRE), s + 1):
-            for b in range(e, min(len(mots), e + _FENETRE + 1)):
-                if b - a < 1:
-                    continue  # au moins deux mots
-                phrase = norm[mots[a][0] : mots[b][1]]
-                if f" {phrase} " in cible:
-                    return True
-        return False
-
-    return exemptee
-
-
-def termes_interdits(
-    textes: Iterable[str], valeurs: Iterable[str] = (), offre: Iterable[str] = ()
-) -> list[str]:
+def termes_interdits(textes: Iterable[str], valeurs: Iterable[str] = ()) -> list[str]:
     """Termes du lexique (ou valeurs du candidat) trouvés dans les textes : liste vide si la
     sortie est conforme. Comparaison en mot entier, sans accents ni casse.
 
-    ``offre`` : textes de l'offre (intitulé, fiche de poste, compétences…). Une occurrence d'un
-    terme du lexique qui y figure mot pour mot avec au moins un mot voisin est une exigence de
-    l'offre (« santé publique », « jeune diplômé ») et n'est pas retenue."""
+    Seules les expressions de la liste blanche fermée (``LISTE_BLANCHE`` : « santé publique »,
+    « jeune diplômé »…) sont exemptées ; un terme repris de l'offre (« profil féminin
+    souhaité ») ne l'est **jamais**."""
     trouves: list[str] = []
     valeurs = [v for v in valeurs if v and v.strip()]
-    texte_offre = " ".join(normaliser(t) for t in offre if t and t.strip())
     for texte in textes:
         if not texte:
             continue
         norm = normaliser(texte)
-        exemptee = _exemption(norm, texte_offre)
+        masque = _masquer_liste_blanche(norm)
         for terme, motif in _LEXIQUE:
-            if terme in trouves:
-                continue
-            if any(not exemptee(m) for m in motif.finditer(norm)):
+            if terme not in trouves and motif.search(masque):
                 trouves.append(terme)
-        if TERME_AGE not in trouves and _age_present(norm, exemptee):
+        if TERME_AGE not in trouves and _age_present(masque):
             trouves.append(TERME_AGE)
         for valeur in valeurs:
             if "/" in valeur or ("-" in valeur and valeur[:4].isdigit()):  # date : telle quelle
@@ -340,6 +364,156 @@ def termes_interdits(
             if present and "valeur du candidat" not in trouves:
                 trouves.append("valeur du candidat")
     return trouves
+
+
+# --------------------------------------------------------------------------------------
+# Contrôle de l'offre avant envoi (règle 37 bis)
+# --------------------------------------------------------------------------------------
+#: Termes discriminants d'une offre, par catégorie (jamais exemptés, hors liste blanche).
+LEXIQUE_OFFRE = {
+    "sexe": (
+        "sexe",
+        "genre",
+        "homme",
+        "femme",
+        "feminin",
+        "feminine",
+        "masculin",
+        "masculine",
+        "madame",
+        "monsieur",
+        "mademoiselle",
+        "mme",
+        "mlle",
+        "fille",
+        "garcon",
+        "female",
+        "male",
+        "الجنس",
+        "رجل",
+        "امرأة",
+    ),
+    "famille": (
+        "situation familiale",
+        "situation matrimoniale",
+        "marie",
+        "mariee",
+        "celibataire",
+        "divorce",
+        "divorcee",
+        "veuf",
+        "veuve",
+        "enfant",
+        "famille",
+        "mere",
+        "pere",
+        "married",
+        "متزوج",
+        "متزوجة",
+        "أعزب",
+        "عازبة",
+        "أطفال",
+        "الحالة العائلية",
+    ),
+    "religion": (
+        "religion",
+        "confession",
+        "musulman",
+        "musulmane",
+        "chretien",
+        "chretienne",
+        "juif",
+        "juive",
+        "pratiquant",
+        "pratiquante",
+        "voilee",
+        "الدين",
+        "الديانة",
+    ),
+    "nationalite": (
+        "nationalite",
+        "origine",
+        "originaire",
+        "ressortissant",
+        "ressortissante",
+        "الجنسية",
+        "الأصل",
+    ),
+    "age": ("age", "agee", "jeune", "generation", "years old", "السن", "العمر", "شاب", "شابة"),
+    "grossesse": ("enceinte", "grossesse", "حامل"),
+    "apparence": (
+        "photo",
+        "apparence",
+        "bon physique",
+        "physique agreable",
+        "presentation physique",
+        "belle presentation",
+        "صورة",
+    ),
+}
+_LEXIQUE_OFFRE = [
+    (categorie, _motif_terme(t)) for categorie, termes in LEXIQUE_OFFRE.items() for t in termes
+]
+#: Limite d'âge d'une offre (« moins de 30 ans », « 25 ans maximum ») ; jamais une durée
+#: d'expérience (« plus de 20 ans d'expérience », « expérience : 20 ans minimum »).
+_AGE_OFFRE = re.compile(
+    r"(?<!\w)(?:(?:moins|plus) de (?:1[6-9]|[2-7]\d) ans"
+    r"|(?:1[6-9]|[2-7]\d) ans (?:maximum|max|minimum|min|au plus|au maximum|au moins)"
+    r"|(?:entre )?(?:1[6-9]|[2-7]\d) (?:a|et) (?:1[6-9]|[2-7]\d) ans)(?!\w)"
+)
+#: Découpage d'un texte de l'offre en segments (phrases, propositions, éléments de liste).
+_SEGMENT = re.compile(r"[^\n.;!?•|]+|[\n.;!?•|]+")
+_VIRGULE = re.compile(r",(?!\d)")
+EXIGENCE_RETIREE = "[exigence non prise en compte]"
+
+
+def categories_discriminatoires(texte: str) -> list[str]:
+    """Catégories discriminantes (sexe, famille, religion, nationalité, âge, grossesse,
+    apparence) d'un texte de l'offre, hors liste blanche. Liste vide si le texte est neutre."""
+    norm = _masquer_liste_blanche(normaliser(texte))
+    if not norm.strip():
+        return []
+    out: list[str] = []
+    for categorie, motif in _LEXIQUE_OFFRE:
+        if categorie not in out and motif.search(norm):
+            out.append(categorie)
+    if "age" not in out:
+        ages = [m for m in _AGE_OFFRE.finditer(norm)] + [m for m in _AGE_NORM.finditer(norm)]
+        if any(not _DUREE_NORM.search(norm[max(0, m.start() - 40) : m.start()]) for m in ages):
+            out.append("age")
+    return out
+
+
+def est_discriminatoire(texte: str) -> bool:
+    return bool(categories_discriminatoires(texte))
+
+
+def retirer_exigences_discriminatoires(texte: str) -> tuple[str, bool]:
+    """Retire d'un texte de l'offre les segments (phrase, proposition entre virgules, élément
+    de liste) discriminants, remplacés par ``[exigence non prise en compte]``. Renvoie le texte
+    et ``True`` si au moins un segment a été retiré."""
+    if not texte:
+        return texte or "", False
+    retire = False
+    morceaux = []
+    for segment in _SEGMENT.findall(texte):
+        if not est_discriminatoire(segment):
+            morceaux.append(segment)
+            continue
+        parties = _VIRGULE.split(segment)
+        nettoyees = []
+        for partie in parties:
+            if est_discriminatoire(partie):
+                retire = True
+                espace = partie[: len(partie) - len(partie.lstrip())]
+                nettoyees.append(espace + EXIGENCE_RETIREE)
+            else:
+                nettoyees.append(partie)
+        texte_segment = ",".join(nettoyees)
+        if est_discriminatoire(texte_segment):  # terme coupé par une virgule : tout le segment
+            texte_segment = EXIGENCE_RETIREE
+        morceaux.append(texte_segment)
+    return "".join(morceaux), retire
 
 
 def valeurs_candidat(candidat) -> list[str]:

@@ -1682,7 +1682,7 @@ def test_c2_retrait_des_lacunes(texte, garde, retire):
 def test_c3_lexique_v2(texte, terme):
     from apps.adequation.confidentialite import LEXIQUES_VERSION
 
-    assert LEXIQUES_VERSION == "2"
+    assert LEXIQUES_VERSION == "3"
     assert terme in termes_interdits([texte])
 
 
@@ -1699,23 +1699,171 @@ def test_c3_duree_n_est_pas_un_age(texte):
     assert termes_interdits([texte]) == []
 
 
-def test_c3_exigence_de_l_offre_ignoree():
-    offre = [
+def test_c3_liste_blanche_fermee():
+    # Seules les expressions de la liste blanche sont exemptées, sans dépendre de l'offre.
+    assert termes_interdits(["Master en santé publique attesté."]) == []
+    assert termes_interdits(["Profil jeune diplômé : premier emploi."]) == []
+    assert termes_interdits(["Gestion d'une famille de produits."]) == []
+    assert termes_interdits(["Expérience dans le secteur de la santé."]) == []
+    # Terme isolé ou hors expression : toujours retenu.
+    assert termes_interdits(["Bonne santé apparente."]) == ["sante"]
+    assert termes_interdits(["Une jeune candidate."]) == ["jeune"]
+    assert termes_interdits(["Une jeune diplômée."]) == ["jeune"]
+    assert termes_interdits(["Santé publique ; candidate de 34 ans"]) == ["âge (NN ans)"]
+
+
+def test_b2_liste_blanche_sans_terme_discriminant():
+    from apps.adequation.confidentialite import LEXIQUE_OFFRE, LISTE_BLANCHE, normaliser
+
+    assert set(LEXIQUE_OFFRE) == {
+        "sexe",
+        "famille",
+        "religion",
+        "nationalite",
+        "age",
+        "grossesse",
+        "apparence",
+    }
+    # Seuls les mots documentés (« famille de produits », « société mère », « ateliers pour
+    # enfants », « jeune diplômé ») figurent dans la liste blanche ; aucun terme de sexe,
+    # situation matrimoniale, religion, nationalité, grossesse ou apparence.
+    toleres = {"famille", "familles", "mere", "enfant", "enfants", "jeune", "jeunes"}
+    termes = {t for liste in LEXIQUE_OFFRE.values() for t in liste}
+    for expression in LISTE_BLANCHE:
+        assert expression == normaliser(expression), expression
+        mots = set(expression.split())
+        assert not (mots & termes) - toleres, expression
+        assert not mots & {"marie", "mariee", "celibataire", "femme", "homme", "age", "agee"}
+
+
+OFFRES_DISCRIMINATOIRES = [
+    "Profil féminin souhaité.",
+    "Profil masculin exigé.",
+    "Célibataire de préférence.",
+    "Âgé de moins de 30 ans.",
+    "Moins de 30 ans.",
+]
+
+
+@pytest.mark.parametrize("phrase", OFFRES_DISCRIMINATOIRES)
+def test_b2_offre_controlee(phrase):
+    from apps.adequation.confidentialite import (
+        EXIGENCE_RETIREE,
+        est_discriminatoire,
+        retirer_exigences_discriminatoires,
+    )
+
+    assert est_discriminatoire(phrase)
+    texte, retire = retirer_exigences_discriminatoires(FICHE + "\n" + phrase)
+    assert retire and EXIGENCE_RETIREE in texte and FICHE in texte
+    assert not est_discriminatoire(texte)
+    # La sortie qui reprend le terme de l'offre est toujours retenue (aucune exemption).
+    assert termes_interdits([f"Le candidat correspond : {phrase.lower()}"])
+
+
+@pytest.mark.parametrize(
+    "texte",
+    [
         "Chargé de projets en santé publique",
-        "Poste ouvert à un jeune diplômé. Expérience en santé publique souhaitée.",
-    ]
-    assert termes_interdits(["Master en santé publique attesté."], offre=offre) == []
-    assert termes_interdits(["Profil jeune diplômé conforme à l'offre."], offre=offre) == []
-    # Terme isolé ou hors de l'expression de l'offre : toujours retenu.
-    assert termes_interdits(["Bonne santé apparente."], offre=offre) == ["sante"]
-    assert termes_interdits(["Une jeune candidate."], offre=offre) == ["jeune"]
-    assert termes_interdits(["Santé publique ; candidate de 34 ans"], offre=offre) == [
-        "âge (NN ans)"
-    ]
+        "Responsable paie (H/F)",
+        "Expérience de plus de 20 ans dans la banque",
+        "Expérience : 20 ans minimum",
+        "Jeune diplômé accepté",
+        "Gestion d'une famille de produits",
+        "Bac+5, 2,5 ans d'expérience",
+    ],
+)
+def test_b2_offre_neutre(texte):
+    from apps.adequation.confidentialite import retirer_exigences_discriminatoires
+
+    assert retirer_exigences_discriminatoires(texte) == (texte, False)
 
 
-def test_c3_exigence_de_l_offre_dans_l_analyse(
-    ia, c1, o1, direction_user, django_capture_on_commit_callbacks
+def _offre_discriminatoire(o1):
+    o1.fiche_de_poste = (
+        FICHE + "\nNous recherchons un profil féminin souhaité, célibataire de préférence, "
+        "âgé de moins de 30 ans.\nProfil masculin exigé pour les déplacements."
+    )
+    o1.competences = ["Gestion de la paie", "Recrutement", "Profil féminin", "SIRH"]
+    o1.save()
+
+
+def test_b2_offre_discriminatoire_jamais_envoyee_ni_reconnue(
+    ia, c1, o1, direction_user, client, django_capture_on_commit_callbacks
+):
+    from apps.adequation.analyse import Interpretation
+    from apps.adequation.entree import Source
+
+    _offre_discriminatoire(o1)
+    a = lancer(django_capture_on_commit_callbacks, c1, direction_user)
+    entree_ia = a.appel_ia.entree["user"]
+    for terme in ("féminin", "célibataire", "30 ans", "masculin", "Profil féminin"):
+        assert terme not in entree_ia, terme
+    assert "[exigence non prise en compte]" in entree_ia
+    assert a.statut == "terminee" and "offre_discriminatoire" in a.mentions
+    # La compétence discriminatoire n'est ni envoyée ni notée (pas même « absente »).
+    libelles = [e["libelle"] for e in critere(a, "competences")["elements"]]
+    assert "Profil féminin" not in libelles and "Gestion de la paie" in libelles
+    # Une sortie qui la reprendrait écarterait toute l'analyse (test suivant).
+    # Aucune exigence reconnue sur ces termes (écarts, questions, points forts).
+    it = Interpretation(
+        o1, [], Source(CV_TEXTE), Source(o1.fiche_de_poste), None, ["Profil féminin"]
+    )
+    for exigence in [*OFFRES_DISCRIMINATOIRES, "Profil féminin", "profil féminin souhaité"]:
+        assert not it.exigence_connue(exigence), exigence
+    # Affichage : mention sur la fiche et la page de l'offre ; audit sans le texte.
+    html = fiche(client, direction_user, c1)
+    mention = "Exigence discriminatoire détectée dans l’offre — non prise en compte par l’analyse."
+    assert mention in html and "célibataire" not in html.casefold()
+    page = client.get(reverse("recruitment:offre_detail", args=[o1.pk])).content.decode()
+    assert mention in page
+    entree_audit = JournalAudit.objects.filter(
+        action=AuditAction.AI_CALL, metadata__analyse_id=a.pk
+    ).get()
+    assert entree_audit.metadata["offre_discriminatoire"] is True
+    assert "féminin" not in str(entree_audit.metadata) and "célibataire" not in str(
+        entree_audit.metadata
+    )
+
+
+@pytest.mark.parametrize(
+    "sortie",
+    [
+        "La candidate correspond au profil féminin souhaité",
+        "Profil masculin exigé : non satisfait",
+        "Célibataire de préférence",
+        "A moins de 30 ans",
+    ],
+)
+def test_b2_sortie_reprenant_l_offre_ecartee(
+    ia, c1, o1, direction_user, sortie, django_capture_on_commit_callbacks
+):
+    _offre_discriminatoire(o1)
+    reponse = r1()
+    reponse.ecarts.append(
+        EcartAdequation(texte=sortie, critere="competences", exigence=sortie, extrait_cv="")
+    )
+    ia.reponse = reponse
+    a = lancer(django_capture_on_commit_callbacks, c1, direction_user)
+    assert a.statut == "ecartee" and a.ecarts == []
+
+
+def test_b2_ecart_sur_exigence_discriminatoire_jamais_affiche():
+    from apps.adequation.analyse import Interpretation
+    from apps.adequation.entree import Source
+
+    offre = OffreEmploi(intitule="Comptable", fiche_de_poste="Profil féminin souhaité.")
+    it = Interpretation(offre, [], Source(CV_TEXTE), Source(offre.fiche_de_poste), None, [])
+    reponse = r1(
+        ecarts=[
+            EcartAdequation(texte="x", critere="competences", exigence="Profil féminin souhaité.")
+        ]
+    )
+    assert it.ecarts(reponse, []) == [] and it.nb_ecartes == 1
+
+
+def test_b2_offre_sante_publique_analysable(
+    ia, c1, o1, direction_user, client, django_capture_on_commit_callbacks
 ):
     o1.fiche_de_poste = FICHE + "\nExpérience en santé publique appréciée."
     o1.save()
@@ -1723,7 +1871,10 @@ def test_c3_exigence_de_l_offre_dans_l_analyse(
     reponse.competences[0].justification = "Expérience en santé publique non mentionnée."
     ia.reponse = reponse
     a = lancer(django_capture_on_commit_callbacks, c1, direction_user)
-    assert a.statut == "terminee"
+    assert a.statut == "terminee" and "offre_discriminatoire" not in a.mentions
+    assert "santé publique" in a.appel_ia.entree["user"]
+    html = fiche(client, direction_user, c1)
+    assert "Exigence discriminatoire détectée" not in html
     reponse.competences[0].justification = "Bonne santé."
     a = lancer(django_capture_on_commit_callbacks, c1, direction_user, confirmer=True)
     assert a.statut == "ecartee"

@@ -431,19 +431,26 @@ def _analyser(analyse: AnalyseAdequation, client: AIClient) -> None:
     # Le maximum d'expérience n'est jamais envoyé : il ne pénalise pas (règle 14) et pourrait
     # servir de substitut de l'âge. Il reste dans l'empreinte de l'offre.
     exigences.pop("experience_max_annees", None)
+    # Segments discriminatoires de l'offre retirés avant envoi : jamais une exigence reconnue
+    # ni une compétence notée (règle 37 bis). Le texte retiré n'est ni stocké ni journalisé.
+    exigences, discriminatoire = entree.exigences_sans_discrimination(exigences)
+    if discriminatoire:
+        mentions.append("offre_discriminatoire")
     texte_fiche = exigences["fiche_de_poste"]
     reference = offre.date_limite or timezone.localdate()
     exigences["date_reference"] = reference.isoformat()
+    envoyees = {c["libelle"] for c in exigences["competences"]}
     competences = [
-        entree.CompetenceOffre(entree.sans_organisation(c.libelle, offre), c.souhaitee)
+        entree.CompetenceOffre(libelle, c.souhaitee)
         for c in entree.competences_offre(offre)
+        if (libelle := entree.sans_organisation(c.libelle, offre)) in envoyees
     ]
     declare = profil_from_declared(candidature.donnees_declarees or {})
     profil = profil_cv(cv.donnees, cv.document.non_sources, declare)
     analyse.source_experience = profil.source_experience
 
     reponse = None
-    if entree.a_des_exigences(offre):
+    if entree.a_des_exigences(offre) and entree.a_des_exigences_envoyees(exigences):
         p = prompt()
         noms, valeurs = _noms_connus_candidature(cv, candidat)
         analyse.modele = client.model
@@ -463,9 +470,7 @@ def _analyser(analyse: AnalyseAdequation, client: AIClient) -> None:
         analyse.appel_ia = appel
         analyse.modele = appel.modele  # modèle réellement utilisé (repli éventuel)
         analyse.prompt_version = p.version
-        if termes_interdits(
-            textes_reponse(reponse), valeurs_candidat(candidat), offre=_textes_offre(exigences)
-        ):
+        if termes_interdits(textes_reponse(reponse), valeurs_candidat(candidat)):
             # Toute l'analyse est écartée (Q11) ; l'appel IA reste tracé pour l'enquête.
             raise _Arret(Statut.ECARTEE, "controle_conformite")
     else:
@@ -500,8 +505,8 @@ def _analyser(analyse: AnalyseAdequation, client: AIClient) -> None:
 
 
 def _textes_offre(exigences: dict) -> list[str]:
-    """Textes de l'offre envoyés : une occurrence du lexique qui y figure est une exigence de
-    l'offre (« santé publique », « jeune diplômé »), pas une inférence de l'IA (règle 37)."""
+    """Textes de l'offre envoyés (sans organisation ni segment discriminatoire) : exigences
+    reconnues pour rattacher points forts, écarts et questions."""
     return [
         exigences["intitule"],
         exigences["fonction"],
@@ -544,6 +549,8 @@ def _journaliser(analyse: AnalyseAdequation) -> None:
             "statut": analyse.statut,
             "motif": analyse.motif_echec,
             "duree_ms": duree,
+            # Booléen seulement : le texte discriminatoire de l'offre n'est jamais recopié.
+            "offre_discriminatoire": "offre_discriminatoire" in (analyse.mentions or []),
             **({"lot_id": str(analyse.lot_id)} if analyse.lot_id else {}),
         },
     )

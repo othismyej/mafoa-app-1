@@ -139,6 +139,7 @@ def fiche_context(candidature) -> dict:
         "adq_peut_lancer": ia and cv.etat != entree.AUCUN and not en_cours,
         "adq_relance": bool(analyses),
         "adq_prompt_version": PROMPT_VERSION,
+        "adq_offre_discriminatoire": entree.offre_discriminatoire(candidature.offre),
         "adq_ponderations": calcul.PONDERATIONS_ADEQUATION,
     }
 
@@ -181,4 +182,5 @@ def lot_context(offre) -> dict:
     return {
         "adq_lot_n": len(candidatures_a_analyser(offre)),
         "adq_ia": ia_configuree(),
+        "adq_offre_discriminatoire": entree.offre_discriminatoire(offre),
     }
