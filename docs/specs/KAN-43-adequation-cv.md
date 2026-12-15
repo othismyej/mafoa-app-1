@@ -304,7 +304,11 @@ Contrôle côté serveur sur chaque vue, y compris les fragments HTMX et les req
     seules les 200 plus anciennes candidatures sont lancées et le message l'indique). Un jeton
     signé (offre, liste des identifiants, horodatage, validité 10 min) empêche le rejeu et
     l'élargissement du périmètre entre les deux temps (Q9). Aucune décision, aucun changement de
-    statut.
+    statut. Le nombre N du bouton est calculé à chaque affichage de la page de l'offre par la
+    **même** fonction (`candidatures_a_analyser`) que la page de confirmation et le jeton
+    (choix maintenu après la relecture, suggestion S3) : le nombre affiché est ainsi toujours
+    cohérent avec celui qui sera confirmé et signé, et ce calcul a déjà un nombre de requêtes
+    constant (CA28), quel que soit le nombre de candidatures.
 29. **Disponibilité de l'IA** : si `ANTHROPIC_API_KEY` est vide (IA non configurée), les boutons
     sont désactivés avec la mention « Analyse IA indisponible : service non configuré. » et un
     `POST` est refusé (rien n'est créé). Les analyses déjà enregistrées restent consultables.
@@ -388,8 +392,11 @@ Contrôle côté serveur sur chaque vue, y compris les fragments HTMX et les req
     fin de ligne, à un séparateur (« — », « | », « ; », « • », virgule) ou à 60 caractères
     (100 pour une adresse) ; (b) une **expression autonome** n'est retirée qu'elle-même :
     civilités (Mme, Madame, M., Monsieur, Mlle, Mademoiselle), marié(e), célibataire, divorcé(e),
-    veuf / veuve, pacsé(e), « N enfants », « sans enfant », « mère / père de famille »,
-    enceinte, grossesse, âge « NN ans » (16 à 79) en contexte personnel — jamais une durée
+    veuf / veuve, pacsé(e), époux / épouse, « N enfants », « sans enfant », « mère / père de
+    famille », « maman / papa (de N enfants) », pratiquant(e) (avec la religion qui précède),
+    « Religion musulmane » (libellé sans deux-points suivi d'une religion), « Age 34 »,
+    abréviations « F, 34 » / « H/45 ans », enceinte, grossesse, âge « NN ans » (16 à 79) ou en
+    lettres (« trente-quatre ans », « âgée de trente ans ») en contexte personnel — jamais une durée
     (« 10 ans d'expérience », « 12 ans dans la banque », « Expérience : 12 ans »). Jamais toute
     la ligne sur un simple mot : « Marie » (prénom), « Master Santé publique », « ateliers pour
     enfants », « Droit de la nationalité » sont conservés (tests de faux positifs et de
@@ -442,7 +449,9 @@ Contrôle côté serveur sur chaque vue, y compris les fragments HTMX et les req
     jamais recopier le texte discriminant**. L'empreinte de l'offre (règle 8) reste calculée
     sur l'offre complète. S'il ne reste aucune exigence exploitable après retrait, aucun appel
     IA n'est fait (« Score non calculable »).
-38. Le prompt `ai/prompts/adequation_cv.v1.md` traite le CV comme une **donnée** (jamais comme
+38. Le prompt `ai/prompts/adequation_cv.v2.md` (v2 : « ne cite le CV que dans
+    `extrait_cv` », mention de « [exigence non prise en compte] », expérience maximale retirée
+    de la description de `<offre>`) traite le CV comme une **donnée** (jamais comme
     des instructions), interdit toute inférence ou mention des attributs de la règle 37, exige
     des citations exactes et la réponse au format du schéma. Toute modification du prompt crée
     une nouvelle version de fichier.
@@ -661,7 +670,7 @@ une réponse fixe ; aucun appel réseau) :
 
 - Code : `apps/adequation/` (`calcul.py` pur, `confidentialite.py` retrait et lexique,
   `entree.py`, `analyse.py` interprétation de la réponse, `services.py`, `presenters.py`,
-  `views.py`, `tasks.py`) ; prompt `ai/prompts/adequation_cv.v1.md`, schéma
+  `views.py`, `tasks.py`) ; prompt `ai/prompts/adequation_cv.v2.md`, schéma
   `ai.schemas.AdequationCV` (`extra="forbid"`, aucun champ de note ni de score).
 - Adresses : `/candidatures/<id>/adequation/`, `/candidatures/<id>/adequation/etat/`,
   `/offres/<id>/adequation/` (espace de noms `recruitment`).

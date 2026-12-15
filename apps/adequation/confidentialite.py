@@ -32,19 +32,31 @@ RETRAIT = "[DONNÉE RETIRÉE]"
 _COURTE = r"[^\n,;|•·—–]{0,60}"  # valeur d'un libellé : bornée
 _ADRESSE = r"[^\n;|•·—–]{0,100}"  # une adresse contient des virgules
 
+#: Âge en lettres (« trente-quatre ans », « dix-neuf ans »).
+_AGE_LETTRES = (
+    r"(?:dix[-\s](?:sept|huit|neuf)|(?:vingt|trente|quarante|cinquante|soixante|soixante[-\s]dix)"
+    r"(?:[-\s](?:et[-\s])?(?:un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|onze))?)"
+)
 _LIBELLES_FR = [
     (r"\bsituation\s+(?:familiale|matrimoniale|de\s+famille)\b\s*:?", _COURTE),
     (r"\bn(?:ée?|é\(e\)|ee)\s+(?:le|en|à)\b", _COURTE),  # jamais « ne le »
     (r"\bdate\s+(?:et\s+lieu\s+)?de\s+naissance\b\s*:?", _COURTE),
     (r"\blieu\s+de\s+naissance\b\s*:?", _COURTE),
     (r"\b[âa]ge\s*:", _COURTE),
-    (r"\b[âa]g[ée]e?s?\s+de\s+\d{1,2}\s*ans\b", ""),
+    (r"\b[âa]ge\s+(?=\d{1,2}\b)", r"\d{1,2}(?:\s*ans)?\b"),  # « Age 34 »
+    (rf"\b[âa]g[ée]e?s?\s+de\s+(?:\d{{1,2}}|{_AGE_LETTRES})\s*ans\b", ""),
     (r"\bsexe\s*:", _COURTE),
     (r"\bgenre\s*:", _COURTE),
     (r"\bcivilit[ée]\s*:", _COURTE),
     (r"\bnationalit[ée]s?\s*:", _COURTE),
     (r"\bnationalit[ée]\s+(?=\w+(?:aine|aise|ienne|ane|ise|que)\b)", _COURTE),
     (r"\breligion\s*:", _COURTE),
+    # « Religion musulmane » sans deux-points (jamais « Histoire des religions »)
+    (
+        r"\b(?:religion|confession)\s+(?=(?:musulman|chr[ée]tien|juif|juive|catholique"
+        r"|protestant|orthodoxe|isla|ath[ée]|bouddh|hindou|isra[ée]lit|h[ée]bra))",
+        _COURTE,
+    ),
     (r"\bconfession\s*:", _COURTE),
     (r"\b(?:[ée]tat\s+de\s+)?sant[ée]\s*:", _COURTE),
     (r"\bhandicap\w*\s*:", _COURTE),
@@ -72,6 +84,12 @@ _EXPRESSIONS_FR = [
     r"\b(?:\d{1,2}|un|une|deux|trois|quatre|cinq|six)\s+enfants?\b",
     r"\bsans\s+enfants?\b",
     r"\benceinte\b",
+    r"\b[ée]pou(?:x|se)s?\b",
+    r"\b(?:maman|papa)\b(?:\s+(?:de|d['’])\s*(?:\d{1,2}|un|une|deux|trois|quatre|cinq|six)"
+    r"(?:\s+(?:enfants?|filles?|gar[çc]ons?|petits?|petites?))?)?",
+    r"\b(?:(?:musulman|chr[ée]tien|juif|juive|catholique|protestant)\w*\s+)?pratiquant(?:e|s|es)?\b",
+    # « F, 34 », « H/45 ans » : sexe et âge abrégés
+    r"(?<![\w,])[FHM]\s*[,/]\s*(?:1[6-9]|[2-7]\d)(?:\s*ans)?\b(?!\s*(?:kg|cm|%|€|mad|dh))",
     r"\bgrossesse\b",
     r"\b(?:en\s+situation\s+de\s+handicap|travailleur\s+handicap[ée]e?)\b",
     r"\bphoto\s+d['’]identit[ée]\b",
@@ -118,7 +136,7 @@ _SEGMENT_SENSIBLE = re.compile(
 #: Âge en contexte personnel (« 34 ans », « (34 ans) ») ; jamais une durée (« 12 ans
 #: d'expérience », « 10 ans dans la banque », « Expérience : 12 ans »).
 _AGE = re.compile(
-    r"\b(?:1[6-9]|[2-7]\d)\s*ans\b"
+    rf"\b(?:(?:1[6-9]|[2-7]\d)|{_AGE_LETTRES})\s*ans\b"
     r"(?!\s*(?:d['’]|de\b|des\b|du\b|dans\b|en\b|chez\b|au\b|aux\b|à\b|a\b|comme\b|sur\b"
     r"|pour\b|of\b|ou\b|et\s+plus|minimum|maximum|d\s))",
     re.IGNORECASE,

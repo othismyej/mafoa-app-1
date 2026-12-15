@@ -422,7 +422,7 @@ def test_ca1_score_et_notes(ia, c1, direction_user, django_capture_on_commit_cal
         "secteur": 50,
     }
     assert [d["ponderation"] for d in a.criteres] == [35, 20, 15, 10, 10, 5, 5]
-    assert a.modele == "modele-test" and a.prompt_version == "1"
+    assert a.modele == "modele-test" and a.prompt_version == "2"
     assert a.ponderations_version == calcul.PONDERATIONS_VERSION
     assert a.lance_par == direction_user and a.appel_ia is not None
     assert len(ia.calls) == 1
@@ -1344,7 +1344,7 @@ def test_ca38_audit(ia, c1, direction_user, django_capture_on_commit_callbacks):
     assert appel.actor == direction_user and appel.actor_repr.endswith("via analyse d’adéquation")
     m = appel.metadata
     assert m["analyse_id"] == a.pk and m["appel_ia_id"] == a.appel_ia_id
-    assert m["statut"] == "terminee" and m["prompt_version"] == "1"
+    assert m["statut"] == "terminee" and m["prompt_version"] == "2"
     assert "score_global" not in m and "couverture" not in m  # identifiants seulement (S2)
     assert m["modele"] == "modele-test" and "duree_ms" in m
     for entry in (create, appel):
@@ -1703,6 +1703,11 @@ def test_c1_injection_dans_le_cv(
         "Histoire des religions",
         "Responsable paie — Atlas Fictif Industrie",
         "Le mari de la cliente",
+        "Histoire des religions",
+        "Sociologie de la religion",
+        "Vingt ans d'expérience en paie",
+        "Taille M, 45 kg",
+        "Responsable paie (H/F)",
     ],
 )
 def test_c2_retrait_sans_faux_positif(texte):
@@ -1731,6 +1736,16 @@ def test_c2_retrait_sans_faux_positif(texte):
         ("Né(e) le 01/02/1990 à Rabat", "", "1990"),
         ("Date de naissance : 01/02/1990", "", "1990"),
         ("Chargée RH — Née le 01/02/1990", "Chargée RH — ", "1990"),
+        # Suggestions de la seconde relecture
+        ("Age 34, Casablanca", ", Casablanca", "34"),
+        ("F, 34 — comptable", " — comptable", "34"),
+        ("H/45 ans, technicien", ", technicien", "45"),
+        ("Karima X épouse Y, comptable", "Karima X", "épouse"),
+        ("Maman de deux enfants, chargée RH", ", chargée RH", "Maman"),
+        ("Religion musulmane — Permis B", "Permis B", "musulmane"),
+        ("Musulmane pratiquante, assistante", ", assistante", "pratiquante"),
+        ("Âgée de trente-quatre ans, comptable", ", comptable", "trente"),
+        ("Trente ans, assistante", ", assistante", "Trente ans"),
     ],
 )
 def test_c2_retrait_des_lacunes(texte, garde, retire):
@@ -1764,6 +1779,13 @@ def test_c3_lexique_v2(texte, terme):
 
     assert LEXIQUES_VERSION == "3"
     assert terme in termes_interdits([texte])
+
+
+def test_prompt_v2_cite_le_cv_dans_extrait_cv_seulement():
+    texte = services.prompt().text
+    assert services.PROMPT_VERSION == "2"
+    assert "Ne cite le CV **que** dans les champs « extrait_cv »" in texte
+    assert "expérience minimale et maximale" not in texte  # maximum jamais envoyé (règle 7)
 
 
 @pytest.mark.parametrize(

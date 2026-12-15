@@ -40,7 +40,7 @@ from .models import AnalyseAdequation
 
 logger = logging.getLogger(__name__)
 
-PROMPT_NOM, PROMPT_VERSION = "adequation_cv", "1"
+PROMPT_NOM, PROMPT_VERSION = "adequation_cv", "2"
 TACHE_IA = "adequation_cv"
 CONFIANCE_PEU_FIABLE = 0.6
 TEXTE_CV_MIN = 20
