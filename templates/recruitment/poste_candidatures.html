@@ -17,6 +17,19 @@
   </dl>
 </header>
 
+<section class="card mb-6" aria-labelledby="titre-poste-infos" data-poste-infos>
+  <div class="card-header"><h2 id="titre-poste-infos" class="section-title">{% translate "Poste et calendrier" %}</h2></div>
+  <div class="card-body space-y-5">
+    <dl class="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
+      <div><dt class="text-ink-600">{% translate "Niveau d’études exigé" %}</dt><dd class="mt-1 font-medium text-ink-900" data-niveau-exige>{% if poste.niveau_etudes_affiche %}{{ poste.niveau_etudes_affiche }}{% else %}{% translate "Aucun niveau exigé" %}{% endif %}</dd></div>
+      <div><dt class="text-ink-600">{% translate "Fonction" %}</dt><dd class="mt-1 font-medium text-ink-900" data-fonction>{{ poste.fonction_affichee|default:"—" }}{% if poste.fonction_id_site is not None %} <span class="text-xs font-normal text-ink-600">({% blocktranslate with id=poste.fonction_id_site %}id site {{ id }}{% endblocktranslate %})</span>{% endif %}</dd></div>
+      <div><dt class="text-ink-600">{% translate "Secteur" %}</dt><dd class="mt-1 font-medium text-ink-900" data-secteur>{{ poste.secteur|default:"—" }}</dd></div>
+      <div><dt class="text-ink-600">{% translate "Types de diplôme acceptés (indicatif)" %}</dt><dd class="mt-1 font-medium text-ink-900" data-types-diplome>{{ poste.types_diplome_acceptes|join:", "|default:"—" }}</dd></div>
+    </dl>
+    {% include "recruitment/_poste_calendrier.html" with poste=poste only %}
+  </div>
+</section>
+
 {% include "recruitment/_candidatures_filtres.html" %}
 
 {# Récapitulatif et rapport des actions en lot (KAN-15), insérés par HTMX. #}

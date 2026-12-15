@@ -31,7 +31,7 @@ from . import presenters
 from . import spontanees as spontanees_service
 from .filters import ANOMALIE_CHOICES, PAGE_SIZES, VERDICT_CHOICES, filter_candidatures
 from .models import Candidature, Concours, Piece, PosteConcours
-from .selectors import concours_stats
+from .selectors import concours_stats, publications_affichees
 
 
 @require_GET
@@ -49,7 +49,9 @@ def concours_detail(request, pk: int):
 def poste_candidatures(request, concours_pk: int, poste_pk: int):
     """Liste des candidatures d'un poste : filtres, recherche, tri, pagination (spec KAN-10)."""
     poste = get_object_or_404(
-        PosteConcours.objects.select_related("concours"), pk=poste_pk, concours_id=concours_pk
+        PosteConcours.objects.select_related("concours").prefetch_related(publications_affichees()),
+        pk=poste_pk,
+        concours_id=concours_pk,
     )
     return _liste_candidatures(
         request,

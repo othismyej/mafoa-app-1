@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-06 14:35+0000\n"
+"POT-Creation-Date: 2026-12-15 23:18+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -27,11 +27,11 @@ msgid "Pièce"
 msgstr ""
 
 #: apps/audit/filters.py:35 apps/recruitment/spontanee_views.py:26
-#: apps/recruitment/views.py:118
+#: apps/recruitment/views.py:122
 msgid "Candidat"
 msgstr ""
 
-#: apps/audit/filters.py:36 apps/recruitment/models.py:359
+#: apps/audit/filters.py:36 apps/recruitment/models.py:550
 #: templates/dashboard/index.html:37 templates/dashboard/index.html:42
 msgid "Concours"
 msgstr ""
@@ -40,7 +40,7 @@ msgstr ""
 msgid "Poste de concours"
 msgstr ""
 
-#: apps/audit/filters.py:38 apps/recruitment/models.py:360
+#: apps/audit/filters.py:38 apps/recruitment/models.py:551
 #: templates/recruitment/a_verifier.html:20
 msgid "Offre d’emploi"
 msgstr ""
@@ -509,16 +509,16 @@ msgid ""
 "éligibles en lot, vous attestez les avoir examinés."
 msgstr ""
 
-#: apps/evaluation/services.py:264
+#: apps/evaluation/services.py:273
 msgid "Une décision est toujours prise par un utilisateur identifié."
 msgstr ""
 
-#: apps/evaluation/services.py:279
+#: apps/evaluation/services.py:288
 msgid ""
 "Une autre décision a été enregistrée entre-temps. La fiche a été actualisée."
 msgstr ""
 
-#: apps/evaluation/services.py:284
+#: apps/evaluation/services.py:293
 msgid "Le concours est terminé : aucune décision n'est possible."
 msgstr ""
 
@@ -531,7 +531,7 @@ msgid "Poste"
 msgstr ""
 
 #: apps/exports/candidatures.py:67 apps/recruitment/spontanee_views.py:27
-#: apps/recruitment/views.py:119
+#: apps/recruitment/views.py:123
 msgid "Date de candidature"
 msgstr ""
 
@@ -745,17 +745,17 @@ msgstr ""
 msgid "Anomalie rouverte."
 msgstr ""
 
-#: apps/recruitment/filters.py:25 apps/recruitment/models.py:346
+#: apps/recruitment/filters.py:25 apps/recruitment/models.py:537
 #: templates/components/verdict.html:4
 msgid "Éligible"
 msgstr ""
 
-#: apps/recruitment/filters.py:26 apps/recruitment/models.py:347
+#: apps/recruitment/filters.py:26 apps/recruitment/models.py:538
 #: templates/components/verdict.html:4
 msgid "Non éligible"
 msgstr ""
 
-#: apps/recruitment/filters.py:27 apps/recruitment/models.py:348
+#: apps/recruitment/filters.py:27 apps/recruitment/models.py:539
 #: templates/components/verdict.html:4
 #: templates/recruitment/_offres_tableau.html:8
 #: templates/recruitment/concours_detail.html:48
@@ -942,38 +942,46 @@ msgid ""
 "minutes."
 msgstr ""
 
-#: apps/recruitment/models.py:344
+#: apps/recruitment/models.py:535
 msgid "Reçue"
 msgstr ""
 
-#: apps/recruitment/models.py:345
+#: apps/recruitment/models.py:536
 msgid "En analyse"
 msgstr ""
 
-#: apps/recruitment/models.py:349
+#: apps/recruitment/models.py:540
 msgid "Présélectionnée"
 msgstr ""
 
-#: apps/recruitment/models.py:350
+#: apps/recruitment/models.py:541
 msgid "Convoquée"
 msgstr ""
 
-#: apps/recruitment/models.py:351
+#: apps/recruitment/models.py:542
 msgid "Retenue"
 msgstr ""
 
-#: apps/recruitment/models.py:352
+#: apps/recruitment/models.py:543
 msgid "Rejetée"
 msgstr ""
 
-#: apps/recruitment/models.py:354
+#: apps/recruitment/models.py:545
 msgid "Conservée au vivier"
 msgstr ""
 
-#: apps/recruitment/models.py:361
+#: apps/recruitment/models.py:552
 #: templates/recruitment/_fiche_spontanee.html:51
 #: templates/recruitment/candidature_detail.html:33
 msgid "Candidature spontanée"
+msgstr ""
+
+#: apps/recruitment/models.py:835
+msgid "Résultats"
+msgstr ""
+
+#: apps/recruitment/models.py:836
+msgid "Actualité"
 msgstr ""
 
 #: apps/recruitment/presenters.py:25
@@ -1007,7 +1015,7 @@ msgstr ""
 msgid "Pièces"
 msgstr ""
 
-#: apps/recruitment/spontanee_views.py:32 apps/recruitment/views.py:120
+#: apps/recruitment/spontanee_views.py:32 apps/recruitment/views.py:124
 #: templates/dashboard/index.html:42
 #: templates/recruitment/_candidatures_filtres.html:16
 #: templates/recruitment/_offres_tableau.html:8
@@ -1018,7 +1026,7 @@ msgstr ""
 msgid "Statut"
 msgstr ""
 
-#: apps/recruitment/spontanee_views.py:33 apps/recruitment/views.py:122
+#: apps/recruitment/spontanee_views.py:33 apps/recruitment/views.py:126
 #: templates/recruitment/_anomalies.html:5
 #: templates/recruitment/_candidatures_filtres.html:32
 #: templates/recruitment/_spontanees_filtres.html:69
@@ -1039,47 +1047,47 @@ msgstr ""
 msgid "Non précisée"
 msgstr ""
 
-#: apps/recruitment/views.py:121
+#: apps/recruitment/views.py:125
 #: templates/recruitment/_candidatures_filtres.html:24
 msgid "Verdict d’éligibilité"
 msgstr ""
 
-#: apps/recruitment/views.py:350 apps/recruitment/views.py:352
+#: apps/recruitment/views.py:354 apps/recruitment/views.py:356
 msgid "Décision enregistrée."
 msgstr ""
 
-#: apps/recruitment/views.py:397
+#: apps/recruitment/views.py:401
 msgid ""
 "La source des pièces est momentanément indisponible. Réessayez dans quelques "
 "instants."
 msgstr ""
 
-#: apps/recruitment/views.py:399
+#: apps/recruitment/views.py:403
 msgid "Fichier introuvable à la source."
 msgstr ""
 
-#: apps/recruitment/views.py:400
+#: apps/recruitment/views.py:404
 msgid "Le fichier reçu est vide."
 msgstr ""
 
-#: apps/recruitment/views.py:402
+#: apps/recruitment/views.py:406
 msgid ""
 "Aperçu impossible : le contenu ne correspond pas à un type affichable. "
 "Utilisez « Télécharger »."
 msgstr ""
 
-#: apps/recruitment/views.py:406
+#: apps/recruitment/views.py:410
 msgid ""
 "Le fichier a été modifié à la source depuis sa réception (empreinte "
 "différente). Une anomalie a été enregistrée. Vous pouvez le télécharger pour "
 "l’examiner."
 msgstr ""
 
-#: apps/recruitment/views.py:409
+#: apps/recruitment/views.py:413
 msgid "Pièce introuvable."
 msgstr ""
 
-#: apps/recruitment/views.py:508
+#: apps/recruitment/views.py:512
 #, python-format
 msgid ""
 "Pièce trop volumineuse pour la visionneuse (taille : %(taille)s Mo ; "
@@ -1788,6 +1796,11 @@ msgstr ""
 msgid "Aucune candidature ne correspond à ces critères."
 msgstr ""
 
+#: templates/recruitment/_cloture.html:2
+#, python-format
+msgid "(%(heure)s selon le site, UTC+1)"
+msgstr ""
+
 #: templates/recruitment/_date_affichee.html:1
 msgid "Date illisible"
 msgstr ""
@@ -2423,6 +2436,30 @@ msgstr[3] ""
 msgstr[4] ""
 msgstr[5] ""
 
+#: templates/recruitment/_poste_calendrier.html:8
+msgid "Clôture des candidatures"
+msgstr ""
+
+#: templates/recruitment/_poste_calendrier.html:15
+msgid "Étapes"
+msgstr ""
+
+#: templates/recruitment/_poste_calendrier.html:22
+msgid "étape en cours"
+msgstr ""
+
+#: templates/recruitment/_poste_calendrier.html:27
+msgid "Aucune étape franchie"
+msgstr ""
+
+#: templates/recruitment/_poste_calendrier.html:31
+msgid "Publications sur le site"
+msgstr ""
+
+#: templates/recruitment/_poste_calendrier.html:39
+msgid "Aucune publication."
+msgstr ""
+
 #: templates/recruitment/_spontanees_filtres.html:36
 msgid "Aucun secteur renseigné."
 msgstr ""
@@ -2742,6 +2779,10 @@ msgstr ""
 msgid "Nombre total de postes"
 msgstr ""
 
+#: templates/recruitment/concours_detail.html:25
+msgid "Annoncés sur le site :"
+msgstr ""
+
 #: templates/recruitment/concours_detail.html:33
 #: templates/recruitment/concours_detail.html:43
 msgid "Postes"
@@ -2772,6 +2813,16 @@ msgstr ""
 
 #: templates/recruitment/concours_detail.html:82
 msgid "Aucun poste pour ce concours."
+msgstr ""
+
+#: templates/recruitment/concours_detail.html:89
+msgid "Calendrier des postes"
+msgstr ""
+
+#: templates/recruitment/concours_detail.html:90
+msgid ""
+"Clôture, étapes et publications telles que le site les affiche (lecture "
+"seule). Les heures sont données à l’heure du Maroc."
 msgstr ""
 
 #: templates/recruitment/offre_detail.html:12
@@ -2817,6 +2868,11 @@ msgstr ""
 msgid "Au plus %(max)s ans"
 msgstr ""
 
+#: templates/recruitment/offre_detail.html:51
+#, python-format
+msgid "site : %(t)s"
+msgstr ""
+
 #: templates/recruitment/offre_detail.html:52
 msgid "Autres critères"
 msgstr ""
@@ -2860,6 +2916,35 @@ msgstr ""
 
 #: templates/recruitment/piece_erreur.html:7
 msgid "Pièce non affichable"
+msgstr ""
+
+#: templates/recruitment/poste_candidatures.html:21
+msgid "Poste et calendrier"
+msgstr ""
+
+#: templates/recruitment/poste_candidatures.html:24
+msgid "Niveau d’études exigé"
+msgstr ""
+
+#: templates/recruitment/poste_candidatures.html:24
+msgid "Aucun niveau exigé"
+msgstr ""
+
+#: templates/recruitment/poste_candidatures.html:25
+msgid "Fonction"
+msgstr ""
+
+#: templates/recruitment/poste_candidatures.html:25
+#, python-format
+msgid "id site %(id)s"
+msgstr ""
+
+#: templates/recruitment/poste_candidatures.html:26
+msgid "Secteur"
+msgstr ""
+
+#: templates/recruitment/poste_candidatures.html:27
+msgid "Types de diplôme acceptés (indicatif)"
 msgstr ""
 
 #: templates/recruitment/spontanees_liste.html:8

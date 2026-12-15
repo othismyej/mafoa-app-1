@@ -13,6 +13,8 @@ from .models import (
     Organisation,
     Piece,
     PosteConcours,
+    PublicationPoste,
+    ReferentielSite,
 )
 
 SOURCE_FIELDS = ("source_id", "source_synced_at")
@@ -80,7 +82,15 @@ class PosteConcoursAdmin(PiecesObligatoiresAuditMixin, admin.ModelAdmin):
     )
     list_filter = ("concours", "fonction", "niveau_etudes_min")
     search_fields = ("intitule", "reference")
-    readonly_fields = SOURCE_FIELDS
+    readonly_fields = (
+        *SOURCE_FIELDS,
+        "niveau_etudes_code_site",
+        "secteur_id_site",
+        "fonction_id_site",
+        "fonction_libelle_site",
+        "types_diplome_acceptes",
+        "etapes",
+    )
     fieldsets = (
         (
             None,
@@ -97,6 +107,20 @@ class PosteConcoursAdmin(PiecesObligatoiresAuditMixin, admin.ModelAdmin):
                     "ville",
                     "date_publication",
                     "date_limite",
+                    "heure_limite",
+                )
+            },
+        ),
+        (
+            "Référentiels du site (KAN-46)",
+            {
+                "fields": (
+                    "niveau_etudes_code_site",
+                    "secteur_id_site",
+                    "fonction_id_site",
+                    "fonction_libelle_site",
+                    "types_diplome_acceptes",
+                    "etapes",
                 )
             },
         ),
@@ -190,3 +214,34 @@ class PieceAdmin(ConsultationLoggingAdminMixin, admin.ModelAdmin):
     search_fields = ("nom_fichier", "sha256")
     raw_id_fields = ("candidature",)
     readonly_fields = SOURCE_FIELDS
+
+
+class LectureSeuleAdmin(admin.ModelAdmin):
+    """Données importées du site : consultables, jamais modifiées dans l'application."""
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(ReferentielSite)
+class ReferentielSiteAdmin(LectureSeuleAdmin):
+    """Référentiels importés du site (KAN-46, règle 18), en lecture seule."""
+
+    list_display = ("type", "id_site", "libelle", "actif", "source_synced_at")
+    list_filter = ("type", "actif")
+    search_fields = ("libelle",)
+
+
+@admin.register(PublicationPoste)
+class PublicationPosteAdmin(LectureSeuleAdmin):
+    """Publications des postes (KAN-46, règle 28) : titre et date seulement."""
+
+    list_display = ("titre", "nature", "poste", "date_publication", "retiree_du_site_le")
+    list_filter = ("nature",)
+    search_fields = ("titre",)

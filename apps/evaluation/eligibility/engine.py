@@ -15,11 +15,14 @@ from datetime import date
 from decimal import Decimal
 from enum import StrEnum
 
+from . import referentiels
 from .experience import Periode, ResultatExperience, compute_experience
-from .levels import NiveauEtudes, parse_niveau
+from .levels import INCONNU, NiveauEtudes, NiveauLu, lire_niveau
 from .specialites import match_specialite
 
-ENGINE_VERSION = "1.0.0"
+#: 2.0.0 (KAN-46) : niveaux partiels et codes du site, niveau déclaré du profil, tranches
+#: d'expérience déclarées.
+ENGINE_VERSION = "2.0.0"
 
 
 class Verdict(StrEnum):
@@ -35,10 +38,14 @@ class Diplome:
     specialite: str = ""
     annee_obtention: int | None = None
 
-    def niveau_resolu(self) -> NiveauEtudes | None:
+    def niveau_lu(self) -> NiveauLu:
         if isinstance(self.niveau, NiveauEtudes):
-            return self.niveau
-        return parse_niveau(self.niveau) or parse_niveau(self.intitule)
+            return NiveauLu(self.niveau)
+        lu = lire_niveau(self.niveau)
+        return lu if lu.niveau is not None else lire_niveau(self.intitule)
+
+    def niveau_resolu(self) -> NiveauEtudes | None:
+        return self.niveau_lu().niveau
 
 
 @dataclass(frozen=True)
@@ -46,12 +53,20 @@ class ProfilCandidat:
     diplomes: list[Diplome] = field(default_factory=list)
     # None = information non fournie ; [] = aucune expérience déclarée.
     experiences: list[Periode] | None = None
+    #: Code de niveau du profil du site (« Bac+2 », « NIVEAU_BAC+2 »…), KAN-46 règle 11.
+    niveau_declare: str | None = None
+    #: Code de tranche d'expérience déclarée (« 3-5 »…), KAN-46 règle 14. Jamais une période.
+    experience_declaree: str | None = None
 
 
 @dataclass(frozen=True)
 class CriteresPoste:
     date_reference: date
     niveau_min: NiveauEtudes | None = None
+    #: Minimum « Niveau … » du site (études suivies sans le diplôme), KAN-46 règle 7.
+    niveau_min_partiel: bool = False
+    #: Code du site du minimum, pour l'affichage (« NIVEAU_BAC+2 »).
+    niveau_min_code: str = ""
     specialites: list[str] = field(default_factory=list)
     experience_min: Decimal | None = None
     experience_max: Decimal | None = None
@@ -87,49 +102,87 @@ def _fmt_years(value: Decimal) -> str:
     return f"{value:.2f}".replace(".", ",") + " an(s)"
 
 
+def _libelle_lu(lu: NiveauLu) -> str:
+    label = lu.niveau.label if lu.niveau is not None else "non déterminé"
+    return f"{label} (niveau partiel)" if lu.partiel else label
+
+
 def check_niveau(profil: ProfilCandidat, criteres: CriteresPoste) -> ResultatCritere:
+    """Critère « Niveau d'études » (KAN-46, règles 10 et 11).
+
+    Un niveau partiel (« Niveau Bac+2 ») se place entre le niveau validé et le suivant ; il n'est
+    jamais surclassé. Un écart de rang partiel ne donne jamais « non éligible ».
+    """
     libelle = "Niveau d'études"
     if criteres.niveau_min is None:
         return ResultatCritere("niveau_etudes", libelle, Verdict.ELIGIBLE, "Aucun niveau exigé.")
-    attendu = f"{criteres.niveau_min.label} minimum"
-    if not profil.diplomes:
-        return ResultatCritere(
-            "niveau_etudes", libelle, Verdict.A_VERIFIER, "Aucun diplôme déclaré.", attendu
-        )
-    niveaux = [d.niveau_resolu() for d in profil.diplomes]
-    connus = [n for n in niveaux if n is not None]
+    minimum = NiveauLu(criteres.niveau_min, criteres.niveau_min_partiel)
+    nom_min = (
+        referentiels.libelle_niveau_site(criteres.niveau_min_code)
+        if referentiels.code_niveau_connu(criteres.niveau_min_code)
+        else _libelle_lu(minimum)
+    )
+    attendu = f"{nom_min} minimum"
+
+    lus = [d.niveau_lu() for d in profil.diplomes]
+    connus = [lu for lu in lus if lu.niveau is not None]
     inconnus = [
         d.intitule or str(d.niveau)
-        for d, n in zip(profil.diplomes, niveaux, strict=True)
-        if n is None
+        for d, lu in zip(profil.diplomes, lus, strict=True)
+        if lu.niveau is None
     ]
-    meilleur = max(connus) if connus else None
-    constate = meilleur.label if meilleur is not None else "non déterminé"
+    diplome = max(connus, key=lambda lu: lu.rang) if connus else None
+    declare = referentiels.niveau_candidat(profil.niveau_declare)
+    declare = declare if declare.niveau is not None else None
 
-    if meilleur is not None and meilleur >= criteres.niveau_min:
-        return ResultatCritere(
-            "niveau_etudes",
-            libelle,
-            Verdict.ELIGIBLE,
-            f"Niveau {meilleur.label} ≥ {criteres.niveau_min.label}.",
-            attendu,
+    def resultat(verdict: Verdict, raison: str, constate: str) -> ResultatCritere:
+        return ResultatCritere("niveau_etudes", libelle, verdict, raison, attendu, constate)
+
+    if diplome is not None and declare is not None and diplome.niveau != declare.niveau:
+        constate = (
+            f"{_libelle_lu(diplome)} (diplôme) ; "
+            f"{referentiels.constate_niveau_site(profil.niveau_declare)} (profil)"
+        )
+        return resultat(
+            Verdict.A_VERIFIER,
+            "Écart entre le diplôme déclaré et le niveau du profil : appréciation humaine requise.",
             constate,
         )
+    if diplome is not None:
+        candidat, constate = diplome, _libelle_lu(diplome)
+    elif declare is not None:
+        candidat = declare
+        constate = referentiels.constate_niveau_site(profil.niveau_declare)
+    else:
+        candidat = INCONNU
+        constate = "non déterminé" if profil.diplomes or profil.niveau_declare else ""
+
+    if candidat.niveau is None:
+        if inconnus:
+            raison = "Niveau non reconnu pour : " + ", ".join(inconnus) + "."
+        elif profil.niveau_declare:
+            raison = (
+                "Niveau du profil non exploitable : "
+                f"« {referentiels.libelle_niveau_site(profil.niveau_declare)} »."
+            )
+        else:
+            raison = "Aucun diplôme déclaré."
+        return resultat(Verdict.A_VERIFIER, raison, constate)
+    if candidat.rang >= minimum.rang:
+        return resultat(Verdict.ELIGIBLE, f"Niveau {constate} ≥ {nom_min}.", constate)
     if inconnus:
-        return ResultatCritere(
-            "niveau_etudes",
-            libelle,
+        return resultat(
             Verdict.A_VERIFIER,
             "Niveau non reconnu pour : " + ", ".join(inconnus) + ".",
-            attendu,
             constate,
         )
-    return ResultatCritere(
-        "niveau_etudes",
-        libelle,
+    if candidat.partiel or minimum.partiel:
+        return resultat(
+            Verdict.A_VERIFIER, "Niveau partiel : appréciation humaine requise.", constate
+        )
+    return resultat(
         Verdict.NON_ELIGIBLE,
-        f"Niveau le plus élevé {meilleur.label} < {criteres.niveau_min.label} exigé.",
-        attendu,
+        f"Niveau le plus élevé {constate} < {nom_min} exigé.",
         constate,
     )
 
@@ -190,6 +243,18 @@ def check_specialite(profil: ProfilCandidat, criteres: CriteresPoste) -> Resulta
     )
 
 
+def _raison_tranche(code: str | None, minimum: Decimal | None) -> str:
+    """Tranche déclarée citée dans la raison (KAN-46, règle 14) : jamais un nombre d'années,
+    jamais seule un « éligible » ni un « non éligible »."""
+    if not code:
+        return ""
+    libelle = referentiels.libelle_tranche(code)
+    if minimum is None or code not in referentiels.TRANCHES:
+        return f" Tranche déclarée « {libelle} » (déclaratif, à vérifier)."
+    position = referentiels.LIBELLES_COMPARAISON[referentiels.comparer_tranche(code, minimum)]
+    return f" Tranche déclarée « {libelle} » : {position} (déclaratif, à vérifier)."
+
+
 def check_experience(
     profil: ProfilCandidat, criteres: CriteresPoste
 ) -> tuple[ResultatCritere, ResultatExperience | None]:
@@ -207,7 +272,14 @@ def check_experience(
     attendu = " et ".join(attendu_parts)
     if profil.experiences is None:
         return ResultatCritere(
-            "experience", libelle, Verdict.A_VERIFIER, "Expérience non renseignée.", attendu
+            "experience",
+            libelle,
+            Verdict.A_VERIFIER,
+            "Expérience non renseignée." + _raison_tranche(profil.experience_declaree, mini),
+            attendu,
+            referentiels.libelle_tranche(profil.experience_declaree)
+            if profil.experience_declaree
+            else "",
         ), None
 
     exp = compute_experience(profil.experiences, criteres.date_reference)

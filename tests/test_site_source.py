@@ -7,7 +7,11 @@ from apps.audit.models import AuditAction, JournalAudit
 from apps.recruitment.models import Candidat, Candidature, Concours, Piece, PosteConcours
 from integrations.site_source.base import get_source
 from integrations.site_source.fixture_source import FixtureSource
+from integrations.site_source.identifiants import identifiant_fixture
 from integrations.site_source.sync import sync_from_source
+
+NORD = identifiant_fixture("C-NORD-2026")
+SUD = identifiant_fixture("C-SUD-2026")
 
 
 def test_volumes_attendus():
@@ -117,4 +121,4 @@ def test_criteres_structures_importes(synced):
     assert poste.niveau_etudes_min == 5
     assert poste.specialites_acceptees == ["Génie électrique"]
     assert poste.experience_max_annees == 10
-    assert Concours.objects.get(source_id="C-NORD-2026").nombre_postes_total == 1 + 1 + 3 + 1 + 4
+    assert Concours.objects.get(source_id=NORD).nombre_postes_total == 1 + 1 + 3 + 1 + 4

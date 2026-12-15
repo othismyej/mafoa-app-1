@@ -14,6 +14,8 @@ from .dto import (
     OrganisationDTO,
     PieceDTO,
     PosteConcoursDTO,
+    PublicationDTO,
+    ReferentielDTO,
 )
 
 
@@ -43,6 +45,14 @@ class SiteSource(ABC):
     @abstractmethod
     def list_pieces(self, since: datetime | None = None) -> Iterable[PieceDTO]: ...
 
+    def list_referentiels(self) -> Iterable[ReferentielDTO]:
+        """Référentiels complets du site (KAN-46, règle 18). Défaut : aucun (compatibilité)."""
+        return []
+
+    def list_publications(self) -> Iterable[PublicationDTO]:
+        """Publications des postes, publiées ou non (règle 28). Défaut : aucune."""
+        return []
+
     @abstractmethod
     def read_piece(
         self, storage_key: str, *, max_bytes: int | None = None, timeout: float | None = None
@@ -66,6 +76,7 @@ class UnavailableSource(SiteSource):
 
     list_organisations = list_concours = list_postes = list_offres = _unavailable
     list_candidats = list_candidatures = list_pieces = read_piece = _unavailable
+    list_referentiels = list_publications = _unavailable
 
 
 def get_source(name: str | None = None) -> SiteSource:

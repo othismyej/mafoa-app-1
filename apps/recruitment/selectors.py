@@ -10,6 +10,7 @@ from django.db.models import (
     F,
     IntegerField,
     OuterRef,
+    Prefetch,
     Q,
     QuerySet,
     Subquery,
@@ -19,7 +20,7 @@ from django.db.models import (
 
 from apps.evaluation.models import Verdict, VerificationEligibilite
 
-from .models import Candidature, Concours, OffreEmploi, PosteConcours
+from .models import Candidature, Concours, OffreEmploi, PosteConcours, PublicationPoste
 
 NON_EVALUEE = "non_evaluee"
 
@@ -93,13 +94,28 @@ class ConcoursStats:
         return self._sum("non_evaluees")
 
 
+def publications_affichees() -> Prefetch:
+    """Publications encore présentes sur le site, les plus récentes d'abord (KAN-46, règle 28) :
+    une seule requête pour tous les postes."""
+    return Prefetch(
+        "publications",
+        queryset=PublicationPoste.objects.filter(retiree_du_site_le__isnull=True).order_by(
+            F("date_publication").desc(nulls_last=True), "-id"
+        ),
+        to_attr="publications_visibles",
+    )
+
+
 def concours_stats(concours: Concours) -> ConcoursStats:
     """Postes d'un concours avec la répartition de leurs candidatures par dernier verdict.
 
-    Deux requêtes quel que soit le volume : les postes, puis un agrégat calculé en base.
+    Trois requêtes quel que soit le volume : les postes, leurs publications (KAN-46), puis un
+    agrégat calculé en base.
     La répartition ignore volontairement ``Candidature.statut`` (spec KAN-9, règle 5).
     """
-    postes = list(concours.postes.select_related("concours"))
+    postes = list(
+        concours.postes.select_related("concours").prefetch_related(publications_affichees())
+    )
     rows = (
         with_latest_verdict(Candidature.objects.filter(poste_concours__concours=concours))
         .values("poste_concours")
