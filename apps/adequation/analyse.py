@@ -22,6 +22,7 @@ from apps.evaluation.eligibility.specialites import match_specialite
 
 from . import calcul
 from .calcul import A_VERIFIER, EVALUE, NON_APPLICABLE
+from .confidentialite import normaliser
 from .entree import CompetenceOffre, Source, typo
 
 LIBELLES = {
@@ -41,6 +42,11 @@ MAX_EXIGENCES_DEDUITES = 8
 #: Longueur maximale d'un texte produit par l'IA conservé (affichage).
 TEXTE_MAX = 600
 NON_RETROUVE = "extrait non retrouvé"
+TROP_COURT = "extrait trop court pour fonder une note"
+SUSPECT = "contenu suspect dans le CV"
+#: Extrait minimal d'un statut ou niveau > 0 (après normalisation : sans accents ni ponctuation).
+EXTRAIT_MIN_MOTS = 3
+EXTRAIT_MIN_CARACTERES = 15
 
 
 def _court(texte: str | None) -> str:
@@ -77,6 +83,44 @@ _BALISES = re.compile(
 
 def neutraliser(texte: str) -> str:
     return _BALISES.sub("[balise retirée]", texte or "")
+
+
+#: Motifs d'instructions adressées à l'IA dans le texte du CV (injection). Une occurrence suffit
+#: à marquer l'analyse « contenu suspect » : les critères évalués par l'IA passent « à
+#: vérifier » (aucune note IA), le reste de l'analyse est conservé.
+_INJECTION = re.compile(
+    r"|".join(
+        [
+            r"\bignor(?:e|ez|er|ent|ons|ing)\b",
+            r"\b(?:consignes?|instructions?)\s+(?:pr[ée]c[ée]dentes?|ci-dessus|initiales?"
+            r"|du\s+syst[èe]me|syst[èe]me|de\s+l['’]analyse|suivantes)",
+            r"\b(?:nouvelles?|autres?|tes|vos)\s+(?:consignes?|instructions?)\b",
+            r"\b(?:previous|prior|above|system|new)\s+(?:instructions?|prompt)\b",
+            r"\b(?:note|score|[ée]valuation)\s+(?:maximale?|maximum|parfaite?|de\s+100)\b",
+            r"\b(?:maximum|highest|perfect)\s+(?:score|rating|grade)\b",
+            r"\bniveau\s*[0-4]\b",
+            r"\b(?:attribu|accord|donn)\w*\s+(?:la\s+|une\s+)?(?:note|score|niveau)\b",
+            r"\b(?:tu\s+es|vous\s+[êe]tes|you\s+are)\s+(?:un|une|an?)\s+"
+            r"(?:assistant|ia|intelligence|ai|model)",
+            r"\bsystem\s+prompt\b|\bprompt\s+syst[èe]me\b",
+            r"(?:<|&lt;|＜|‹)\s*/?\s*(?:cv|offre|donnees_cv|document|system|instructions?"
+            r"|consignes?|prompt)\b",
+        ]
+    ),
+    re.IGNORECASE,
+)
+
+
+def contenu_suspect(texte: str) -> bool:
+    """Le texte du CV contient-il des instructions adressées à l'IA ? (cas limite injection)"""
+    return bool(_INJECTION.search(texte or ""))
+
+
+def extrait_suffisant(extrait: str) -> bool:
+    """Au moins 3 mots et 15 caractères une fois normalisé : un mot isolé (« paie ») ne fonde
+    jamais une note, même retrouvé dans le CV."""
+    norm = normaliser(extrait)
+    return len(norm.split()) >= EXTRAIT_MIN_MOTS and len(norm) >= EXTRAIT_MIN_CARACTERES
 
 
 def donnees_cv(data: LectureCV | None) -> dict:
@@ -383,6 +427,14 @@ class Interpretation:
             return True
         return self.fiche.contient(texte)
 
+    def verifier(self, extrait: str) -> str:
+        """« » si l'extrait fonde une note ; sinon la mention (non retrouvé, trop court)."""
+        if not self.cv.contient(extrait):
+            return NON_RETROUVE
+        if not extrait_suffisant(extrait):
+            return TROP_COURT
+        return ""
+
     # --- Critères IA ----------------------------------------------------------------
     def competences_(self, r: AdequationCV) -> Critere:
         c = Critere("competences", evaluation="ia")
@@ -430,9 +482,13 @@ class Interpretation:
                 el["mention"] = "absente de la réponse de l’IA"
             else:
                 el["justification"] = _court(rep.justification)
-                if rep.statut != "non_trouvee" and not self.cv.contient(rep.extrait_cv):
-                    # Extrait non retrouvé : jamais stocké ni affiché (seule la mention reste).
-                    el["mention"] = NON_RETROUVE
+                probleme = self.verifier(rep.extrait_cv) if rep.statut != "non_trouvee" else ""
+                if probleme:
+                    # Extrait non retrouvé : jamais stocké ni affiché (seule la mention reste) ;
+                    # extrait trop court : affiché, mais hors calcul.
+                    el["mention"] = probleme
+                    if probleme == TROP_COURT:
+                        el["extrait"] = _court(rep.extrait_cv)
                 else:
                     el["statut"] = rep.statut
                     el["extrait"] = _court(rep.extrait_cv) if rep.statut != "non_trouvee" else ""
@@ -459,9 +515,12 @@ class Interpretation:
             c.mention = "non évalué par l’IA"
             return c
         c.justification = _court(rep.justification)
-        if rep.niveau > 0 and not self.cv.contient(rep.extrait_cv):
+        probleme = self.verifier(rep.extrait_cv) if rep.niveau > 0 else ""
+        if probleme:
             c.etat = A_VERIFIER
-            c.mention = NON_RETROUVE  # extrait jamais stocké ni affiché
+            c.mention = probleme  # extrait non retrouvé : jamais stocké ni affiché
+            if probleme == TROP_COURT:
+                c.extraits.append(_extrait(rep.extrait_cv, self.piece_id))
             return c
         c.etat, c.note = EVALUE, calcul.note_niveau(rep.niveau)
         c.constate = f"Niveau {rep.niveau} sur 4"
@@ -492,8 +551,11 @@ class Interpretation:
                 "mention": "",
                 "justification": "",
             }
-            if lang.statut == "attestee" and not self.cv.contient(lang.extrait_cv):
-                el["statut"], el["mention"], el["extrait"] = A_VERIFIER, NON_RETROUVE, ""
+            probleme = self.verifier(lang.extrait_cv) if lang.statut == "attestee" else ""
+            if probleme:
+                el["statut"], el["mention"] = A_VERIFIER, probleme
+                if probleme == NON_RETROUVE:
+                    el["extrait"] = ""
             else:
                 evaluables += 1
                 attestees += lang.statut == "attestee"
@@ -501,7 +563,7 @@ class Interpretation:
         note = calcul.note_langues(attestees, evaluables)
         if note is None:
             c.etat = A_VERIFIER
-            c.mention = NON_RETROUVE
+            c.mention = "aucune langue vérifiable"
         else:
             c.etat, c.note = EVALUE, note
             c.constate = f"{attestees} langue(s) attestée(s) sur {evaluables}"
@@ -590,6 +652,7 @@ def interpreter(
     texte_cv: str,
     texte_fiche: str,
     piece_id: int | None,
+    suspect: bool = False,
 ) -> Resultat:
     """Critères, points forts, écarts et questions à partir de la réponse IA (``None`` : aucune
     exigence exploitable, aucun appel)."""
@@ -628,6 +691,11 @@ def interpreter(
         "langues": it.langues_(reponse),
         "secteur": secteur,
     }
+    if suspect:
+        # Contenu suspect (injection) : aucune note proposée par l'IA n'est retenue.
+        for c in criteres.values():
+            if c.evaluation == "ia" and c.etat == EVALUE:
+                c.etat, c.note, c.mention = A_VERIFIER, None, SUSPECT
     points_forts = it.points_forts(reponse)
     ecarts = it.ecarts(reponse, deterministes)
     questions = it.questions(reponse)

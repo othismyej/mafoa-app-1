@@ -49,6 +49,10 @@ MENTIONS = {
     "lecture_peu_fiable": _("Lecture du CV peu fiable : vérifiez le CV dans la visionneuse."),
     "questions_insuffisantes": _("Moins de 3 questions d’entretien vérifiables ont été proposées."),
     "aucune_exigence": _("Score non calculable : l’offre ne précise aucune exigence."),
+    "contenu_suspect": _(
+        "Contenu suspect dans le CV (instructions adressées à l’IA) : les critères évalués "
+        "par l’IA sont à vérifier."
+    ),
 }
 
 

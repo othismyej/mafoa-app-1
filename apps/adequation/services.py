@@ -30,7 +30,7 @@ from apps.evaluation.eligibility.engine import ENGINE_VERSION
 from apps.recruitment.models import Candidature, OffreEmploi
 
 from . import calcul, entree
-from .analyse import consigne, interpreter, profil_cv, textes_reponse
+from .analyse import consigne, contenu_suspect, interpreter, profil_cv, textes_reponse
 from .confidentialite import (
     retirer_donnees_sensibles,
     termes_interdits,
@@ -392,6 +392,9 @@ def _analyser(analyse: AnalyseAdequation, client: AIClient) -> None:
         mentions.append("cv_tronque")
     if analyse.cv_confiance is not None and analyse.cv_confiance < CONFIANCE_PEU_FIABLE:
         mentions.append("lecture_peu_fiable")
+    suspect = contenu_suspect(texte_cv)
+    if suspect:
+        mentions.append("contenu_suspect")
 
     exigences = entree.exigences_offre(offre)
     texte_fiche = entree.sans_organisation(exigences["fiche_de_poste"], offre)
@@ -440,6 +443,7 @@ def _analyser(analyse: AnalyseAdequation, client: AIClient) -> None:
         texte_cv=texte_cv,
         texte_fiche=texte_fiche,
         piece_id=cv.piece.pk if cv.piece else None,
+        suspect=suspect,
     )
     score = calcul.calculer_score({code: (c.etat, c.note) for code, c in resultat.criteres.items()})
     analyse.criteres = [
