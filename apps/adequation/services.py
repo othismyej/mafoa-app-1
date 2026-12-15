@@ -73,6 +73,9 @@ MOTIFS = {
         "persiste, signalez-le à un administrateur."
     ),
     "file_indisponible": _("File de traitement indisponible : relancez l’analyse."),
+    "erreur_interne": _(
+        "L’analyse n’a pas abouti à la suite d’une erreur interne : vous pouvez la relancer."
+    ),
     **MOTIFS_LECTURE,
 }
 
@@ -350,12 +353,31 @@ def executer_analyse(analyse_id: int, *, client: AIClient | None = None):
         _analyser(analyse, client or get_client())
     except _Arret as arret:
         analyse.statut, analyse.motif_echec = arret.statut, arret.motif
+    except Exception as exc:  # noqa: BLE001 — jamais d'analyse bloquée « en cours »
+        # Message neutre ; journal technique sans contenu du dossier (type et identifiants).
+        # Pas de trace (exc_info) : elle pourrait contenir des données du dossier.
+        logger.error(
+            "Analyse d'adéquation #%s (candidature #%s) : erreur interne %s",
+            analyse.pk,
+            analyse.candidature_id,
+            type(exc).__name__,
+        )
+        _vider_resultat(analyse)
+        analyse.statut, analyse.motif_echec = Statut.ECHEC, "erreur_interne"
     analyse.terminee_le = timezone.now()
     if not _cloturer(analyse):
         logger.warning("Analyse d'adéquation #%s close pendant l'exécution", analyse.pk)
         return None
     _journaliser(analyse)
     return analyse
+
+
+def _vider_resultat(analyse: AnalyseAdequation) -> None:
+    """Aucun résultat partiel n'est conservé après une erreur interne (l'appel IA éventuel,
+    lui, reste rattaché pour l'enquête)."""
+    analyse.score_global = analyse.couverture = None
+    analyse.criteres, analyse.points_forts, analyse.ecarts, analyse.questions = [], [], [], []
+    analyse.mentions, analyse.nb_elements_ecartes = [], 0
 
 
 def _analyser(analyse: AnalyseAdequation, client: AIClient) -> None:

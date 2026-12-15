@@ -1804,3 +1804,34 @@ def test_c5_organisation_retiree_de_tous_les_champs(
     assert "AFI" not in bloc and "A.F.I" not in bloc
     assert "Ressources humaines" in bloc and "l’entreprise" in bloc
     assert a.statut == "terminee"
+
+
+def test_c6_erreur_interne(
+    ia, c1, direction_user, client, monkeypatch, caplog, django_capture_on_commit_callbacks
+):
+    def panne(*args, **kwargs):
+        raise RuntimeError("Sara EL AMRANI — 12/05/1990")
+
+    monkeypatch.setattr(services, "interpreter", panne)
+    with caplog.at_level("ERROR", logger="apps.adequation.services"):
+        a = lancer(django_capture_on_commit_callbacks, c1, direction_user)
+    assert a.statut == "echec" and a.motif_echec == "erreur_interne"
+    assert a.terminee_le is not None and a.score_global is None and a.criteres == []
+    assert a.appel_ia is not None  # appel consommé, rattaché pour l'enquête
+    journal = JournalAudit.objects.get(
+        action=AuditAction.AI_CALL, metadata__operation="analyse_adequation"
+    )
+    assert journal.metadata["motif"] == "erreur_interne"
+    assert journal.metadata["appel_ia_id"] == a.appel_ia_id
+    messages = " ".join(r.getMessage() for r in caplog.records)
+    assert "RuntimeError" in messages and f"#{a.pk}" in messages
+    assert "Sara" not in messages and "1990" not in messages
+    assert not any(r.exc_info for r in caplog.records)
+    html = fiche(client, direction_user, c1)
+    assert "erreur interne" in html and "Sara EL AMRANI — 12/05/1990" not in html
+    # Plus rien d'actif : la relance est possible.
+    monkeypatch.setattr(services, "interpreter", interpreter_reel)
+    assert lancer(django_capture_on_commit_callbacks, c1, direction_user).statut == "terminee"
+
+
+interpreter_reel = services.interpreter

@@ -643,6 +643,12 @@ une réponse fixe ; aucun appel réseau) :
   « périmée ».
 - **Pièce CV supprimée par la synchronisation** : la candidature devient « sans CV » pour un
   nouveau lancement ; l'ancienne analyse reste dans l'historique.
+- **Erreur interne pendant l'exécution** (toute exception imprévue) : l'analyse passe en
+  `echec` avec le motif `erreur_interne` (« L'analyse n'a pas abouti à la suite d'une erreur
+  interne : vous pouvez la relancer. »), sans aucun résultat partiel ; le journal technique ne
+  contient que le type d'exception et les identifiants (ni message, ni trace) ; l'analyse est
+  close et l'entrée `ai_call` écrite, avec l'`AppelIA` rattaché s'il a été consommé. Jamais
+  d'analyse bloquée « en cours » jusqu'au délai.
 - **Perte du worker Celery** : l'analyse reste active jusqu'au délai de la règle 24, puis peut
   être relancée.
 - **Volumes** : quelques centaines de candidatures par offre ; tri et affichage du score calculés
