@@ -14,7 +14,7 @@ import unicodedata
 from collections.abc import Iterable
 from datetime import date
 
-LEXIQUES_VERSION = "5"
+LEXIQUES_VERSION = "6"
 RETRAIT = "[DONNÉE RETIRÉE]"
 
 # --------------------------------------------------------------------------------------
@@ -251,6 +251,8 @@ CATEGORIES = {
         "male",
         # anglais : expressions en contexte seulement (« Man-day », « MEN », « Single
         # Sign-On » ne sont pas visés)
+        "woman",
+        "women",
         "men only",
         "women only",
         "man only",
@@ -293,6 +295,10 @@ CATEGORIES = {
         "famille",
         "familiale",
         "conjoint",
+        "marital",
+        "maritale",
+        "statut marital",
+        "marital status",
         "mere",
         "pere",
         "married",
@@ -330,6 +336,9 @@ CATEGORIES = {
         "pratiquant",
         "pratiquante",
         "port du voile",
+        "port du foulard",
+        "voile islamique",
+        "le voile est",
         "porter le voile",
         "portant le voile",
         "sans voile",
@@ -408,6 +417,11 @@ _MOTIFS = {
     # enfants (anglais) en contexte familial seulement (« Kids club », « Child
     # safeguarding » ne sont pas visés)
     "famille": [
+        # « Situation : single », « Statut : single », « Marital status: single »
+        re.compile(
+            r"(?<!\w)(?:situation|statut|status|etat civil|civil status)"
+            r"(?: (?:familiale|matrimoniale|marital|maritale))? single(?!\w)"
+        ),
         re.compile(
             r"(?<!\w)(?:has|have|having|with|no|without|her|his|my|their|own)"
             r"(?: (?:\d+|one|two|three|four|five|young|small|little))? (?:kids?|child|children)(?!\w)"
@@ -560,6 +574,7 @@ LISTE_BLANCHE = (
     "exploitation familiale",
     "allocations familiales",
     "travail conjoint",
+    "women in tech",
     "effort conjoint",
     "projet conjoint",
 )
@@ -673,8 +688,11 @@ def categories_discriminatoires(texte: str) -> list[str]:
 #: Année de diplôme exigée (« Diplômé après 2015 », « Diplôme obtenu en 2018 ou après ») :
 #: possible critère d'âge indirect ; **signalé** à l'humain, jamais retiré (règle 37 bis).
 _ANNEE_DIPLOME = re.compile(
-    r"(?<!\w)diplom\w*(?: obtenu\w*)? (?:apres|avant|en|depuis|entre|a partir de|au plus tot"
-    r"|au plus tard|posterieur\w* a|anterieur\w* a)\b.{0,30}?\b(?:19|20)\d\d(?!\w)"
+    r"(?<!\w)(?:diplom\w*|bac(?:calaureat)?(?: \d)?|licence|master|doctorat|promotion|promo)"
+    r"(?: obtenu\w*)? (?:apres|avant|en|depuis|entre|a partir de|au plus tot|au plus tard"
+    r"|posterieur\w* a|anterieur\w* a)\b.{0,30}?\b(?:19|20)\d\d(?!\w)"
+    r"|(?<!\w)(?:promotion|promo) (?:19|20)\d\d (?:ou|et) (?:plus recente|plus recentes|apres"
+    r"|posterieure\w*|suivante\w*)(?!\w)"
 )
 
 

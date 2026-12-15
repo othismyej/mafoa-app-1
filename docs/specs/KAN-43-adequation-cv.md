@@ -460,7 +460,10 @@ Contrôle côté serveur sur chaque vue, y compris les fragments HTMX et les req
     « Père Noël », « entreprise familiale », « travail conjoint ». Exemptions **de la sortie
     seulement** (`LISTE_BLANCHE_SORTIE`) : « femme de ménage », « homme de terrain » — une
     expérience passée du candidat n'écarte pas l'analyse, mais dans une **offre** ces intitulés
-    genrés restent signalés (« agent(e) d'entretien » recommandé).
+    genrés restent signalés (« agent(e) d'entretien » recommandé). **v6 des lexiques** : « woman » / « women »
+    rétablis en mot entier (« Women in Tech » en liste blanche) ; « marital », « statut
+    marital », « marital status » et « single » après un statut (« Situation : single »,
+    « Marital status: single ») ; « voile islamique », « le voile est », « port du foulard ».
     La liste ne contient **jamais** de terme de sexe ou genre, situation matrimoniale ou
     familiale, religion, nationalité ou origine, âge (« NN ans », « âgé », « moins de 30 ans »),
     grossesse, photo ou apparence : un terme repris de l'offre (« profil féminin souhaité »)
@@ -498,7 +501,9 @@ Contrôle côté serveur sur chaque vue, y compris les fragments HTMX et les req
     jamais recopier le texte discriminant**. L'empreinte de l'offre (règle 8) reste calculée
     sur l'offre complète. S'il ne reste aucune exigence exploitable après retrait, aucun appel
     IA n'est fait (« Score non calculable »). Une **année de diplôme** exigée (« Diplômé après
-    2015 », « Diplôme obtenu en 2018 ou après ») n'est pas retirée mais **signalée** sur la
+    2015 », « Diplôme obtenu en 2018 ou après », « Bac obtenu après 2010 », « Licence obtenue
+    après 2016 », « Master obtenu à partir de 2019 », « Promotion 2018 ou plus récente ») n'est
+    pas retirée mais **signalée** sur la
     fiche et la page de l'offre : « Exigence d'année de diplôme : possible critère d'âge
     indirect, à vérifier. »
 38. Le prompt `ai/prompts/adequation_cv.v2.md` (v2 : « ne cite le CV que dans

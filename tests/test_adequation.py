@@ -751,9 +751,9 @@ def test_lexiques_version_enregistree_et_peremption(
     ia, c1, direction_user, django_capture_on_commit_callbacks
 ):
     a = lancer(django_capture_on_commit_callbacks, c1, direction_user)
-    assert a.lexiques_version == services.LEXIQUES_VERSION == "5"
+    assert a.lexiques_version == services.LEXIQUES_VERSION == "6"
     m = JournalAudit.objects.get(action=AuditAction.AI_CALL, metadata__analyse_id=a.pk).metadata
-    assert m["lexiques_version"] == "5"
+    assert m["lexiques_version"] == "6"
     cv = entree.cv_de(c1)
     assert services.a_jour(a, entree.empreinte_offre(c1.offre), cv)
     a.lexiques_version = "3"
@@ -1819,7 +1819,7 @@ def test_c2_retrait_des_lacunes(texte, garde, retire):
 def test_c3_lexique_v2(texte, terme):
     from apps.adequation.confidentialite import LEXIQUES_VERSION
 
-    assert LEXIQUES_VERSION == "5"
+    assert LEXIQUES_VERSION == "6"
     assert terme in termes_interdits([texte])
 
 
@@ -1897,6 +1897,8 @@ def test_b2_liste_blanche_sans_terme_discriminant():
         "familiale",
         "familiales",
         "conjoint",
+        # v6 : « Women in Tech » (association professionnelle)
+        "women",
     }
     termes = {t for liste in LEXIQUE_OFFRE.values() for t in liste}
     for expression in LISTE_BLANCHE:
@@ -2095,7 +2097,15 @@ def test_relecture4_cas_discriminants_toujours_detectes(texte):
 
 @pytest.mark.parametrize(
     "texte",
-    ["Diplômé après 2015", "Diplôme obtenu en 2018 ou après", "Diplômés depuis 2020"],
+    [
+        "Diplômé après 2015",
+        "Diplôme obtenu en 2018 ou après",
+        "Diplômés depuis 2020",
+        "Bac obtenu après 2010",
+        "Licence obtenue après 2016",
+        "Master obtenu à partir de 2019",
+        "Promotion 2018 ou plus récente",
+    ],
 )
 def test_annee_de_diplome_signalee_jamais_retiree(texte):
     from apps.adequation.confidentialite import (
@@ -2129,6 +2139,44 @@ def test_version_anterieure_perimee(c1, o1, direction_user, client):
     a.lexiques_version = services.LEXIQUES_VERSION
     a.save()
     assert "Analyse faite avec une version antérieure" not in fiche(client, direction_user, c1)
+
+
+@pytest.mark.parametrize(
+    ("texte", "categorie"),
+    [
+        ("Statut marital : célibataire", "famille"),
+        ("Marital status: single", "famille"),
+        ("Situation : single", "famille"),
+        ("Statut : single", "famille"),
+        ("Situation matrimoniale : single", "famille"),
+        ("Woman", "sexe"),
+        ("Single woman", "sexe"),
+        ("Women candidates", "sexe"),
+        ("Voile islamique accepté", "religion"),
+        ("Le voile est interdit", "religion"),
+        ("Port du foulard", "religion"),
+    ],
+)
+def test_derniere_passe_offre_et_sortie(texte, categorie):
+    from apps.adequation.confidentialite import categories_discriminatoires
+
+    assert categorie in categories_discriminatoires(texte), texte
+    assert termes_interdits([texte]), texte
+
+
+@pytest.mark.parametrize(
+    "texte",
+    [
+        "Single point of contact",
+        "Membre de Women in Tech Maroc",
+        "Single Sign-On",
+        "Voile de forage",
+    ],
+)
+def test_derniere_passe_non_retenus(texte):
+    from apps.adequation.confidentialite import categories_discriminatoires
+
+    assert termes_interdits([texte]) == [] and categories_discriminatoires(texte) == []
 
 
 def test_b2_ter_lexique_de_sortie_union():
