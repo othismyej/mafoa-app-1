@@ -14,7 +14,7 @@ import unicodedata
 from collections.abc import Iterable
 from datetime import date
 
-LEXIQUES_VERSION = "4"
+LEXIQUES_VERSION = "5"
 RETRAIT = "[DONNÉE RETIRÉE]"
 
 # --------------------------------------------------------------------------------------
@@ -249,12 +249,20 @@ CATEGORIES = {
         "uniquement des candidates",
         "female",
         "male",
-        "woman",
-        "women",
-        "man",
-        "men",
-        "lady",
-        "ladies",
+        # anglais : expressions en contexte seulement (« Man-day », « MEN », « Single
+        # Sign-On » ne sont pas visés)
+        "men only",
+        "women only",
+        "man only",
+        "woman only",
+        "only men",
+        "only women",
+        "for men",
+        "for women",
+        "men preferred",
+        "women preferred",
+        "lady only",
+        "ladies only",
         "الجنس",
         "رجل",
         "امرأة",
@@ -283,18 +291,22 @@ CATEGORIES = {
         "papa",
         "enfant",
         "famille",
+        "familiale",
+        "conjoint",
         "mere",
         "pere",
         "married",
         "unmarried",
-        "single",
+        "single candidate",
+        "single candidates",
+        "single status",
+        "single preferred",
+        "single applicant",
+        "single applicants",
         "wife",
         "husband",
         "mother",
         "father",
-        "kid",
-        "child",
-        "children",
         "متزوج",
         "متزوجة",
         "أعزب",
@@ -317,7 +329,10 @@ CATEGORIES = {
         "juive",
         "pratiquant",
         "pratiquante",
-        "voile",
+        "port du voile",
+        "porter le voile",
+        "portant le voile",
+        "sans voile",
         "voilee",
         "hijab",
         "foulard",
@@ -340,8 +355,13 @@ CATEGORIES = {
         "agee",
         "aged",
         "jeune",
-        "young",
-        "generation",
+        "young profile",
+        "young and dynamic",
+        "young candidate",
+        "young candidates",
+        "jeune generation",
+        "generation z",
+        "generation y",
         "years old",
         "naissance",
         "ne le",
@@ -383,6 +403,14 @@ _MOTIFS = {
         re.compile(
             r"(?<!\w)nee?s?(?: e)?(?: s)? (?:apres|avant|entre|en|a partir de|au plus tot"
             r"|au plus tard|depuis|vers)\b.{0,30}?\b(?:19|20)\d\d(?!\w)"
+        ),
+    ],
+    # enfants (anglais) en contexte familial seulement (« Kids club », « Child
+    # safeguarding » ne sont pas visés)
+    "famille": [
+        re.compile(
+            r"(?<!\w)(?:has|have|having|with|no|without|her|his|my|their|own)"
+            r"(?: (?:\d+|one|two|three|four|five|young|small|little))? (?:kids?|child|children)(?!\w)"
         ),
     ],
     # origine régionale (jamais la ville du poste ni « Directeur région Sud »)
@@ -438,7 +466,12 @@ _AGE_LIMITE = re.compile(
 )
 #: Âge (« 34 ans », « trente ans ») dans un texte normalisé ; jamais une durée.
 _AGE_NORM = re.compile(rf"(?<!\w){_NOMBRE_AGE} ans(?!\w){_SUITE_DUREE}")
-_LIBELLES_MOTIFS = {"age": TERME_NAISSANCE, "region": "région", "nationalite": "nationalité"}
+_LIBELLES_MOTIFS = {
+    "age": TERME_NAISSANCE,
+    "famille": "enfants",
+    "region": "région",
+    "nationalite": "nationalité",
+}
 
 # --------------------------------------------------------------------------------------
 # Liste blanche fermée (règle 37) : seules exemptions admises
@@ -510,6 +543,35 @@ LISTE_BLANCHE = (
     "sages femmes",
     "sagefemme",
     "sagesfemmes",
+    # v5 : vocabulaire métier (relecture 4)
+    "balance agee",
+    "balances agees",
+    "age du parc",
+    "age moyen du parc",
+    "origine des fonds",
+    "certificat d origine",
+    "certificats d origine",
+    "regle d origine",
+    "regles d origine",
+    "pere noel",
+    "entreprise familiale",
+    "entreprises familiales",
+    "societe familiale",
+    "exploitation familiale",
+    "allocations familiales",
+    "travail conjoint",
+    "effort conjoint",
+    "projet conjoint",
+)
+#: Exemptions de la **sortie** seulement : intitulés de métier ou expressions genrés qui
+#: peuvent figurer dans un CV (« Femme de ménage » comme expérience passée, « homme de
+#: terrain »). Écarter l'analyse pour ces mots pénaliserait le candidat ; dans une **offre**,
+#: ils restent signalés (formulation genrée, « agent(e) d'entretien » recommandé).
+LISTE_BLANCHE_SORTIE = (
+    "femme de menage",
+    "femmes de menage",
+    "homme de terrain",
+    "hommes de terrain",
 )
 _LISTE_BLANCHE = re.compile(
     r"(?<!\w)(?:"
@@ -518,9 +580,19 @@ _LISTE_BLANCHE = re.compile(
 )
 
 
-def _masquer_liste_blanche(norm: str) -> str:
+_LISTE_BLANCHE_SORTIE = re.compile(
+    r"(?<!\w)(?:"
+    + "|".join(re.escape(e) for e in sorted(LISTE_BLANCHE_SORTIE, key=len, reverse=True))
+    + r")(?!\w)"
+)
+
+
+def _masquer_liste_blanche(norm: str, sortie: bool = False) -> str:
     """Remplace les expressions de la liste blanche par des blancs (positions conservées)."""
-    return _LISTE_BLANCHE.sub(lambda m: " " * len(m.group(0)), norm)
+    norm = _LISTE_BLANCHE.sub(lambda m: " " * len(m.group(0)), norm)
+    if sortie:
+        norm = _LISTE_BLANCHE_SORTIE.sub(lambda m: " " * len(m.group(0)), norm)
+    return norm
 
 
 def _age_present(norm: str) -> bool:
@@ -530,8 +602,8 @@ def _age_present(norm: str) -> bool:
     return False
 
 
-def _formes_masquees(texte: str) -> list[str]:
-    return [_masquer_liste_blanche(f) for f in _formes(texte)]
+def _formes_masquees(texte: str, sortie: bool = False) -> list[str]:
+    return [_masquer_liste_blanche(f, sortie) for f in _formes(texte)]
 
 
 def termes_interdits(textes: Iterable[str], valeurs: Iterable[str] = ()) -> list[str]:
@@ -546,7 +618,7 @@ def termes_interdits(textes: Iterable[str], valeurs: Iterable[str] = ()) -> list
     for texte in textes:
         if not texte:
             continue
-        formes = _formes_masquees(texte)
+        formes = _formes_masquees(texte, sortie=True)
         for terme, motif in _LEXIQUE:
             if terme not in trouves and any(motif.search(f) for f in formes):
                 trouves.append(terme)
@@ -596,6 +668,18 @@ def categories_discriminatoires(texte: str) -> list[str]:
     if "age" not in out and any(_age_present(f) for f in formes):
         out.append("age")
     return out
+
+
+#: Année de diplôme exigée (« Diplômé après 2015 », « Diplôme obtenu en 2018 ou après ») :
+#: possible critère d'âge indirect ; **signalé** à l'humain, jamais retiré (règle 37 bis).
+_ANNEE_DIPLOME = re.compile(
+    r"(?<!\w)diplom\w*(?: obtenu\w*)? (?:apres|avant|en|depuis|entre|a partir de|au plus tot"
+    r"|au plus tard|posterieur\w* a|anterieur\w* a)\b.{0,30}?\b(?:19|20)\d\d(?!\w)"
+)
+
+
+def annee_diplome_exigee(texte: str) -> bool:
+    return any(_ANNEE_DIPLOME.search(f) for f in _formes(texte))
 
 
 def est_discriminatoire(texte: str) -> bool:

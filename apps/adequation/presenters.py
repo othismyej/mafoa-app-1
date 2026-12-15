@@ -14,9 +14,11 @@ from .models import AnalyseAdequation
 from .services import (
     MOTIFS,
     PROMPT_VERSION,
+    contenu_change,
     delai_limite,
     derniere_close_par_candidature,
     est_perimee,
+    version_anterieure,
 )
 
 #: Analyses précédentes affichées (repliées) sur la fiche ; au-delà, mention seulement.
@@ -116,10 +118,11 @@ def fiche_context(candidature) -> dict:
     cv = entree.cv_de(candidature)
     ia = ia_configuree()
     res = None
-    perimee = False
+    perimee = anterieure = False
     if derniere is not None and derniere.statut == AnalyseAdequation.Statut.TERMINEE:
         res = resultat(derniere)
-        perimee = est_perimee(derniere, entree.empreinte_offre(candidature.offre), cv)
+        perimee = contenu_change(derniere, entree.empreinte_offre(candidature.offre), cv)
+        anterieure = version_anterieure(derniere)
     precedentes = [a for a in closes if a is not derniere]
     en_cours = active is not None and not expiree
     return {
@@ -131,6 +134,7 @@ def fiche_context(candidature) -> dict:
         else "",
         "adq_resultat": res,
         "adq_perimee": perimee,
+        "adq_version_anterieure": anterieure,
         "adq_precedentes": precedentes[:HISTORIQUE],
         "adq_precedentes_masquees": len(precedentes) > HISTORIQUE,
         "adq_ia": ia,
@@ -140,6 +144,7 @@ def fiche_context(candidature) -> dict:
         "adq_relance": bool(analyses),
         "adq_prompt_version": PROMPT_VERSION,
         "adq_offre_discriminatoire": entree.offre_discriminatoire(candidature.offre),
+        "adq_annee_diplome": entree.offre_annee_diplome(candidature.offre),
         "adq_ponderations": calcul.PONDERATIONS_ADEQUATION,
     }
 
@@ -183,4 +188,5 @@ def lot_context(offre) -> dict:
         "adq_lot_n": len(candidatures_a_analyser(offre)),
         "adq_ia": ia_configuree(),
         "adq_offre_discriminatoire": entree.offre_discriminatoire(offre),
+        "adq_annee_diplome": entree.offre_annee_diplome(offre),
     }

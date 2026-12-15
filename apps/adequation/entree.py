@@ -28,6 +28,7 @@ from apps.recruitment.models import Candidature, OffreEmploi, Piece
 
 from .confidentialite import (
     EXIGENCE_RETIREE,
+    annee_diplome_exigee,
     est_discriminatoire,
     retirer_exigences_discriminatoires,
 )
@@ -304,6 +305,12 @@ def offre_discriminatoire(offre: OffreEmploi) -> bool:
     """L'offre contient-elle une exigence discriminatoire (sexe, situation familiale, religion,
     nationalité ou origine, âge, grossesse, apparence) ? (règle 37 bis ; affichage seulement)"""
     return any(est_discriminatoire(t) for t in _textes_exigences(exigences_offre(offre)))
+
+
+def offre_annee_diplome(offre: OffreEmploi) -> bool:
+    """L'offre exige-t-elle une année de diplôme (« Diplômé après 2015 ») ? Possible critère
+    d'âge indirect : signalé à l'humain, jamais retiré (règle 37 bis)."""
+    return any(annee_diplome_exigee(t) for t in _textes_exigences(exigences_offre(offre)))
 
 
 def exigences_sans_discrimination(exigences: dict) -> tuple[dict, bool]:

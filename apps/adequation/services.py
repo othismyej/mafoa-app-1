@@ -111,7 +111,7 @@ def delai_limite():
 # --------------------------------------------------------------------------------------
 
 
-def est_perimee(analyse: AnalyseAdequation, empreinte: str, cv: entree.CVUtilise) -> bool:
+def contenu_change(analyse: AnalyseAdequation, empreinte: str, cv: entree.CVUtilise) -> bool:
     """L'offre ou le CV a changé depuis l'analyse (extraction supprimée comprise)."""
     if analyse.statut != Statut.TERMINEE:
         return False
@@ -122,15 +122,27 @@ def est_perimee(analyse: AnalyseAdequation, empreinte: str, cv: entree.CVUtilise
     )
 
 
+def version_anterieure(analyse: AnalyseAdequation) -> bool:
+    """Analyse terminée faite avec une version antérieure du prompt, des pondérations ou des
+    lexiques (règles 36 à 37 bis)."""
+    return analyse.statut == Statut.TERMINEE and (
+        analyse.prompt_version != PROMPT_VERSION
+        or analyse.ponderations_version != calcul.PONDERATIONS_VERSION
+        or analyse.lexiques_version != LEXIQUES_VERSION
+    )
+
+
+def est_perimee(analyse: AnalyseAdequation, empreinte: str, cv: entree.CVUtilise) -> bool:
+    """Offre ou CV changés, ou analyse faite avec une version antérieure (règle 27)."""
+    return contenu_change(analyse, empreinte, cv) or version_anterieure(analyse)
+
+
 def a_jour(analyse: AnalyseAdequation | None, empreinte: str, cv: entree.CVUtilise) -> bool:
-    """Analyse terminée, non périmée, avec les versions courantes (prompt, pondérations)."""
+    """Analyse terminée, non périmée (contenu et versions courants)."""
     return (
         analyse is not None
         and analyse.statut == Statut.TERMINEE
         and not est_perimee(analyse, empreinte, cv)
-        and analyse.prompt_version == PROMPT_VERSION
-        and analyse.ponderations_version == calcul.PONDERATIONS_VERSION
-        and analyse.lexiques_version == LEXIQUES_VERSION
     )
 
 

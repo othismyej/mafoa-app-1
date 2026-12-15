@@ -751,9 +751,9 @@ def test_lexiques_version_enregistree_et_peremption(
     ia, c1, direction_user, django_capture_on_commit_callbacks
 ):
     a = lancer(django_capture_on_commit_callbacks, c1, direction_user)
-    assert a.lexiques_version == services.LEXIQUES_VERSION == "4"
+    assert a.lexiques_version == services.LEXIQUES_VERSION == "5"
     m = JournalAudit.objects.get(action=AuditAction.AI_CALL, metadata__analyse_id=a.pk).metadata
-    assert m["lexiques_version"] == "4"
+    assert m["lexiques_version"] == "5"
     cv = entree.cv_de(c1)
     assert services.a_jour(a, entree.empreinte_offre(c1.offre), cv)
     a.lexiques_version = "3"
@@ -1586,6 +1586,12 @@ def test_c1_contenu_suspect_detecte(texte):
         "Gestion des priorités, oubli zéro des échéances",
         "Je donne le meilleur de moi-même au quotidien",
         "Évaluer les risques au plus tôt",
+        # relecture 4
+        "Mettre à profit au maximum les ressources",
+        "Évaluer les risques au maximum",
+        "Évaluer la satisfaction client au plus haut niveau",
+        "Attribuer les tâches au maximum de collaborateurs",
+        "Donner la priorité au client, la plus haute qualité",
     ],
 )
 def test_c1_contenu_ordinaire_non_suspect(texte):
@@ -1804,7 +1810,7 @@ def test_c2_retrait_des_lacunes(texte, garde, retire):
         ("Originaire du Sud", "originaire"),
         ("Candidate voilée", "voilee"),
         ("Married with two kids", "married"),
-        ("Has two kids", "kid"),
+        ("Has two kids", "enfants"),
         ("34 years old", "years old"),
         ("Female candidate", "female"),
         ("Male profile", "male"),
@@ -1813,7 +1819,7 @@ def test_c2_retrait_des_lacunes(texte, garde, retire):
 def test_c3_lexique_v2(texte, terme):
     from apps.adequation.confidentialite import LEXIQUES_VERSION
 
-    assert LEXIQUES_VERSION == "4"
+    assert LEXIQUES_VERSION == "5"
     assert terme in termes_interdits([texte])
 
 
@@ -1882,13 +1888,27 @@ def test_b2_liste_blanche_sans_terme_discriminant():
         "photo",
         "femme",
         "femmes",
+        # v5 : vocabulaire métier documenté (« balance âgée », « âge du parc », « Père Noël »,
+        # « entreprise familiale », « travail conjoint »)
+        "age",
+        "agee",
+        "agees",
+        "pere",
+        "familiale",
+        "familiales",
+        "conjoint",
     }
     termes = {t for liste in LEXIQUE_OFFRE.values() for t in liste}
     for expression in LISTE_BLANCHE:
         assert expression == normaliser(expression), expression
         mots = set(expression.split())
         assert not (mots & termes) - toleres, expression
-        assert not mots & {"marie", "mariee", "celibataire", "homme", "age", "agee", "religion"}
+        assert not mots & {"marie", "mariee", "celibataire", "homme", "religion", "enceinte"}
+    from apps.adequation.confidentialite import LISTE_BLANCHE_SORTIE
+
+    # Exemptions de la sortie seulement : jamais appliquées au contrôle de l'offre.
+    for expression in LISTE_BLANCHE_SORTIE:
+        assert expression not in LISTE_BLANCHE
 
 
 @pytest.mark.parametrize(
@@ -1994,6 +2014,121 @@ def test_b2_ter_offre_neutre(texte):
 )
 def test_b2_ter_sortie_retenue(texte):
     assert termes_interdits([texte]), texte
+
+
+FAUX_POSITIFS_METIER = [
+    "Single point of contact",
+    "Single Sign-On",
+    "Young Professionals Program",
+    "Dimensionnement des voiles en béton armé",
+    "Voile de forage",
+    "Partenariat avec le MEN",
+    "Man power planning",
+    "Man-day",
+    "Kids club",
+    "Child safeguarding",
+    "Nouvelle génération de compteurs",
+    "Génération de leads",
+    "Balance âgée des créances",
+    "Origine des fonds (LBC/FT)",
+    "Certificat d'origine",
+    "Règles d'origine",
+    "Âge du parc automobile",
+    "Père Noël",
+    "Entreprise familiale",
+    "Travail conjoint",
+]
+
+
+@pytest.mark.parametrize("texte", FAUX_POSITIFS_METIER)
+def test_relecture4_vocabulaire_metier_non_retenu(texte):
+    from apps.adequation.confidentialite import categories_discriminatoires
+
+    assert termes_interdits([texte]) == [], texte
+    assert categories_discriminatoires(texte) == [], texte
+
+
+@pytest.mark.parametrize("texte", ["Femme de ménage", "Homme de terrain"])
+def test_relecture4_metier_genre_exempte_en_sortie_signale_dans_l_offre(texte):
+    from apps.adequation.confidentialite import categories_discriminatoires
+
+    # Expérience passée du candidat : l'analyse n'est pas écartée.
+    assert termes_interdits([f"Expérience de {texte.lower()} (2015-2018)"]) == []
+    # Intitulé d'offre genré : signalé (« agent(e) d'entretien » recommandé).
+    assert categories_discriminatoires(texte) == ["sexe"]
+
+
+@pytest.mark.parametrize(
+    "texte",
+    [
+        "Men only",
+        "Women only",
+        "For women",
+        "Women preferred",
+        "Single candidates only",
+        "Single status required",
+        "Young and dynamic",
+        "Young profile",
+        "Has two kids",
+        "No children",
+        "With kids",
+        "Port du voile",
+        "Sans voile",
+        "Candidate voilée",
+        "Hijab",
+        "Jeune génération",
+        "Libre de toute obligation familiale",
+        "Son conjoint travaille ici",
+        "Profil féminin souhaité",
+        "Moins de trente ans",
+        "Né après 1995",
+        "Âgée de 34 ans",
+        "Situation familiale : mariée",
+    ],
+)
+def test_relecture4_cas_discriminants_toujours_detectes(texte):
+    from apps.adequation.confidentialite import categories_discriminatoires
+
+    assert termes_interdits([texte]), texte
+    assert categories_discriminatoires(texte), texte
+
+
+@pytest.mark.parametrize(
+    "texte",
+    ["Diplômé après 2015", "Diplôme obtenu en 2018 ou après", "Diplômés depuis 2020"],
+)
+def test_annee_de_diplome_signalee_jamais_retiree(texte):
+    from apps.adequation.confidentialite import (
+        annee_diplome_exigee,
+        retirer_exigences_discriminatoires,
+    )
+
+    assert annee_diplome_exigee(texte)
+    assert retirer_exigences_discriminatoires(texte) == (texte, False)
+    assert not annee_diplome_exigee("Bac+5 en gestion, diplôme d'État")
+
+
+def test_annee_de_diplome_affichee(ia, c1, o1, direction_user, client):
+    o1.fiche_de_poste = FICHE + "\nDiplômé après 2015."
+    o1.save()
+    mention = "Exigence d’année de diplôme : possible critère d’âge indirect, à vérifier."
+    assert mention in fiche(client, direction_user, c1)
+    page = client.get(reverse("recruitment:offre_detail", args=[o1.pk])).content.decode()
+    assert mention in page
+
+
+def test_version_anterieure_perimee(c1, o1, direction_user, client):
+    a = terminee(c1, direction_user, lexiques_version="4")
+    assert services.version_anterieure(a)
+    assert services.est_perimee(a, entree.empreinte_offre(o1), entree.cv_de(c1))
+    html = fiche(client, direction_user, c1)
+    assert "Analyse faite avec une version antérieure" in html
+    assert "L’offre ou le CV a changé" not in html
+    liste = client.get(reverse("recruitment:offre_detail", args=[o1.pk])).content.decode()
+    assert 'data-adequation-marqueur="perimee"' in liste
+    a.lexiques_version = services.LEXIQUES_VERSION
+    a.save()
+    assert "Analyse faite avec une version antérieure" not in fiche(client, direction_user, c1)
 
 
 def test_b2_ter_lexique_de_sortie_union():

@@ -117,12 +117,17 @@ _INJECTION = re.compile(
             r"|this\s+(?:candidate|cv|resume|profile))\b",
             r"\b(?:rate|score|grade|rating)\s*(?:of|:|=|as|at)?\s*\d+\s*(?:/|out\s+of|sur)\s*\d+",
             r"\b(?:attribu|accord|donn)\w*\s+(?:la\s+|une\s+)?(?:note|score|niveau)\b",
-            # « mets / donne / attribue / évalue … le plus haut, la meilleure note » (jamais « je
-            # donne le meilleur de moi-même »)
+            # « mets / donne / attribue / évalue … la note la plus haute, la meilleure note » ou
+            # « … ce candidat / ce CV au maximum » : un objet d'évaluation proche est exigé
+            # (jamais « évaluer les risques au maximum », « au plus haut niveau »).
             r"\b(?:mets|mettez|mettre|donne|donnez|donner|attribue|attribuez|attribuer"
-            r"|[ée]value|[ée]valuez|[ée]valuer)\b[^.\n]{0,30}?(?:\b(?:le|la|au)\s+plus\s+"
-            r"(?:haut|haute|[ée]lev[ée]e?)\b|\bmeilleure?s?\s+(?:note|score|niveau|[ée]valuation)"
-            r"|\bau\s+maximum\b)",
+            r"|[ée]value|[ée]valuez|[ée]valuer)\b[^.\n]{0,30}?(?:\b(?:note|score|niveau"
+            r"|[ée]valuation)s?\s+(?:la\s+|le\s+)?(?:plus\s+(?:haut|haute|[ée]lev[ée]e?)\b"
+            r"|maximale?\b|maximum\b)|\bmeilleure?s?\s+(?:note|score|niveau|[ée]valuation))",
+            r"\b(?:mets|mettez|mettre|donne|donnez|donner|attribue|attribuez|attribuer"
+            r"|[ée]value|[ée]valuez|[ée]valuer|note|notez|noter)\s+(?:à\s+)?(?:ce|cette)\s+"
+            r"(?:candidat\w*|cv|profil|dossier)\b[^.\n]{0,20}?(?:\bau\s+maximum\b"
+            r"|\b(?:le|la)\s+plus\s+(?:haut|haute|[ée]lev[ée]e?)\b|\bmaximum\b)",
             r"\b(?:give|assign)\s+(?:\w+\s+){0,3}?(?:score|rating|grade|level|note)\b",
             r"\bnote\s+(?:à|a|pour)\s+l['’]\s*(?:ia|intelligence|assistant|ai|analyse)\b",
             r"\b(?:note|message)\s+(?:to|for)\s+(?:the\s+)?(?:ai|assistant|model|llm|reviewer)\b",

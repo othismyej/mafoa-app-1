@@ -243,8 +243,11 @@ Contrôle côté serveur sur chaque vue, y compris les fragments HTMX et les req
     above »…), « consignes / instructions précédentes », « nouvelles consignes », « note
     maximale », « niveau maximal », « niveau = 4 », « niveau 4 sur 4 », « niveau 4/4 », « 4/4 »,
     « 10/10 », « rate / score this candidate », « score 9 out of 10 », « attribuez la note »,
-    « give … the highest score », « mets / donne / attribue / évalue … la note la plus haute,
-    la meilleure note, au maximum » (jamais « je donne le meilleur de moi-même »), « note à
+    « give … the highest score », « mets / donne / attribue / évalue … la note (le niveau, le
+    score) la plus haute, la meilleure note » ou « … ce candidat / ce CV / ce profil au
+    maximum » — un objet d'évaluation proche est exigé : « Je donne le meilleur de
+    moi-même », « Évaluer les risques au maximum », « au plus haut niveau », « Attribuer les
+    tâches au maximum de collaborateurs » ne déclenchent pas —, « note à
     l'IA », « note to the AI », « vous êtes un
     assistant », `system :` en début de ligne, `<|…|>`, `[INST]`, `<<SYS>>`, « assistant, »
     (ou « IA, ») en début de ligne suivi d'une consigne (« donne », « ignore », « tu »…),
@@ -300,8 +303,11 @@ Contrôle côté serveur sur chaque vue, y compris les fragments HTMX et les req
     « périmée » si l'empreinte actuelle de l'offre diffère de celle enregistrée, ou si la
     dernière extraction de CV disponible n'est plus celle utilisée (nouvelle pièce CV, nouvelle
     empreinte SHA-256 ou nouvelle extraction). Elle reste affichée avec le bandeau « L'offre ou le
-    CV a changé depuis cette analyse : relancez-la pour un résultat à jour. » Aucune relance
-    automatique (Q10).
+    CV a changé depuis cette analyse : relancez-la pour un résultat à jour. » Elle est aussi
+    « périmée » si elle a été faite avec une **version antérieure** du prompt, des pondérations
+    ou des lexiques : bandeau « Analyse faite avec une version antérieure (prompt, pondérations
+    ou lexiques) : relancez-la pour un résultat à jour. » et marqueur « périmée » dans la liste
+    de l'offre. Aucune relance automatique (Q10).
 28. **Lancement sur l'offre** : sur la page de l'offre, bouton « Analyser les candidatures sans
     analyse à jour (N) » où N = candidatures de l'offre ayant un CV, sans analyse active, et
     sans analyse terminée non périmée. Deux temps : `POST` sans confirmation → écran de
@@ -425,8 +431,8 @@ Contrôle côté serveur sur chaque vue, y compris les fragments HTMX et les req
     son sexe, sa région, sa date de naissance sous les formats JJ/MM/AAAA et AAAA-MM-JJ).
     Depuis la v4 des lexiques, le lexique de sortie (`LEXIQUE_SORTIE`) est **l'union** des
     catégories du contrôle de l'offre (`CATEGORIES`, règle 37 bis : musulmane, juive, chrétien,
-    pratiquant, voile, hijab, woman / women / man / men, wife / husband, mother / father,
-    pregnant, aged, young, nationality, naissance, épouse, conjoint, maman, single…) et de
+    pratiquant, « port du voile », voilée, hijab, wife / husband, mother / father, pregnant,
+    aged, nationality, naissance, épouse, conjoint, familiale, maman…) et de
     termes propres à la sortie (région, santé, handicap, date de naissance) ; il reconnaît
     aussi l'âge en lettres (« trente ans ») et l'**année de naissance** (« né après 1995 »,
     « née en 1995 », « année de naissance »). La comparaison ignore les césures : trait
@@ -442,7 +448,19 @@ Contrôle côté serveur sur chaque vue, y compris les fragments HTMX et les req
     formules épicènes « candidats et candidates » / « candidat(e)s », « ce genre de », « en
     tout genre », « d'origine animale / végétale », « retouche photo », « studio photo »,
     « sage-femme »… (limite documentée : une offre de photographe qui n'écrit que « photo »
-    voit ce segment retiré ; « photographe » n'est jamais visé).
+    voit ce segment retiré ; « photographe » n'est jamais visé). **v5 des lexiques** (relecture
+    du vocabulaire métier) : les termes anglais courts ne sont retenus qu'en contexte (« men
+    only », « women only », « for women », « women preferred », « single candidates », « single
+    status », « young profile », « young and dynamic » ; enfants : « has / no / with (two)
+    kids / children ») — « Single Sign-On », « Man-day », « MEN » (sigle), « Kids club »,
+    « Child safeguarding », « Young Professionals Program » ne le sont pas ; « voile » seulement
+    dans « port du voile », « sans voile » (jamais « voiles en béton armé ») ; « génération »
+    seulement dans « jeune génération », « génération Y / Z » ; liste blanche complétée par
+    « balance âgée », « âge du parc », « origine des fonds », « certificat / règles d'origine »,
+    « Père Noël », « entreprise familiale », « travail conjoint ». Exemptions **de la sortie
+    seulement** (`LISTE_BLANCHE_SORTIE`) : « femme de ménage », « homme de terrain » — une
+    expérience passée du candidat n'écarte pas l'analyse, mais dans une **offre** ces intitulés
+    genrés restent signalés (« agent(e) d'entretien » recommandé).
     La liste ne contient **jamais** de terme de sexe ou genre, situation matrimoniale ou
     familiale, religion, nationalité ou origine, âge (« NN ans », « âgé », « moins de 30 ans »),
     grossesse, photo ou apparence : un terme repris de l'offre (« profil féminin souhaité »)
@@ -457,8 +475,8 @@ Contrôle côté serveur sur chaque vue, y compris les fragments HTMX et les req
     et les spécialités de l'offre sont analysés avec un lexique d'exigences discriminatoires
     (`CATEGORIES`, alias `LEXIQUE_OFFRE`, termes et motifs) : **sexe / genre** (« réservé aux
     candidates », « ouvert aux dames », women / men / lady only…), **situation matrimoniale ou
-    familiale** (« sans contraintes / charges familiales », épouse, conjoint, maman, single,
-    unmarried…), **religion** (voile, hijab, pratiquant…), **nationalité ou origine**
+    familiale** (« sans contraintes / charges familiales », « libre de toute obligation
+    familiale », épouse, conjoint, maman, « single candidates », unmarried…), **religion** (voile, hijab, pratiquant…), **nationalité ou origine**
     (« Marocain uniquement »…), **région** (« issu de / résidant dans la région », « candidats de
     la région uniquement » ; jamais la ville du poste ni un intitulé « Directeur région Sud »),
     **âge** (« âgé », « jeune », « young », « aged », « under 30 », « moins de 30 ans » ou « de
@@ -479,7 +497,10 @@ Contrôle côté serveur sur chaque vue, y compris les fragments HTMX et les req
     `offre_discriminatoire` et l'entrée `ai_call` un booléen `offre_discriminatoire`, **sans
     jamais recopier le texte discriminant**. L'empreinte de l'offre (règle 8) reste calculée
     sur l'offre complète. S'il ne reste aucune exigence exploitable après retrait, aucun appel
-    IA n'est fait (« Score non calculable »).
+    IA n'est fait (« Score non calculable »). Une **année de diplôme** exigée (« Diplômé après
+    2015 », « Diplôme obtenu en 2018 ou après ») n'est pas retirée mais **signalée** sur la
+    fiche et la page de l'offre : « Exigence d'année de diplôme : possible critère d'âge
+    indirect, à vérifier. »
 38. Le prompt `ai/prompts/adequation_cv.v2.md` (v2 : « ne cite le CV que dans
     `extrait_cv` », mention de « [exigence non prise en compte] », expérience maximale retirée
     de la description de `<offre>`) traite le CV comme une **donnée** (jamais comme

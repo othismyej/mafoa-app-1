@@ -15,6 +15,9 @@ rafraîchi toutes les 3 s et n'affiche que l'état (aucune donnée du dossier).
   {% if adq_offre_discriminatoire %}
   <div class="alert alert-warning" role="note" data-adequation-offre-discriminatoire>{% include "components/icon.html" with name="alert" size="alert-icon" %}<p>{% translate "Mention possiblement discriminatoire détectée dans l’offre — non prise en compte par l’analyse ; vérifiez le texte de l’offre." %}</p></div>
   {% endif %}
+  {% if adq_annee_diplome %}
+  <div class="alert alert-warning" role="note" data-adequation-annee-diplome>{% include "components/icon.html" with name="alert" size="alert-icon" %}<p>{% translate "Exigence d’année de diplôme : possible critère d’âge indirect, à vérifier." %}</p></div>
+  {% endif %}
   {% if adq_message %}{% include "components/alert.html" with message=adq_message tone=adq_message_ton %}{% endif %}
   {% if not adq_ia %}
   <div class="alert alert-warning" role="note" data-adequation-ia-indisponible>{% include "components/icon.html" with name="alert" size="alert-icon" %}<p>{% translate "Analyse IA indisponible : service non configuré." %}</p></div>
@@ -52,6 +55,9 @@ rafraîchi toutes les 3 s et n'affiche que l'état (aucune donnée du dossier).
   {% if adq_resultat %}{% with r=adq_resultat a=adq_resultat.analyse %}
   {% if adq_perimee %}
   <div class="alert alert-warning" role="note" data-adequation-perimee>{% include "components/icon.html" with name="alert" size="alert-icon" %}<p>{% translate "L’offre ou le CV a changé depuis cette analyse : relancez-la pour un résultat à jour." %}</p></div>
+  {% endif %}
+  {% if adq_version_anterieure %}
+  <div class="alert alert-warning" role="note" data-adequation-version-anterieure>{% include "components/icon.html" with name="alert" size="alert-icon" %}<p>{% translate "Analyse faite avec une version antérieure (prompt, pondérations ou lexiques) : relancez-la pour un résultat à jour." %}</p></div>
   {% endif %}
   <div class="flex flex-wrap items-center gap-x-6 gap-y-3 rounded-control border border-ink-200 px-4 py-4" data-adequation-score>
     {% if a.score_global is not None %}
