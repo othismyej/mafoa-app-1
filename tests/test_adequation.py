@@ -2011,10 +2011,39 @@ def test_p1_ville_du_candidat_jamais_envoyee(
 def test_c5_variantes_organisation():
     v, sigles = entree.variantes_organisation("Groupe Atlas Fictif Industrie SARL")
     assert {"Groupe Atlas Fictif Industrie SARL", "Atlas Fictif Industrie"} <= set(v)
-    assert sigles == ["AFI"]
+    assert set(sigles) == {"GAFI", "AFI"}
     v, sigles = entree.variantes_organisation("Office Fictif des Mines (OFM)")
     assert "Office Fictif des Mines" in v and "OFM" in sigles
     assert entree.variantes_organisation("X") == ([], [])
+
+
+def test_c5_bis_sigle_avant_prefixe_noms_partiels_possessif():
+    from types import SimpleNamespace
+
+    v, sigles = entree.variantes_organisation("Société Marocaine de Fiction")
+    assert "SMF" in sigles and "Marocaine de Fiction" in v
+    v, _ = entree.variantes_organisation("Groupe Atlas Fictif Industrie SARL")
+    assert "Atlas Fictif" in v
+    # Nom partiel uniquement générique : jamais retiré (spécialité « Ressources humaines »).
+    v, _ = entree.variantes_organisation("Groupe Ressources Humaines Maroc")
+    assert "Ressources Humaines" not in v
+
+    def offre(nom):
+        return SimpleNamespace(organisation_id=1, organisation=SimpleNamespace(nom=nom))
+
+    o = offre("Groupe Atlas Fictif Industrie SARL")
+    texte = "Atlas-Fictif recrute ; l'équipe d'Atlas Fictif's ; ATLAS  FICTIF ; AFI's ; GAFI."
+    out = entree.sans_organisation(texte, o)
+    assert "atlas" not in out.casefold() and "AFI" not in out and "'s" not in out
+    assert out.count("l’entreprise") == 5
+    o = offre("Société Marocaine de Fiction")
+    assert entree.sans_organisation("Rejoindre SMF, S.M.F. Maroc", o) == (
+        "Rejoindre l’entreprise, l’entreprise Maroc"
+    )
+    o = offre("Groupe Ressources Humaines Maroc")
+    assert entree.sans_organisation("Master Ressources humaines", o) == (
+        "Master Ressources humaines"
+    )
 
 
 def test_c5_organisation_retiree_de_tous_les_champs(

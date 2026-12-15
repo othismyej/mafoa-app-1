@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -105,13 +106,86 @@ _FORME_JURIDIQUE = re.compile(
 )
 _PREFIXE = re.compile(r"^(?:groupe|group|soci[ée]t[ée]|st[ée]|compagnie|cie)\s+", re.IGNORECASE)
 _MOTS_VIDES = {"de", "des", "du", "la", "le", "les", "l", "d", "et", "en", "pour", "&", "and", "of"}
+#: Mots génériques : un nom partiel n'en contient jamais que ceux-là (« Ressources Humaines »
+#: d'un « Groupe Ressources Humaines Maroc » n'est pas retiré d'une spécialité).
+_GENERIQUES = {
+    "ressources",
+    "humaines",
+    "conseil",
+    "conseils",
+    "consulting",
+    "services",
+    "service",
+    "solutions",
+    "industrie",
+    "industries",
+    "international",
+    "maroc",
+    "morocco",
+    "afrique",
+    "africa",
+    "management",
+    "gestion",
+    "finance",
+    "finances",
+    "group",
+    "groupe",
+    "holding",
+    "technologies",
+    "technology",
+    "systemes",
+    "systems",
+    "distribution",
+    "transport",
+    "logistique",
+    "construction",
+    "energie",
+    "nord",
+    "sud",
+    "est",
+    "ouest",
+    "centre",
+}
+
+
+def _mots(texte: str) -> list[str]:
+    return [w for w in re.split(r"[\s\-’'.]+", texte) if w]
+
+
+def _significatif(mot: str) -> bool:
+    return mot.casefold() not in _MOTS_VIDES
+
+
+def _sans_accents(mot: str) -> str:
+    nfkd = unicodedata.normalize("NFKD", mot)
+    return "".join(c for c in nfkd if not unicodedata.combining(c)).casefold()
+
+
+def _noms_partiels(base: str) -> set[str]:
+    """Noms partiels distinctifs : les premiers mots du nom (sans préfixe ni forme juridique),
+    jusqu'à au moins 2 mots significatifs dont un non générique (« Atlas Fictif » de « Atlas
+    Fictif Industrie », écrit aussi « Atlas-Fictif »)."""
+    mots = _mots(base)
+    out = set()
+    nb = 0
+    for i, mot in enumerate(mots):
+        if not _significatif(mot):
+            continue
+        nb += 1
+        partiel = mots[: i + 1]
+        significatifs = [w for w in partiel if _significatif(w)]
+        if nb >= 2 and any(_sans_accents(w) not in _GENERIQUES for w in significatifs):
+            out.add(" ".join(partiel))
+    return out
 
 
 def variantes_organisation(nom: str) -> tuple[list[str], list[str]]:
     """Formes du nom de l'organisation à retirer : (variantes, sigles). Variantes : nom complet,
     sans forme juridique (SA, SARL, SAS…), sans « Groupe » / « Société », partie entre
-    parenthèses ; sigles (comparés à la casse près) : initiales des mots significatifs (au moins
-    3 lettres) et sigle entre parenthèses ou en majuscules."""
+    parenthèses, noms partiels distinctifs (2 mots significatifs ou plus, en tête du nom) ;
+    sigles (comparés à la casse près) : initiales des mots significatifs (au moins 3 lettres),
+    calculées **avant et après** le retrait du préfixe (« Société Marocaine de Fiction » →
+    « SMF »), et sigle entre parenthèses ou en majuscules."""
     nom = re.sub(r"\s+", " ", (nom or "").strip())
     variantes: set[str] = set()
     sigles: set[str] = set()
@@ -123,28 +197,36 @@ def variantes_organisation(nom: str) -> tuple[list[str], list[str]]:
         bases = [m.group(1), m.group(2)]
     for base in bases:
         courant = base.strip()
+        formes = []
         for _ in range(3):
             variantes.add(courant)
             sans_forme = _FORME_JURIDIQUE.sub("", courant).strip(" ,")
+            formes.append(sans_forme)
             sans_prefixe = _PREFIXE.sub("", sans_forme).strip()
             if sans_prefixe == courant:
                 break
             variantes.add(sans_forme)
             courant = sans_prefixe
-        mots = [w for w in re.split(r"[\s\-’']+", courant) if w]
-        significatifs = [w for w in mots if w.casefold() not in _MOTS_VIDES]
-        if len(significatifs) >= 3:
-            sigles.add("".join(w[0] for w in significatifs).upper())
-        sigles.update(w for w in mots if len(w) >= 3 and w.isupper() and w.isalpha())
+        for forme in formes:
+            significatifs = [w for w in _mots(forme) if _significatif(w)]
+            if len(significatifs) >= 3:
+                sigles.add("".join(w[0] for w in significatifs).upper())
+        variantes.update(_noms_partiels(courant))
+        sigles.update(w for w in _mots(courant) if len(w) >= 3 and w.isupper() and w.isalpha())
     variantes = {v for v in variantes if len(v) >= 3}
     sigles = {s for s in sigles if len(s) >= 3}
     return sorted(variantes, key=len, reverse=True), sorted(sigles, key=len, reverse=True)
 
 
 def _motif_souple(valeur: str) -> str:
-    """Espaces, tirets et points interchangeables (« Atlas-Fictif », « Atlas  Fictif »)."""
-    morceaux = [re.escape(p) for p in re.split(r"[\s\-.]+", valeur) if p]
-    return r"[\s\-.]*".join(morceaux)
+    """Espaces, tirets, points et apostrophes interchangeables (« Atlas-Fictif », « Atlas
+    Fictif »)."""
+    morceaux = [re.escape(p) for p in re.split(r"[\s\-.’']+", valeur) if p]
+    return r"[\s\-.’']*".join(morceaux)
+
+
+#: Possessif anglais (« Atlas Fictif's team ») : retiré avec le nom.
+_POSSESSIF = r"(?:['’]s)?"
 
 
 def sans_organisation(texte: str, offre: OffreEmploi) -> str:
@@ -155,11 +237,16 @@ def sans_organisation(texte: str, offre: OffreEmploi) -> str:
         return texte
     for v in variantes:
         texte = re.sub(
-            rf"(?<!\w){_motif_souple(v)}(?!\w)", "l’entreprise", texte, flags=re.IGNORECASE
+            rf"(?<!\w){_motif_souple(v)}{_POSSESSIF}(?!\w)",
+            "l’entreprise",
+            texte,
+            flags=re.IGNORECASE,
         )
     for sigle in sigles:
         pointe = r"\.?".join(re.escape(c) for c in sigle) + r"\.?"
-        texte = re.sub(rf"(?<!\w)(?:{re.escape(sigle)}|{pointe})(?!\w)", "l’entreprise", texte)
+        texte = re.sub(
+            rf"(?<!\w)(?:{re.escape(sigle)}|{pointe}){_POSSESSIF}(?!\w)", "l’entreprise", texte
+        )
     return texte
 
 

@@ -127,9 +127,14 @@ Contrôle côté serveur sur chaque vue, y compris les fragments HTMX et les req
    l'organisation (entreprise confidentielle comprise) est retiré de **chaque** champ textuel
    envoyé (intitulé, fonction, secteur, fiche, compétences, spécialités), remplacé par
    « l'entreprise », avec ses variantes : sans forme juridique (SA, SARL, SARL AU, SAS, SNC…),
-   sans « Groupe » / « Société », partie entre parenthèses, espaces / tirets / points
-   interchangeables, et sigle (initiales d'au moins 3 mots significatifs, ou mot en
-   majuscules du nom ; comparé à la casse près, avec ou sans points).
+   sans « Groupe » / « Société », partie entre parenthèses, espaces / tirets / points /
+   apostrophes interchangeables, **noms partiels distinctifs** (les premiers mots du nom
+   jusqu'à au moins 2 mots significatifs, dont un non générique : « Atlas Fictif » ou
+   « Atlas-Fictif » pour « Groupe Atlas Fictif Industrie SARL » ; jamais « Ressources
+   Humaines » seul), possessif anglais retiré avec le nom (« Atlas Fictif's ») et sigle
+   (initiales d'au moins 3 mots significatifs, calculées **avant et après** le retrait du
+   préfixe : « Société Marocaine de Fiction » → « SMF » ; ou mot en majuscules du nom ;
+   comparé à la casse près, avec ou sans points).
 8. **Empreinte de l'offre** : SHA-256 d'une sérialisation canonique (JSON trié) des champs de
    la règle 7. Elle est enregistrée avec l'analyse pour détecter un changement (règle 27).
 
