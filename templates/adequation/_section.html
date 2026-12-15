@@ -52,7 +52,7 @@ rafraîchi toutes les 3 s et n'affiche que l'état (aucune donnée du dossier).
   {% endif %}
   <div class="flex flex-wrap items-center gap-x-6 gap-y-3 rounded-control border border-ink-200 px-4 py-4" data-adequation-score>
     {% if a.score_global is not None %}
-    <p class="font-display text-3xl font-semibold tabular-nums text-ink-900" data-score-global>{% blocktranslate with s=a.score_global %}{{ s }} / 100{% endblocktranslate %}</p>
+    <p class="font-display text-3xl font-semibold tabular-nums text-ink-900" dir="ltr" data-score-global>{% blocktranslate with s=a.score_global %}{{ s }} / 100{% endblocktranslate %}</p>
     <div class="min-w-40 flex-1">
       <div class="h-2 w-full overflow-hidden rounded-full bg-ink-100" role="img" aria-label="{% blocktranslate with s=a.score_global %}Score {{ s }} sur 100{% endblocktranslate %}"><div class="h-full rounded-full bg-ink-700" style="width: {{ a.score_global }}%"></div></div>
       <p class="meta mt-2" data-couverture>{% blocktranslate with n=a.couverture %}calculé sur {{ n }} % des critères applicables{% endblocktranslate %}</p>
