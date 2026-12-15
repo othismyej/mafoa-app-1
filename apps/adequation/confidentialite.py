@@ -20,43 +20,64 @@ RETRAIT = "[DONNÉE RETIRÉE]"
 # --------------------------------------------------------------------------------------
 # Retrait des données sensibles du CV (règle 36)
 # --------------------------------------------------------------------------------------
-# Chaque motif marque le début d'un segment sensible : le texte est retiré de ce point jusqu'à
-# la fin de la ligne (« Chargée RH — Née le … » garde « Chargée RH — »).
+# Retrait **non destructif** : jamais toute une ligne sur un simple mot. Deux familles :
+# - libellés (« Situation familiale : », « Né(e) le », « Âge : », « Santé : »…) : le libellé et
+#   sa valeur sont retirés, la valeur s'arrêtant à la fin de ligne, à un séparateur (« — », « | »,
+#   « ; », « • », virgule) ou à 60 caractères (« Chargée RH — Née le … » garde « Chargée RH — ») ;
+# - expressions autonomes (« mariée », « 2 enfants », « Mme », « mère de famille », âge
+#   « 34 ans » en contexte personnel) : seule l'expression est retirée.
+# « Marie » (prénom), « Master Santé publique », « ateliers pour enfants » ou « 5 ans
+# d'expérience » ne sont jamais retirés.
 
-_MOTIFS_FR = [
-    r"\bn[ée]e?s?\s+(?:le|en|à|a)\b",
-    r"\bdate\s+(?:et\s+lieu\s+)?de\s+naissance\b",
-    r"\blieu\s+de\s+naissance\b",
-    r"\bnaissance\b",
-    r"\b[âa]g[ée]e?s?\s+de\b",
-    r"\b[âa]ge\b",
-    r"\bsexe\b",
-    r"\bgenre\s*:",
-    r"\bcivilit[ée]\b",
-    r"\bsituation\s+(?:familiale|matrimoniale|de\s+famille)\b",
-    r"\bmari[ée]e?s?\b",
-    r"\bc[ée]libataire\b",
-    r"\bdivorc[ée]e?\b",
-    r"\bveu(?:f|ve)\b",
-    r"\bpacs[ée]e?\b",
-    r"\b\d+\s+enfants?\b",
-    r"\benfants?\b",
+_COURTE = r"[^\n,;|•·—–]{0,60}"  # valeur d'un libellé : bornée
+_ADRESSE = r"[^\n;|•·—–]{0,100}"  # une adresse contient des virgules
+
+_LIBELLES_FR = [
+    (r"\bsituation\s+(?:familiale|matrimoniale|de\s+famille)\b\s*:?", _COURTE),
+    (r"\bn(?:ée?|é\(e\)|ee)\s+(?:le|en|à)\b", _COURTE),  # jamais « ne le »
+    (r"\bdate\s+(?:et\s+lieu\s+)?de\s+naissance\b\s*:?", _COURTE),
+    (r"\blieu\s+de\s+naissance\b\s*:?", _COURTE),
+    (r"\b[âa]ge\s*:", _COURTE),
+    (r"\b[âa]g[ée]e?s?\s+de\s+\d{1,2}\s*ans\b", ""),
+    (r"\bsexe\s*:", _COURTE),
+    (r"\bgenre\s*:", _COURTE),
+    (r"\bcivilit[ée]\s*:", _COURTE),
+    (r"\bnationalit[ée]s?\s*:", _COURTE),
+    (r"\bnationalit[ée]\s+(?=\w+(?:aine|aise|ienne|ane|ise|que)\b)", _COURTE),
+    (r"\breligion\s*:", _COURTE),
+    (r"\bconfession\s*:", _COURTE),
+    (r"\b(?:[ée]tat\s+de\s+)?sant[ée]\s*:", _COURTE),
+    (r"\bhandicap\w*\s*:", _COURTE),
+    (r"\bRQTH\b", _COURTE),
+    (r"\badresse(?:\s+(?:postale|personnelle))?\s*:", _ADRESSE),
+    (r"\bdomicile\s*:", _ADRESSE),
+    (r"\bdomicili[ée]e?\s+(?:à|au|a)\b", _COURTE),
+    (
+        r"\b\d{1,4}\s*(?:bis|ter)?\s*,?\s*(?:rue|avenue|av\.|boulevard|bd|all[ée]e|impasse"
+        r"|lotissement|lot|r[ée]sidence|quartier|hay|derb|appt|appartement)\b",
+        _ADRESSE,
+    ),
+    (r"\bphoto(?:graphie)?(?:\s+d['’]identit[ée])?\s*:", _COURTE),
+]
+_EXPRESSIONS_FR = [
+    r"\b(?:Mme|Mlle|Madame|Mademoiselle|Monsieur)\b\.?",
+    r"(?<!\w)M\.(?=\s)",
+    r"\bmari(?:ée?s?|ees?)\b",  # « marié(e)(s) », jamais « Marie »
+    r"\bc[ée]libataires?\b",
+    r"\bdivorc(?:ée?s?|ees?)\b",
+    r"\bveu(?:f|ve)s?\b",
+    r"\bpacs(?:ée?s?|ees?)\b",
+    r"\b(?:m[èe]re|p[èe]re)\s+de\s+famille\b",
+    r"\b(?:m[èe]re|p[èe]re)\s+de\s+(?:\d{1,2}|un|deux|trois|quatre|cinq|six)\s+enfants?\b",
+    r"\b(?:\d{1,2}|un|une|deux|trois|quatre|cinq|six)\s+enfants?\b",
+    r"\bsans\s+enfants?\b",
     r"\benceinte\b",
     r"\bgrossesse\b",
-    r"\bnationalit[ée]\b",
-    r"\breligion\b",
-    r"\bconfession\b",
-    r"\badresse\s*(?:postale|personnelle)?\s*:",
-    r"\bdomicil",
-    r"\b\d{1,4}\s*(?:bis|ter)?\s*,?\s*(?:rue|avenue|av\.|boulevard|bd|all[ée]e|impasse"
-    r"|lotissement|lot|r[ée]sidence|quartier|hay|derb|appt|appartement)\b",
-    r"\bsant[ée]\b",
-    r"\bhandicap",
-    r"\bRQTH\b",
-    r"\bphoto(?:graphie)?\b",
+    r"\b(?:en\s+situation\s+de\s+handicap|travailleur\s+handicap[ée]e?)\b",
+    r"\bphoto\s+d['’]identit[ée]\b",
 ]
-# Équivalents arabes de base (Q14) ; à enrichir avec le futur spécialiste IA.
-_MOTIFS_AR = [
+# Équivalents arabes de base (Q14) : libellés, valeur bornée ; à enrichir avec le spécialiste IA.
+_LIBELLES_AR = [
     "تاريخ الازدياد",
     "تاريخ الميلاد",
     "مكان الازدياد",
@@ -87,9 +108,31 @@ _MOTIFS_AR = [
     "صورة",
 ]
 _SEGMENT_SENSIBLE = re.compile(
-    "(?:" + "|".join(_MOTIFS_FR + [re.escape(m) for m in _MOTIFS_AR]) + r")[^\n]*",
+    "|".join(
+        [f"(?:{libelle}){valeur}" for libelle, valeur in _LIBELLES_FR]
+        + _EXPRESSIONS_FR
+        + [f"{re.escape(m)}{_COURTE}" for m in _LIBELLES_AR]
+    ),
     re.IGNORECASE,
 )
+#: Âge en contexte personnel (« 34 ans », « (34 ans) ») ; jamais une durée (« 12 ans
+#: d'expérience », « 10 ans dans la banque », « Expérience : 12 ans »).
+_AGE = re.compile(
+    r"\b(?:1[6-9]|[2-7]\d)\s*ans\b"
+    r"(?!\s*(?:d['’]|de\b|des\b|du\b|dans\b|en\b|chez\b|au\b|aux\b|à\b|a\b|comme\b|sur\b"
+    r"|pour\b|of\b|ou\b|et\s+plus|minimum|maximum|d\s))",
+    re.IGNORECASE,
+)
+_CONTEXTE_DUREE = re.compile(r"exp[ée]rience|anciennet[ée]|pendant|durant|depuis", re.IGNORECASE)
+
+
+def _retirer_age(texte: str) -> str:
+    def remplacer(m: re.Match[str]) -> str:
+        debut_ligne = texte.rfind("\n", 0, m.start()) + 1
+        avant = texte[max(debut_ligne, m.start() - 40) : m.start()]
+        return m.group(0) if _CONTEXTE_DUREE.search(avant) else RETRAIT
+
+    return _AGE.sub(remplacer, texte)
 
 
 def _formats_date(d: date) -> list[str]:
@@ -101,9 +144,11 @@ def retirer_donnees_sensibles(
 ) -> str:
     """Remplace par ``[DONNÉE RETIRÉE]`` les segments du CV indiquant date ou lieu de naissance,
     âge, sexe ou civilité, situation familiale, enfants, nationalité, religion, adresse, santé ou
-    handicap, et la mention d'une photo ; puis la date de naissance connue du candidat (tous
-    formats usuels) et les ``valeurs`` connues à ne jamais envoyer (région…)."""
+    handicap, et la mention d'une photo (segments bornés, jamais toute une ligne sur un simple
+    mot) ; puis la date de naissance connue du candidat (tous formats usuels) et les ``valeurs``
+    connues à ne jamais envoyer (ville, région…)."""
     texte = _SEGMENT_SENSIBLE.sub(RETRAIT, texte or "")
+    texte = _retirer_age(texte)
     connues = list(valeurs)
     if date_naissance:
         connues += _formats_date(date_naissance)

@@ -347,7 +347,20 @@ Contrôle côté serveur sur chaque vue, y compris les fragments HTMX et les req
     avant envoi, une fonction déterministe testée remplace par `[DONNÉE RETIRÉE]` les lignes ou
     segments du CV indiquant date ou lieu de naissance, âge, sexe / civilité, situation
     familiale, enfants, nationalité, religion, adresse postale, état de santé / handicap, et la
-    mention d'une photo (motifs FR et AR minimaux, liste versionnée, Q14). Puis, si
+    mention d'une photo (motifs FR et AR minimaux, liste versionnée, Q14). Le retrait est **non
+    destructif** : (a) un **libellé** (« Situation familiale : », « Né(e) le », « Date de
+    naissance », « Lieu de naissance », « Âge : », « Âgé(e) de NN ans », « Sexe : », « Genre : »,
+    « Civilité : », « Nationalité : » ou « Nationalité <adjectif> », « Religion : », « Santé : »,
+    « Handicap : », « Adresse : », numéro + type de voie…) est retiré avec sa valeur, bornée à la
+    fin de ligne, à un séparateur (« — », « | », « ; », « • », virgule) ou à 60 caractères
+    (100 pour une adresse) ; (b) une **expression autonome** n'est retirée qu'elle-même :
+    civilités (Mme, Madame, M., Monsieur, Mlle, Mademoiselle), marié(e), célibataire, divorcé(e),
+    veuf / veuve, pacsé(e), « N enfants », « sans enfant », « mère / père de famille »,
+    enceinte, grossesse, âge « NN ans » (16 à 79) en contexte personnel — jamais une durée
+    (« 10 ans d'expérience », « 12 ans dans la banque », « Expérience : 12 ans »). Jamais toute
+    la ligne sur un simple mot : « Marie » (prénom), « Master Santé publique », « ateliers pour
+    enfants », « Droit de la nationalité » sont conservés (tests de faux positifs et de
+    lacunes). Puis, si
     `AI_PSEUDONYMIZE` est vrai, la pseudonymisation existante (email, téléphone, CIN, noms connus :
     nom, prénom, « prénom nom », `nom_complet` de l'extraction) est appliquée par `AIClient`.
 37. **Contrôle automatique de la sortie** (déterministe, après validation Pydantic) : **tous**

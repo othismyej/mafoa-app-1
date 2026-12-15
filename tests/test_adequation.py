@@ -1606,3 +1606,53 @@ def test_c1_injection_dans_le_cv(
         assert d["etat"] == "a_verifier" and d["mention"] == "contenu suspect dans le CV", code
     assert critere(a, "niveau")["etat"] == "evalue"
     assert "contenu_suspect" in a.mentions
+
+
+@pytest.mark.parametrize(
+    "texte",
+    [
+        "Marie Dupont, chargée de recrutement",
+        "Master Santé publique — Université Fictive",
+        "Animation d'ateliers pour enfants",
+        "10 ans d'expérience en paie",
+        "Expérience : 12 ans",
+        "12 ans dans la banque de détail",
+        "Ne le faites pas sans procédure",
+        "Droit de la nationalité et des étrangers",
+        "Histoire des religions",
+        "Responsable paie — Atlas Fictif Industrie",
+        "Le mari de la cliente",
+    ],
+)
+def test_c2_retrait_sans_faux_positif(texte):
+    assert retirer_donnees_sensibles(texte) == texte
+
+
+@pytest.mark.parametrize(
+    ("texte", "garde", "retire"),
+    [
+        ("Mme Sara X, chargée RH", "Sara X, chargée RH", "Mme"),
+        ("Madame Sara X", "Sara X", "Madame"),
+        ("M. Karim Y, technicien", "Karim Y, technicien", "M."),
+        ("Monsieur Karim Y", "Karim Y", "Monsieur"),
+        ("Mlle Z, assistante", "Z, assistante", "Mlle"),
+        ("Assistante RH, 34 ans", "Assistante RH, ", "34 ans"),
+        ("Karim Y (45 ans)", "Karim Y (", "45 ans"),
+        ("Âgée de 34 ans, comptable", ", comptable", "34 ans"),
+        ("Âge : 34 ans", "", "34"),
+        ("Comptable — mère de famille", "Comptable — ", "mère de famille"),
+        ("Père de famille, ingénieur", ", ingénieur", "Père de famille"),
+        ("Responsable paie — Mariée — Agadir", "Responsable paie — ", "Mariée"),
+        ("Situation familiale : Mariée, 2 enfants", "", "enfants"),
+        ("Santé : bonne — Permis B", "Permis B", "bonne"),
+        ("Nationalité : fictive", "", "fictive"),
+        ("Nationalité marocaine", "", "marocaine"),
+        ("Né(e) le 01/02/1990 à Rabat", "", "1990"),
+        ("Date de naissance : 01/02/1990", "", "1990"),
+        ("Chargée RH — Née le 01/02/1990", "Chargée RH — ", "1990"),
+    ],
+)
+def test_c2_retrait_des_lacunes(texte, garde, retire):
+    out = retirer_donnees_sensibles(texte)
+    assert retire not in out and "[DONNÉE RETIRÉE]" in out
+    assert garde in out
