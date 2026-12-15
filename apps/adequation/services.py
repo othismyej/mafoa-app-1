@@ -373,7 +373,11 @@ def _analyser(analyse: AnalyseAdequation, client: AIClient) -> None:
     if cv.extraction is not None:
         analyse.cv_confiance = cv.document.confiance if cv.document else cv.extraction.confiance
     texte_brut = cv.texte()
-    if cv.etat != entree.LU or cv.donnees is None or len("".join(texte_brut.split())) < TEXTE_CV_MIN:
+    if (
+        cv.etat != entree.LU
+        or cv.donnees is None
+        or len("".join(texte_brut.split())) < TEXTE_CV_MIN
+    ):
         raise _Arret(Statut.ECHEC, "cv_illisible")
 
     candidat = candidature.candidat
@@ -437,12 +441,9 @@ def _analyser(analyse: AnalyseAdequation, client: AIClient) -> None:
         texte_fiche=texte_fiche,
         piece_id=cv.piece.pk if cv.piece else None,
     )
-    score = calcul.calculer_score(
-        {code: (c.etat, c.note) for code, c in resultat.criteres.items()}
-    )
+    score = calcul.calculer_score({code: (c.etat, c.note) for code, c in resultat.criteres.items()})
     analyse.criteres = [
-        resultat.criteres[cc.code].as_dict(cc.ponderation, cc.contribution)
-        for cc in score.criteres
+        resultat.criteres[cc.code].as_dict(cc.ponderation, cc.contribution) for cc in score.criteres
     ]
     analyse.score_global = score.score
     analyse.couverture = score.couverture

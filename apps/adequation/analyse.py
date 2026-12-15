@@ -206,14 +206,18 @@ def critere_experience(offre, profil: ProfilCV, reference: date) -> tuple[Criter
     c.attendu = f"Au moins {_ans(minimum)} an(s)"
     if not profil.source_experience:
         c.etat = A_VERIFIER
-        c.constate = "Aucune date d’expérience exploitable dans le CV ni dans les données déclarées."
+        c.constate = (
+            "Aucune date d’expérience exploitable dans le CV ni dans les données déclarées."
+        )
         return c, None
     res = compute_experience(profil.periodes, reference)
     source = _source_libelle(profil.source_experience)
     c.constate = f"{_fmt_annees(res.annees)} an(s) au {reference:%d/%m/%Y} (source : {source})"
     if maximum is not None and res.annees > maximum:
         # Le maximum n'est jamais pénalisant (substitut possible de l'âge, règle 14, Q4).
-        c.constate += f" ; au-delà du maximum indiqué ({_ans(maximum)} an(s)), sans effet sur la note"
+        c.constate += (
+            f" ; au-delà du maximum indiqué ({_ans(maximum)} an(s)), sans effet sur la note"
+        )
     if res.avertissements:
         c.justification = " ".join(res.avertissements)
     if res.annees >= minimum:
@@ -363,7 +367,11 @@ class Interpretation:
         if cle in self.exigences:
             return True
         offre = self.offre
-        champs = [offre.intitule, offre.secteur, offre.get_fonction_display() if offre.fonction else ""]
+        champs = [
+            offre.intitule,
+            offre.secteur,
+            offre.get_fonction_display() if offre.fonction else "",
+        ]
         champs += list(offre.specialites_acceptees or [])
         if any(cle == _cle(x or "") for x in champs):
             return True
@@ -380,7 +388,8 @@ class Interpretation:
                 (comp, reponses.get(_cle(comp.libelle)), False, "") for comp in self.competences
             ]
             c.attendu = " ; ".join(
-                comp.libelle + (" (souhaitée)" if comp.souhaitee else "") for comp in self.competences
+                comp.libelle + (" (souhaitée)" if comp.souhaitee else "")
+                for comp in self.competences
             )
         elif (self.offre.fiche_de_poste or "").strip():
             items = []
@@ -431,9 +440,7 @@ class Interpretation:
             c.etat, c.note = EVALUE, note
             couvertes = sum(1 for e in c.elements if e["statut"] == "couverte")
             partielles = sum(1 for e in c.elements if e["statut"] == "partielle")
-            c.constate = (
-                f"{couvertes} couverte(s), {partielles} partielle(s) sur {len(c.elements)}"
-            )
+            c.constate = f"{couvertes} couverte(s), {partielles} partielle(s) sur {len(c.elements)}"
             a_verifier = sum(1 for e in c.elements if e["statut"] == A_VERIFIER)
             if a_verifier:
                 c.mention = f"{a_verifier} à vérifier (hors calcul)"

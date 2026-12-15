@@ -190,12 +190,16 @@ class LangueExigee(_Strict):
 class PointFortAdequation(_Strict):
     texte: str = Field(description="Point fort, une phrase courte.")
     critere: CodeCritere
-    competence: str | None = Field(None, description="Libellé de la compétence concernée, s'il y a lieu.")
+    competence: str | None = Field(
+        None, description="Libellé de la compétence concernée, s'il y a lieu."
+    )
     extrait_cv: str = Field(description=_CITATION_CV)
 
 
 class EcartAdequation(_Strict):
-    texte: str = Field(description="Écart, formulé de façon neutre (jamais comme un motif de rejet).")
+    texte: str = Field(
+        description="Écart, formulé de façon neutre (jamais comme un motif de rejet)."
+    )
     critere: CodeCritere
     exigence: str = Field(
         description="Exigence de l'offre concernée : libellé de compétence ou citation de la fiche."

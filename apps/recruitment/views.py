@@ -15,8 +15,8 @@ from django.views.decorators.http import require_GET, require_POST
 from django.views.defaults import permission_denied
 
 from apps.accounts.permissions import DIRECTION_ROLES, role_required
-from apps.audit.models import AuditAction
 from apps.adequation import presenters as adequation_presenters
+from apps.audit.models import AuditAction
 from apps.audit.services import log, log_access_denied, log_consultation, role_required_logged
 from apps.documents.models import Extraction
 from apps.documents.presenters import lecture_context

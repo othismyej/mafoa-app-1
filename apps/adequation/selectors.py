@@ -28,7 +28,9 @@ def annoter_adequation(queryset: QuerySet) -> QuerySet:
     ).annotate(
         # Une analyse en échec ou écartée n'a pas de score (jamais utilisé pour le tri).
         adequation_score=Case(
-            When(adequation_statut=AnalyseAdequation.Statut.TERMINEE, then=F("adequation_score_brut")),
+            When(
+                adequation_statut=AnalyseAdequation.Statut.TERMINEE, then=F("adequation_score_brut")
+            ),
             default=None,
             output_field=IntegerField(),
         )

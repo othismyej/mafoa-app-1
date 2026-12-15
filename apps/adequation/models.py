@@ -50,7 +50,9 @@ class AnalyseAdequation(models.Model):
     attente_lecture = models.BooleanField("en attente de la lecture du CV", default=False)
     score_global = models.PositiveSmallIntegerField("score global", null=True, blank=True)
     couverture = models.PositiveSmallIntegerField("couverture (%)", null=True, blank=True)
-    criteres = models.JSONField("détail par critère", default=list, blank=True, encoder=DjangoJSONEncoder)
+    criteres = models.JSONField(
+        "détail par critère", default=list, blank=True, encoder=DjangoJSONEncoder
+    )
     points_forts = models.JSONField("points forts", default=list, blank=True)
     ecarts = models.JSONField("écarts", default=list, blank=True)
     questions = models.JSONField("questions d'entretien", default=list, blank=True)

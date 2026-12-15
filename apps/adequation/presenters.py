@@ -10,7 +10,13 @@ from ai.client import ia_configuree
 
 from . import calcul, entree
 from .models import AnalyseAdequation
-from .services import MOTIFS, PROMPT_VERSION, delai_limite, derniere_close_par_candidature, est_perimee
+from .services import (
+    MOTIFS,
+    PROMPT_VERSION,
+    delai_limite,
+    derniere_close_par_candidature,
+    est_perimee,
+)
 
 #: Analyses précédentes affichées (repliées) sur la fiche ; au-delà, mention seulement.
 HISTORIQUE = 20
@@ -40,9 +46,7 @@ LIBELLES_CRITERES = {
 MENTIONS = {
     "cv_tronque": _("CV tronqué pour l’analyse."),
     "lecture_peu_fiable": _("Lecture du CV peu fiable : vérifiez le CV dans la visionneuse."),
-    "questions_insuffisantes": _(
-        "Moins de 3 questions d’entretien vérifiables ont été proposées."
-    ),
+    "questions_insuffisantes": _("Moins de 3 questions d’entretien vérifiables ont été proposées."),
     "aucune_exigence": _("Score non calculable : l’offre ne précise aucune exigence."),
 }
 

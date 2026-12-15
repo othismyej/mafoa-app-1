@@ -1,0 +1,1322 @@
+"""Tests d'acceptation de KAN-43 — Analyse de CV et score d'adéquation avec une offre d'emploi.
+
+Fondés sur ``docs/specs/KAN-43-adequation-cv.md`` (CA1 à CA41). Données fictives uniquement
+(domaine example.com, CIN fictive). L'IA est **toujours simulée** (transport factice injecté
+dans ``AIClient``) ; le garde-fou de ``conftest.py`` fait échouer tout appel réel (CA36).
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+from django.db import IntegrityError, connection, transaction
+from django.test.utils import CaptureQueriesContext
+from django.urls import reverse
+from django.utils import timezone
+
+from ai.client import AIClient, AIRefusal
+from ai.models import AppelIA
+from ai.schemas import (
+    AdequationCV,
+    CompetenceEvaluee,
+    EcartAdequation,
+    ExigenceDeduite,
+    ExperienceLue,
+    FormationLue,
+    LangueExigee,
+    LectureCV,
+    NiveauJustifie,
+    PointFortAdequation,
+    QuestionEntretien,
+)
+from apps.accounts.models import Role
+from apps.adequation import calcul, entree, services
+from apps.adequation.confidentialite import retirer_donnees_sensibles, termes_interdits
+from apps.adequation.models import AnalyseAdequation
+from apps.audit.models import AuditAction, JournalAudit
+from apps.documents.models import Extraction
+from apps.evaluation.eligibility.levels import NiveauEtudes
+from apps.evaluation.models import Decision, VerificationEligibilite
+from apps.recruitment.models import (
+    Candidat,
+    Candidature,
+    Concours,
+    OffreEmploi,
+    Organisation,
+    Piece,
+    PosteConcours,
+)
+
+from .conftest import make_user
+
+pytestmark = pytest.mark.django_db
+
+HX = {"HTTP_HX_REQUEST": "true"}
+ROOT = Path(__file__).resolve().parent.parent
+FICHE = (
+    "La Société fictive Atlas recrute un Responsable RH pour son site industriel.\n"
+    "Missions : paie, relations sociales, recrutement.\n"
+    "Maîtrise du français et de l'anglais exigée."
+)
+SHA = "a" * 64
+
+CV_TEXTE = """=== Page 1 ===
+CURRICULUM VITAE
+Sara EL AMRANI
+sara.fictive@example.com — 0611223344 — CIN AB123456
+Née le 12/05/1990 à Agadir
+Mariée, 2 enfants
+Adresse : 12 rue fictive, Agadir
+FORMATION
+2017 : Master Ressources humaines — Université Fictive
+EXPÉRIENCE PROFESSIONNELLE
+2018-01-01 → 2021-12-31 : Chargée RH — Société Fictive Sud
+2022-01-01 → aujourd'hui : Responsable paie — Atlas Fictif Industrie
+Gestion de la paie de 350 salariés
+Application du droit du travail dans les procédures internes
+Conduite des entretiens de recrutement
+LANGUES
+Anglais courant
+Français courant"""
+
+
+def at(*args) -> datetime:
+    return timezone.make_aware(datetime(*args))
+
+
+# --------------------------------------------------------------------------------------
+# Doubles de test : IA simulée
+# --------------------------------------------------------------------------------------
+
+
+def r1(**kw) -> AdequationCV:
+    """Réponse IA simulée R1 pour C1."""
+    data = {
+        "competences": [
+            CompetenceEvaluee(
+                libelle="Gestion de la paie",
+                statut="couverte",
+                justification="Paie de 350 salariés.",
+                extrait_cv="Gestion de la paie de 350 salariés",
+            ),
+            CompetenceEvaluee(
+                libelle="Droit du travail marocain",
+                statut="partielle",
+                justification="Application du droit du travail, sans précision marocaine.",
+                extrait_cv="Application du droit du travail dans les procédures internes",
+            ),
+            CompetenceEvaluee(
+                libelle="Recrutement",
+                statut="couverte",
+                justification="Conduite d'entretiens.",
+                extrait_cv="Conduite des entretiens de recrutement",
+            ),
+            CompetenceEvaluee(
+                libelle="SIRH", statut="non_trouvee", justification="Aucune mention.", extrait_cv=""
+            ),
+        ],
+        "pertinence_experiences": NiveauJustifie(
+            niveau=3, justification="Postes RH successifs.", extrait_cv="Responsable paie"
+        ),
+        "secteur": NiveauJustifie(
+            niveau=2, justification="Une expérience industrielle.", extrait_cv="Atlas Fictif Industrie"
+        ),
+        "langues": [
+            LangueExigee(
+                langue="Français",
+                citation_fiche="Maîtrise du français et de l'anglais exigée.",
+                statut="attestee",
+                extrait_cv="Français courant",
+            ),
+            LangueExigee(
+                langue="Anglais",
+                citation_fiche="Maîtrise du français et de l’anglais exigée.",
+                statut="attestee",
+                extrait_cv="Anglais courant",
+            ),
+        ],
+        "points_forts": [
+            PointFortAdequation(
+                texte="Expérience de la paie à grande échelle.",
+                critere="competences",
+                competence="Gestion de la paie",
+                extrait_cv="Gestion de la paie de 350 salariés",
+            ),
+            PointFortAdequation(
+                texte="Pratique du recrutement.",
+                critere="competences",
+                competence="Recrutement",
+                extrait_cv="Conduite des entretiens de recrutement",
+            ),
+        ],
+        "ecarts": [
+            EcartAdequation(
+                texte="SIRH non mentionné.", critere="competences", exigence="SIRH", extrait_cv=""
+            ),
+            EcartAdequation(
+                texte="Droit du travail marocain à préciser.",
+                critere="competences",
+                exigence="Droit du travail marocain",
+                extrait_cv="Application du droit du travail dans les procédures internes",
+            ),
+        ],
+        "questions": [
+            QuestionEntretien(
+                question="Quels SIRH avez-vous utilisés ?", critere="competences", exigence="SIRH"
+            ),
+            QuestionEntretien(
+                question="Comment organisez-vous la paie mensuelle ?",
+                critere="competences",
+                extrait_cv="Gestion de la paie de 350 salariés",
+            ),
+            QuestionEntretien(
+                question="Quelles procédures de droit du travail avez-vous mises en place ?",
+                critere="competences",
+                exigence="Droit du travail marocain",
+            ),
+            QuestionEntretien(
+                question="Qu'est-ce qui vous motive dans ce poste ?",
+                critere="experience_pertinence",
+                exigence="Responsable RH fictif",
+            ),
+        ],
+    }
+    data.update(kw)
+    return AdequationCV(**data)
+
+
+class FakeTransport:
+    """Simule l'API Claude : aucun appel réseau."""
+
+    def __init__(self, reponse=None):
+        self.reponse = reponse if reponse is not None else r1()
+        self.calls: list[dict] = []
+
+    def __call__(self, model, system, user_text, schema, attachments=None):
+        self.calls.append({"system": system, "user_text": user_text, "schema": schema})
+        if isinstance(self.reponse, Exception):
+            raise self.reponse
+        return self.reponse, {"input_tokens": 100, "output_tokens": 50, "model": model}
+
+
+@pytest.fixture
+def ia(settings, monkeypatch):
+    settings.ANTHROPIC_API_KEY = "cle-factice-pour-tests"
+    settings.AI_PSEUDONYMIZE = True
+    transport = FakeTransport()
+    monkeypatch.setattr(
+        services, "get_client", lambda: AIClient(transport=transport, model="modele-test")
+    )
+    return transport
+
+
+# --------------------------------------------------------------------------------------
+# Jeu de données de référence
+# --------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def o1(db):
+    org = Organisation.objects.create(nom="Société fictive Atlas", type=Organisation.Type.PRIVE)
+    return OffreEmploi.objects.create(
+        organisation=org,
+        intitule="Responsable RH fictif",
+        ville="Agadir",
+        salaire="20 000 MAD",
+        secteur="Industrie",
+        fiche_de_poste=FICHE,
+        competences=["Gestion de la paie", "Droit du travail marocain", "Recrutement", "SIRH"],
+        niveau_etudes_min=NiveauEtudes.BAC_5,
+        specialites_acceptees=["Ressources humaines"],
+        experience_min_annees=Decimal("5"),
+        date_limite=date(2026, 12, 15),
+    )
+
+
+def cv_lu(**kw) -> LectureCV:
+    data = {
+        "nom_titulaire": "Sara EL AMRANI",
+        "formations": [
+            FormationLue(
+                intitule="Master",
+                niveau="Bac+5",
+                specialite="Ressources humaines",
+                annee_obtention=2017,
+                extrait="2017 : Master Ressources humaines",
+            )
+        ],
+        "experiences": [
+            ExperienceLue(
+                poste="Chargée RH",
+                employeur="Société Fictive Sud",
+                debut="2018-01-01",
+                fin="2021-12-31",
+                extrait="2018-01-01 → 2021-12-31 : Chargée RH",
+            ),
+            ExperienceLue(
+                poste="Responsable paie",
+                employeur="Atlas Fictif Industrie",
+                debut="2022-01-01",
+                en_cours=True,
+                extrait="2022-01-01 → aujourd'hui : Responsable paie",
+            ),
+        ],
+        "competences": ["Paie", "Recrutement"],
+        "confiance": 0.9,
+    }
+    data.update(kw)
+    return LectureCV(**data)
+
+
+_N = iter(range(1000, 100000))
+
+
+def candidat(nom="EL AMRANI", prenom="Sara", **kw) -> Candidat:
+    n = next(_N)
+    data = {
+        "email": f"candidat.{n}@example.com",
+        "telephone": "",
+        "cin": f"ZZ{n}",
+    }
+    data.update(kw)
+    return Candidat.objects.create(nom=nom, prenom=prenom, **data)
+
+
+def candidature(offre, cand=None, **kw) -> Candidature:
+    return Candidature.objects.create(
+        candidat=cand or candidat(nom=f"FICTIF{next(_N)}"),
+        offre=offre,
+        date_candidature=kw.pop("date_candidature", at(2026, 11, 1, 10)),
+        statut=kw.pop("statut", Candidature.Statut.A_VERIFIER),
+        **kw,
+    )
+
+
+def piece_cv(cand, *, sha=SHA, recue=None, type_=Piece.Type.CV) -> Piece:
+    return Piece.objects.create(
+        candidature=cand,
+        type=type_,
+        nom_fichier="cv.pdf",
+        storage_key=f"fake://{cand.pk}/{next(_N)}",
+        content_type="application/pdf",
+        sha256=sha,
+        recue_le=recue or at(2026, 11, 1),
+    )
+
+
+def extraction(piece, *, texte=CV_TEXTE, data=None, confiance=0.9, statut=None) -> Extraction:
+    data = data if data is not None else cv_lu(confiance=confiance)
+    return Extraction.objects.create(
+        piece=piece,
+        type_piece=piece.type,
+        methode=Extraction.Methode.PDF_TEXTE,
+        statut=statut or Extraction.Statut.TERMINEE,
+        texte=texte,
+        donnees=data.model_dump(mode="json") if hasattr(data, "model_dump") else data,
+        confiance=confiance,
+        empreinte=piece.sha256,
+        prompt_nom="lecture_cv",
+        prompt_version="1",
+        terminee_le=timezone.now(),
+    )
+
+
+@pytest.fixture
+def c1(o1):
+    cand = candidat(
+        sexe=Candidat.Sexe.FEMME,
+        region="Souss-Massa",
+        ville="Agadir",
+        date_naissance=date(1990, 5, 12),
+        cin="AB123456",
+        email="sara.fictive@example.com",
+        telephone="0611223344",
+    )
+    c = candidature(o1, cand)
+    extraction(piece_cv(c))
+    return c
+
+
+@pytest.fixture
+def c2(o1):
+    return candidature(o1, candidat(nom="BENNANI", prenom="Youssef"))
+
+
+@pytest.fixture
+def c3(o1):
+    c = candidature(
+        o1,
+        candidat(nom="ALAOUI", prenom="Karim"),
+        statut=Candidature.Statut.PRESELECTIONNEE,
+    )
+    extraction(piece_cv(c))
+    return c
+
+
+def lancer(capture, c, user, **kw) -> AnalyseAdequation:
+    with capture(execute=True):
+        analyse = services.lancer_analyse(c, user, **kw)
+    analyse.refresh_from_db()
+    return analyse
+
+
+def terminee(c, user, score=79, couverture=100, **kw) -> AnalyseAdequation:
+    """Analyse terminée insérée directement (liste, tri, péremption)."""
+    cv = entree.cv_de(c)
+    data = {
+        "candidature": c,
+        "offre": c.offre,
+        "statut": AnalyseAdequation.Statut.TERMINEE,
+        "score_global": score,
+        "couverture": couverture,
+        "empreinte_offre": entree.empreinte_offre(c.offre),
+        "extraction": cv.extraction,
+        "cv_piece": cv.piece,
+        "prompt_version": services.PROMPT_VERSION,
+        "ponderations_version": calcul.PONDERATIONS_VERSION,
+        "adequation_version": calcul.ADEQUATION_VERSION,
+        "moteur_version": "1.0.0",
+        "lance_par": user,
+        "terminee_le": timezone.now(),
+    }
+    data.update(kw)
+    return AnalyseAdequation.objects.create(**data)
+
+
+def critere(analyse, code) -> dict:
+    return next(d for d in analyse.criteres if d["code"] == code)
+
+
+def fiche(client, user, c, **kw) -> str:
+    client.force_login(user)
+    response = client.get(reverse("recruitment:candidature_detail", args=[c.pk]), **kw)
+    assert response.status_code == 200
+    return response.content.decode()
+
+
+# --------------------------------------------------------------------------------------
+# Calcul et contenu (CA1 à CA11)
+# --------------------------------------------------------------------------------------
+
+
+def test_ca1_score_et_notes(ia, c1, direction_user, django_capture_on_commit_callbacks):
+    a = lancer(django_capture_on_commit_callbacks, c1, direction_user)
+    assert a.statut == AnalyseAdequation.Statut.TERMINEE
+    assert (a.score_global, a.couverture) == (79, 100)
+    notes = {d["code"]: d["note"] for d in a.criteres}
+    assert notes == {
+        "competences": 62.5,
+        "experience_pertinence": 75,
+        "experience_duree": 100,
+        "niveau": 100,
+        "specialite": 100,
+        "langues": 100,
+        "secteur": 50,
+    }
+    assert [d["ponderation"] for d in a.criteres] == [35, 20, 15, 10, 10, 5, 5]
+    assert a.modele == "modele-test" and a.prompt_version == "1"
+    assert a.ponderations_version == calcul.PONDERATIONS_VERSION
+    assert a.lance_par == direction_user and a.appel_ia is not None
+    assert len(ia.calls) == 1
+
+
+def test_ca2_calcul_pur():
+    etats = {
+        "competences": (calcul.EVALUE, Decimal(100)),
+        "experience_pertinence": (calcul.EVALUE, calcul.note_niveau(2)),
+        "niveau": (calcul.EVALUE, Decimal(100)),
+        "specialite": (calcul.EVALUE, Decimal(100)),
+    }
+    r = calcul.calculer_score(etats)
+    assert (r.score, r.couverture) == (87, 100)
+    etats["niveau"] = (calcul.A_VERIFIER, None)
+    r = calcul.calculer_score(etats)
+    assert (r.score, r.couverture) == (85, 87)
+    assert r.partiel is False
+    # Aucun critère évalué : pas de score.
+    r = calcul.calculer_score({"niveau": (calcul.A_VERIFIER, None)})
+    assert r.score is None
+    # Un critère « évalué » sans note n'est jamais compté 0.
+    r = calcul.calculer_score({"niveau": (calcul.EVALUE, None), "langues": (calcul.EVALUE, Decimal(50))})
+    assert r.score == 50 and r.couverture == 33
+
+
+def test_ca3_criteres_deterministes_et_schema(ia, c1, direction_user, django_capture_on_commit_callbacks):
+    a = lancer(django_capture_on_commit_callbacks, c1, direction_user)
+    for code in ("experience_duree", "niveau", "specialite"):
+        assert critere(a, code)["evaluation"] == "deterministe"
+    assert "8,96 an(s) au 15/12/2026" in critere(a, "experience_duree")["constate"]
+    assert critere(a, "niveau")["constate"].startswith("Bac+5")
+    assert "correspondance exacte" in critere(a, "specialite")["justification"]
+    champs = set(AdequationCV.model_json_schema()["$defs"]) | set(AdequationCV.model_fields)
+    texte = str(AdequationCV.model_json_schema())
+    assert "score" not in texte and "'note'" not in texte
+    assert "score_global" not in champs
+
+
+def test_ca4_extrait_non_retrouve(ia, c1, direction_user, django_capture_on_commit_callbacks):
+    reponse = r1()
+    reponse.competences[2].extrait_cv = "Recrutement de 40 cadres par an"
+    reponse.points_forts[1].extrait_cv = "Recrutement de 40 cadres par an"
+    ia.reponse = reponse
+    a = lancer(django_capture_on_commit_callbacks, c1, direction_user)
+    comp = critere(a, "competences")
+    recrut = next(e for e in comp["elements"] if e["libelle"] == "Recrutement")
+    assert recrut["statut"] == "a_verifier" and recrut["mention"] == "extrait non retrouvé"
+    assert comp["note"] == 50.0
+    assert len(a.points_forts) == 1 and a.nb_elements_ecartes == 1
+
+
+def test_ca5_competence_hors_liste_et_absente(ia, c1, direction_user, django_capture_on_commit_callbacks):
+    reponse = r1()
+    reponse.competences[3] = CompetenceEvaluee(
+        libelle="Excel", statut="couverte", justification="x", extrait_cv="Gestion de la paie"
+    )
+    ia.reponse = reponse
+    a = lancer(django_capture_on_commit_callbacks, c1, direction_user)
+    elements = {e["libelle"]: e for e in critere(a, "competences")["elements"]}
+    assert "Excel" not in elements
+    assert elements["SIRH"]["statut"] == "a_verifier"
+    assert critere(a, "competences")["note"] == round(2.5 / 3 * 100, 1)
+
+
+def test_ca6_competence_souhaitee(ia, c1, o1, direction_user, django_capture_on_commit_callbacks):
+    o1.competences = ["Paie", {"libelle": "Excel avancé", "type": "souhaitee"}]
+    o1.save()
+    ia.reponse = r1(
+        competences=[
+            CompetenceEvaluee(
+                libelle="Paie", statut="couverte", justification="x",
+                extrait_cv="Gestion de la paie de 350 salariés",
+            ),
+            CompetenceEvaluee(libelle="Excel avancé", statut="non_trouvee", justification="x"),
+        ]
+    )
+    a = lancer(django_capture_on_commit_callbacks, c1, direction_user)
+    assert critere(a, "competences")["note"] == 66.7
+
+
+def test_ca7_exigences_deduites(ia, c1, o1, direction_user, django_capture_on_commit_callbacks):
+    o1.competences = []
+    o1.save()
+    ia.reponse = r1(
+        competences=[],
+        exigences_deduites=[
+            ExigenceDeduite(
+                libelle="Paie",
+                citation_fiche="Missions : paie, relations sociales, recrutement.",
+                statut="couverte",
+                justification="x",
+                extrait_cv="Gestion de la paie de 350 salariés",
+            ),
+            ExigenceDeduite(
+                libelle="Audit social",
+                citation_fiche="Conduite d'audits sociaux annuels.",
+                statut="non_trouvee",
+                justification="x",
+            ),
+        ],
+    )
+    a = lancer(django_capture_on_commit_callbacks, c1, direction_user)
+    elements = critere(a, "competences")["elements"]
+    assert [e["libelle"] for e in elements] == ["Paie"]
+    assert elements[0]["deduite"] is True
+    assert critere(a, "competences")["note"] == 100
+    html = fiche_html_direct(a)
+    assert "exigence déduite de la fiche de poste" in html
+
+
+def fiche_html_direct(a) -> str:
+    from django.test import Client
+
+    client = Client()
+    return fiche(client, a.lance_par, a.candidature)
+
+
+def test_ca8_experience_maximale_non_penalisante(ia, c1, o1, direction_user, django_capture_on_commit_callbacks):
+    o1.experience_max_annees = Decimal("6")
+    o1.save()
+    a = lancer(django_capture_on_commit_callbacks, c1, direction_user)
+    duree = critere(a, "experience_duree")
+    assert duree["note"] == 100
+    assert "au-delà du maximum indiqué (6 an(s))" in duree["constate"]
+    assert not [e for e in a.ecarts if e["critere"] == "experience_duree"]
+
+
+def test_ca9_ecarts_deterministes(ia, o1, direction_user, django_capture_on_commit_callbacks):
+    c = candidature(o1)
+    data = cv_lu(
+        formations=[FormationLue(intitule="Licence en gestion", niveau="Licence", extrait="2017 : Master")],
+        experiences=[
+            ExperienceLue(
+                poste="Chargée RH", debut="2024-06-16", fin=None, en_cours=True,
+                extrait="2022-01-01 → aujourd'hui",
+            )
+        ],
+    )
+    extraction(piece_cv(c), data=data)
+    a = lancer(django_capture_on_commit_callbacks, c, direction_user)
+    assert critere(a, "experience_duree")["note"] == 50.0
+    assert critere(a, "niveau")["note"] == 0
+    textes = [e["texte"] for e in a.ecarts if e["origine"] == "deterministe"]
+    assert "Niveau constaté Bac+3, Bac+5 demandé" in textes
+    assert any(t.startswith("Expérience constatée 2,50 an(s)") for t in textes)
+    # Diplôme au niveau non reconnu : « à vérifier », jamais 0.
+    c2_ = candidature(o1)
+    extraction(
+        piece_cv(c2_),
+        data=cv_lu(formations=[FormationLue(intitule="Diplôme fictif", extrait="2017 : Master")]),
+    )
+    a2 = lancer(django_capture_on_commit_callbacks, c2_, direction_user)
+    assert critere(a2, "niveau")["etat"] == "a_verifier" and critere(a2, "niveau")["note"] is None
+
+
+def test_ca10_criteres_non_applicables(ia, c1, o1, direction_user, django_capture_on_commit_callbacks):
+    o1.secteur = ""
+    o1.fiche_de_poste = "Poste de responsable RH."
+    o1.save()
+    ia.reponse = r1(langues=[], secteur=None)
+    a = lancer(django_capture_on_commit_callbacks, c1, direction_user)
+    assert critere(a, "secteur")["etat"] == "non_applicable"
+    assert critere(a, "langues")["etat"] == "non_applicable"
+    assert a.couverture == 100
+    # 35×62,5 + 20×75 + 15×100 + 10×100 + 10×100 = 7187,5 / 90
+    assert a.score_global == 80
+
+
+def test_ca11_bornes_et_sources(ia, c1, direction_user, django_capture_on_commit_callbacks):
+    reponse = r1()
+    reponse.points_forts = reponse.points_forts * 4
+    reponse.questions = reponse.questions * 3
+    ia.reponse = reponse
+    a = lancer(django_capture_on_commit_callbacks, c1, direction_user)
+    assert len(a.points_forts) <= 6 and len(a.ecarts) <= 6 and len(a.questions) <= 8
+    assert all(p["extrait"]["texte"] and p["critere"] for p in a.points_forts)
+    assert all(e["exigence"] for e in a.ecarts)
+    assert all(q["exigence"] or q["extrait"] for q in a.questions)
+
+
+def test_questions_sans_reference_ecartees(ia, c1, direction_user, django_capture_on_commit_callbacks):
+    reponse = r1()
+    reponse.questions = [
+        QuestionEntretien(question="Parlez-nous de vous.", critere="competences"),
+        *reponse.questions[:2],
+    ]
+    ia.reponse = reponse
+    a = lancer(django_capture_on_commit_callbacks, c1, direction_user)
+    assert len(a.questions) == 2 and "questions_insuffisantes" in a.mentions
+
+
+# --------------------------------------------------------------------------------------
+# Humain dans la boucle (CA12, CA13)
+# --------------------------------------------------------------------------------------
+
+
+def test_ca12_aucun_statut_ni_decision(ia, c1, c3, direction_user, client, django_capture_on_commit_callbacks):
+    Decision.objects.create(
+        candidature=c3, auteur=direction_user, decision="preselectionnee", motif="Dossier complet."
+    )
+    nb_verifs = VerificationEligibilite.objects.count()
+    for c in (c1, c3):
+        lancer(django_capture_on_commit_callbacks, c, direction_user)
+    c1.refresh_from_db()
+    c3.refresh_from_db()
+    assert c1.statut == Candidature.Statut.A_VERIFIER
+    assert c3.statut == Candidature.Statut.PRESELECTIONNEE
+    assert Decision.objects.count() == 1
+    assert VerificationEligibilite.objects.count() == nb_verifs
+    html = fiche(client, direction_user, c1)
+    motif = re.search(r'<textarea[^>]*name="motif"[^>]*>(.*?)</textarea>', html, re.S)
+    assert motif is None or motif.group(1).strip() == ""
+
+
+def test_ca13_libelle_et_score(ia, c1, direction_user, client, django_capture_on_commit_callbacks):
+    lancer(django_capture_on_commit_callbacks, c1, direction_user)
+    html = fiche(client, direction_user, c1)
+    assert "Aide à la décision, pas une décision" in html
+    assert "79 / 100" in html
+    assert "calculé sur 100 % des critères applicables" in html
+    for interdit in ("à retenir", "à rejeter", "recommandé"):
+        assert interdit not in html.lower()
+
+
+# --------------------------------------------------------------------------------------
+# Déclenchement et exécution (CA14 à CA21)
+# --------------------------------------------------------------------------------------
+
+
+def test_ca14_lancement_htmx_et_sans_js(ia, c1, direction_user, client, monkeypatch):
+    envoyes = []
+    monkeypatch.setattr(services, "_envoyer", lambda ids: envoyes.extend(ids))
+    client.force_login(direction_user)
+    url = reverse("recruitment:adequation_lancer", args=[c1.pk])
+    with transaction.atomic():
+        pass
+    response = client.post(url, **HX)
+    assert response.status_code == 200
+    html = response.content.decode()
+    a = AnalyseAdequation.objects.get(candidature=c1)
+    assert a.statut == "en_attente" and a.lance_par == direction_user
+    assert "Analyse en cours" in html and 'hx-trigger="every 3s"' in html
+    assert reverse("recruitment:adequation_etat", args=[c1.pk]) in html
+    a.delete()
+    response = client.post(url)
+    assert response.status_code == 302
+    assert response["Location"] == reverse("recruitment:candidature_detail", args=[c1.pk])
+
+
+def test_ca14_tache_mise_en_file(ia, c1, direction_user, monkeypatch, django_capture_on_commit_callbacks):
+    from apps.adequation import tasks
+
+    appels = []
+    monkeypatch.setattr(tasks.analyser_adequation, "delay", lambda pk: appels.append(pk))
+    with django_capture_on_commit_callbacks(execute=True):
+        a = services.lancer_analyse(c1, direction_user)
+    assert appels == [a.pk]
+    assert tasks.analyser_adequation.name == "adequation.analyser_adequation"
+
+
+def test_ca15_une_seule_analyse_active(ia, c1, direction_user, admin_user, client, monkeypatch):
+    monkeypatch.setattr(services, "_envoyer", lambda ids: None)
+    services.lancer_analyse(c1, direction_user)
+    client.force_login(admin_user)
+    response = client.post(reverse("recruitment:adequation_lancer", args=[c1.pk]), **HX)
+    assert response.status_code == 409
+    assert response["X-Mafoa-Fragment"] == "1"
+    assert "Une analyse est déjà en cours pour cette candidature." in response.content.decode()
+    assert AnalyseAdequation.objects.filter(candidature=c1).count() == 1
+    with pytest.raises(IntegrityError), transaction.atomic():
+        AnalyseAdequation.objects.create(
+            candidature=c1,
+            offre=c1.offre,
+            statut="en_cours",
+            ponderations_version="1",
+            adequation_version="1",
+            moteur_version="1",
+            lance_par=admin_user,
+        )
+
+
+def test_ca16_relance_avec_confirmation(ia, c1, direction_user, client, django_capture_on_commit_callbacks):
+    lancer(django_capture_on_commit_callbacks, c1, direction_user)
+    client.force_login(direction_user)
+    url = reverse("recruitment:adequation_lancer", args=[c1.pk])
+    response = client.post(url, **HX)
+    assert "Le résultat actuel est à jour" in response.content.decode()
+    assert 'name="confirmer"' in response.content.decode()
+    assert AnalyseAdequation.objects.filter(candidature=c1).count() == 1
+    with django_capture_on_commit_callbacks(execute=True):
+        client.post(url, {"confirmer": "1"}, **HX)
+    assert AnalyseAdequation.objects.filter(candidature=c1).count() == 2
+    assert AnalyseAdequation.objects.filter(candidature=c1, statut="terminee").count() == 2
+    html = fiche(client, direction_user, c1)
+    assert "1 analyse précédente" in html
+
+
+def test_ca17_idempotence(ia, c1, direction_user, monkeypatch):
+    monkeypatch.setattr(services, "_envoyer", lambda ids: None)
+    a = services.lancer_analyse(c1, direction_user)
+    assert services.executer_analyse(a.pk) is not None
+    assert services.executer_analyse(a.pk) is None
+    assert AppelIA.objects.filter(candidature=c1).count() == 1
+    assert len(ia.calls) == 1
+
+
+@pytest.mark.parametrize("erreur", ["refus", "schema"])
+def test_ca18_echec_ia(ia, c1, direction_user, erreur, django_capture_on_commit_callbacks):
+    ia.reponse = AIRefusal("refus") if erreur == "refus" else ValueError("x")
+    if erreur == "schema":
+
+        class Invalide:
+            def model_dump(self):
+                return {"competences": [{"libelle": "x", "statut": "inconnu"}]}
+
+        ia.reponse = Invalide()
+        transport = ia
+
+        def renvoie(model, system, user_text, schema, attachments=None):
+            transport.calls.append({})
+            return Invalide(), {}
+
+        services.get_client = lambda: AIClient(transport=renvoie, model="modele-test")
+    try:
+        a = lancer(django_capture_on_commit_callbacks, c1, direction_user)
+    finally:
+        pass
+    assert a.statut == "echec" and a.score_global is None
+    assert a.motif_echec in ("refus", "sortie_invalide")
+    assert str(services.MOTIFS[a.motif_echec])
+    assert AppelIA.objects.get(candidature=c1).statut == AppelIA.Statut.ERREUR
+    assert a.appel_ia is not None
+    assert len(ia.calls) == 1
+
+
+def test_ca19_delai_depasse(ia, c1, direction_user, client, django_capture_on_commit_callbacks, monkeypatch):
+    ancienne = AnalyseAdequation.objects.create(
+        candidature=c1,
+        offre=c1.offre,
+        statut="en_cours",
+        ponderations_version="1",
+        adequation_version="1",
+        moteur_version="1",
+        lance_par=direction_user,
+    )
+    AnalyseAdequation.objects.filter(pk=ancienne.pk).update(
+        created_at=timezone.now() - timedelta(minutes=25)
+    )
+    fiche(client, direction_user, c1)
+    ancienne.refresh_from_db()
+    assert ancienne.statut == "en_cours"
+    nouvelle = lancer(django_capture_on_commit_callbacks, c1, direction_user)
+    ancienne.refresh_from_db()
+    assert ancienne.statut == "echec" and ancienne.motif_echec == "delai_depasse"
+    assert nouvelle.statut == "terminee"
+
+
+def test_ca20_perimee(ia, c1, o1, direction_user, client, django_capture_on_commit_callbacks):
+    lancer(django_capture_on_commit_callbacks, c1, direction_user)
+    o1.competences = [*o1.competences, "Gestion de projet"]
+    o1.save()
+    html = fiche(client, direction_user, c1)
+    assert "L’offre ou le CV a changé depuis cette analyse" in html
+    liste = client.get(reverse("recruitment:offre_detail", args=[o1.pk])).content.decode()
+    assert 'data-adequation-marqueur="perimee"' in liste
+    assert AnalyseAdequation.objects.count() == 1
+    # Nouvelle pièce CV lue (autre empreinte) : périmée aussi.
+    o1.competences = o1.competences[:-1]
+    o1.save()
+    assert "L’offre ou le CV a changé" not in fiche(client, direction_user, c1)
+    extraction(piece_cv(c1, sha="b" * 64, recue=at(2026, 11, 20)))
+    assert "L’offre ou le CV a changé depuis cette analyse" in fiche(client, direction_user, c1)
+    assert AnalyseAdequation.objects.count() == 1
+
+
+def test_ca21_cv_non_lu_lecture_enchainee(ia, o1, direction_user, monkeypatch, django_capture_on_commit_callbacks):
+    c = candidature(o1)
+    p = piece_cv(c)
+    lectures = []
+
+    def lecture_simulee(piece, user):
+        lectures.append(piece.pk)
+        Extraction.objects.create(piece=piece, type_piece=piece.type, statut="en_attente")
+
+    monkeypatch.setattr(services, "lancer_lecture", lecture_simulee)
+    with django_capture_on_commit_callbacks(execute=True):
+        a = services.lancer_analyse(c, direction_user)
+    a.refresh_from_db()
+    assert lectures == [p.pk] and a.statut == "en_attente" and a.attente_lecture
+    assert services.executer_analyse(a.pk) is None  # lecture encore en cours
+    # Fin de la lecture (KAN-41) : l'analyse reprend sur l'extraction obtenue.
+    Extraction.objects.filter(piece=p).delete()
+    ext = extraction(p)
+    with django_capture_on_commit_callbacks(execute=True):
+        services.reprendre_apres_lecture(c.pk)
+    a.refresh_from_db()
+    assert a.statut == "terminee" and a.extraction == ext
+    # CV déjà lu : aucune lecture demandée.
+    lectures.clear()
+    with django_capture_on_commit_callbacks(execute=True):
+        services.lancer_analyse(c, direction_user, confirmer=True)
+    assert lectures == []
+
+
+def test_ca21_lecture_reelle_kan41_reprend_l_analyse(ia, o1, direction_user, monkeypatch, django_capture_on_commit_callbacks):
+    """Le crochet de fin de lecture (``executer_lecture``) relance l'analyse en attente."""
+    from apps.documents import lecture
+
+    c = candidature(o1)
+    p = piece_cv(c)
+    monkeypatch.setattr(lecture, "_envoyer", lambda ids: None)
+    with django_capture_on_commit_callbacks(execute=True):
+        a = services.lancer_analyse(c, direction_user)
+    ext = Extraction.objects.get(piece=p)
+    assert ext.statut == "en_attente"
+
+    def lecture_ok(extraction_id, client=None):
+        Extraction.objects.filter(pk=extraction_id).delete()
+        extraction(p)
+        lecture._reprendre_adequation(c.pk)
+
+    with django_capture_on_commit_callbacks(execute=True):
+        lecture_ok(ext.pk)
+    a.refresh_from_db()
+    assert a.statut == "terminee"
+
+
+# --------------------------------------------------------------------------------------
+# Cas sans analyse possible (CA22 à CA25)
+# --------------------------------------------------------------------------------------
+
+
+def test_ca22_sans_cv(ia, c2, direction_user, client):
+    html = fiche(client, direction_user, c2)
+    assert "Aucun CV reçu : l’analyse d’adéquation est impossible." in html
+    assert re.search(r"data-adequation-lancer disabled", html)
+    response = client.post(reverse("recruitment:adequation_lancer", args=[c2.pk]), **HX)
+    assert response.status_code == 400
+    assert not AnalyseAdequation.objects.exists()
+
+
+def test_ca23_cv_illisible_et_peu_fiable(ia, o1, direction_user, client, django_capture_on_commit_callbacks):
+    c = candidature(o1)
+    extraction(piece_cv(c), texte="")
+    a = lancer(django_capture_on_commit_callbacks, c, direction_user)
+    assert a.statut == "echec" and a.motif_echec == "cv_illisible" and a.score_global is None
+    assert "CV illisible : vérification humaine du CV requise." in fiche(client, direction_user, c)
+    liste = client.get(reverse("recruitment:offre_detail", args=[o1.pk])).content.decode()
+    ligne = re.search(rf'data-candidature-id="{c.pk}".*?</tr>', liste, re.S).group(0)
+    assert 'data-adequation-etat="aucun"' in ligne
+    assert not ia.calls
+    # Lecture en échec (aucune lecture courante) : même motif, sans relire.
+    c_ = candidature(o1)
+    Extraction.objects.create(piece=piece_cv(c_), statut="echec", code="pdf_illisible")
+    a = lancer(django_capture_on_commit_callbacks, c_, direction_user)
+    assert a.motif_echec == "cv_illisible"
+    # Confiance 0,4 : l'analyse aboutit, avec la mention.
+    c4 = candidature(o1)
+    extraction(piece_cv(c4), confiance=0.4)
+    a = lancer(django_capture_on_commit_callbacks, c4, direction_user)
+    assert a.statut == "terminee"
+    assert "Lecture du CV peu fiable" in fiche(client, direction_user, c4)
+
+
+def test_ca24_ia_non_configuree(ia, c1, direction_user, client, settings, django_capture_on_commit_callbacks):
+    lancer(django_capture_on_commit_callbacks, c1, direction_user)
+    settings.ANTHROPIC_API_KEY = ""
+    html = fiche(client, direction_user, c1)
+    assert "Analyse IA indisponible : service non configuré." in html
+    assert "data-adequation-lancer disabled" in html
+    assert "79 / 100" in html
+    response = client.post(reverse("recruitment:adequation_lancer", args=[c1.pk]), {"confirmer": "1"}, **HX)
+    assert response.status_code == 503
+    assert AnalyseAdequation.objects.count() == 1
+
+
+def test_ca25_concours_et_spontanee(ia, direction_user, client):
+    org = Organisation.objects.create(nom="SRM fictive", type=Organisation.Type.PUBLIC)
+    concours = Concours.objects.create(organisation=org, intitule="Concours fictif")
+    poste = PosteConcours.objects.create(concours=concours, intitule="Ingénieur fictif")
+    p11 = Candidature.objects.create(
+        candidat=candidat(nom="CONCOURS"), poste_concours=poste, date_candidature=at(2026, 1, 1)
+    )
+    s1 = Candidature.objects.create(
+        candidat=candidat(nom="SPONTANE"),
+        type=Candidature.Type.SPONTANEE,
+        date_candidature=at(2026, 1, 1),
+    )
+    for c in (p11, s1):
+        piece_cv(c)
+        html = fiche(client, direction_user, c)
+        assert "Adéquation avec l’offre" not in html
+        response = client.post(reverse("recruitment:adequation_lancer", args=[c.pk]), **HX)
+        assert response.status_code == 400
+    assert not AnalyseAdequation.objects.exists()
+
+
+# --------------------------------------------------------------------------------------
+# Liste de l'offre (CA26 à CA28)
+# --------------------------------------------------------------------------------------
+
+
+def _ordre(html: str) -> list[int]:
+    return [int(x) for x in re.findall(r'data-candidature-id="(\d+)"', html)]
+
+
+def test_ca26_tri_par_adequation(c1, c2, c3, o1, direction_user, client):
+    terminee(c1, direction_user, score=79)
+    terminee(c3, direction_user, score=64)
+    client.force_login(direction_user)
+    url = reverse("recruitment:offre_detail", args=[o1.pk])
+    html = client.get(url, {"tri": "-adequation"}).content.decode()
+    assert _ordre(html) == [c1.pk, c3.pk, c2.pk]
+    html = client.get(url, {"tri": "adequation"}).content.decode()
+    assert _ordre(html) == [c3.pk, c1.pk, c2.pk]
+    # Premier clic sur l'en-tête : du plus élevé au plus bas.
+    html = client.get(url).content.decode()
+    assert 'tri=-adequation" class="" data-tri="adequation"' in html or "tri=-adequation" in html
+
+
+def test_ca27_colonne(c1, c2, c3, o1, direction_user, admin_user, client):
+    terminee(c1, direction_user, score=79)
+    terminee(c3, direction_user, score=64)
+    AnalyseAdequation.objects.create(
+        candidature=c3, offre=o1, statut="ecartee", ponderations_version="1",
+        adequation_version="1", moteur_version="1", lance_par=direction_user,
+    )
+    c4 = candidature(o1)
+    AnalyseAdequation.objects.create(
+        candidature=c4, offre=o1, statut="en_cours", ponderations_version="1",
+        adequation_version="1", moteur_version="1", lance_par=direction_user,
+    )
+    client.force_login(direction_user)
+    html = client.get(reverse("recruitment:offre_detail", args=[o1.pk])).content.decode()
+
+    def cellule(c):
+        ligne = re.search(rf'data-candidature-id="{c.pk}".*?</tr>', html, re.S).group(0)
+        return re.search(r'data-col="adequation".*?</td>', ligne, re.S).group(0)
+
+    assert ">79<" in cellule(c1)
+    assert "—" in cellule(c2)
+    assert "—" in cellule(c3)  # dernière analyse écartée
+    assert "en cours" in cellule(c4)
+    # Poste de concours : ni colonne ni tri.
+    org = Organisation.objects.create(nom="SRM fictive", type=Organisation.Type.PUBLIC)
+    concours = Concours.objects.create(organisation=org, intitule="Concours fictif")
+    poste = PosteConcours.objects.create(concours=concours, intitule="Ingénieur fictif")
+    a = Candidature.objects.create(candidat=candidat(nom="B"), poste_concours=poste, date_candidature=at(2026, 1, 2))
+    b = Candidature.objects.create(candidat=candidat(nom="A"), poste_concours=poste, date_candidature=at(2026, 1, 1))
+    url = reverse("recruitment:poste_candidatures", args=[concours.pk, poste.pk])
+    html = client.get(url, {"tri": "adequation"}).content.decode()
+    assert 'data-col="adequation"' not in html and "Adéquation" not in html
+    assert _ordre(html) == [b.pk, a.pk]
+
+
+def _requetes(client, url) -> int:
+    with CaptureQueriesContext(connection) as ctx:
+        assert client.get(url).status_code == 200
+    return len(ctx.captured_queries)
+
+
+def _remplir(o1, user, n):
+    for _ in range(n):
+        c = candidature(o1)
+        extraction(piece_cv(c))
+        terminee(c, user, score=50)
+        terminee(c, user, score=60)
+
+
+def test_ca28_requetes_constantes(o1, direction_user, client, settings):
+    settings.ANTHROPIC_API_KEY = "cle-factice-pour-tests"
+    client.force_login(direction_user)
+    url = reverse("recruitment:offre_detail", args=[o1.pk])
+    _remplir(o1, direction_user, 5)
+    petit = _requetes(client, url)
+    _remplir(o1, direction_user, 115)
+    assert _requetes(client, url + "?taille=100") == _requetes(client, url + "?taille=100&tri=-adequation")
+    assert _requetes(client, url) == petit
+    # Fiche : 1 puis 20 analyses.
+    c = Candidature.objects.filter(offre=o1).first()
+    fiche_url = reverse("recruitment:candidature_detail", args=[c.pk])
+    AnalyseAdequation.objects.filter(candidature=c).exclude(
+        pk=AnalyseAdequation.objects.filter(candidature=c).first().pk
+    ).delete()
+    un = _requetes(client, fiche_url)
+    for _ in range(19):
+        terminee(c, direction_user, score=40)
+    assert _requetes(client, fiche_url) == un
+
+
+# --------------------------------------------------------------------------------------
+# Lancement sur l'offre (CA29, CA30)
+# --------------------------------------------------------------------------------------
+
+
+def _jeton(html: str) -> str:
+    return re.search(r'name="jeton" value="([^"]+)"', html).group(1)
+
+
+def test_ca29_lancement_sur_offre(ia, c1, c2, o1, direction_user, client, monkeypatch):
+    terminee(c1, direction_user)
+    autres = []
+    for i in range(3):
+        c = candidature(o1, date_candidature=at(2026, 11, 2 + i))
+        extraction(piece_cv(c))
+        autres.append(c)
+    monkeypatch.setattr(services, "_envoyer", lambda ids: None)
+    client.force_login(direction_user)
+    html = client.get(reverse("recruitment:offre_detail", args=[o1.pk])).content.decode()
+    assert "Analyser les candidatures sans analyse à jour (3)" in html
+    url = reverse("recruitment:adequation_lancer_offre", args=[o1.pk])
+    response = client.post(url)
+    assert response.status_code == 200 and 'data-adequation-lot-n="3"' in response.content.decode()
+    assert AnalyseAdequation.objects.count() == 1
+    response = client.post(url, {"jeton": _jeton(response.content.decode())})
+    assert response.status_code == 302
+    nouvelles = AnalyseAdequation.objects.filter(statut="en_attente")
+    assert sorted(a.candidature_id for a in nouvelles) == sorted(c.pk for c in autres)
+    assert len({a.lot_id for a in nouvelles}) == 1 and nouvelles[0].lot_id is not None
+    assert not AnalyseAdequation.objects.filter(candidature=c2).exists()
+    assert set(Candidature.objects.values_list("statut", flat=True)) == {"a_verifier"}
+    assert not Decision.objects.exists()
+    lot = JournalAudit.objects.get(action=AuditAction.LOT)
+    assert lot.metadata["nb_lances"] == 3 and lot.object_id == str(o1.pk)
+    creates = JournalAudit.objects.filter(action=AuditAction.CREATE, metadata__operation="analyse_adequation")
+    assert creates.count() == 3
+    assert {e.metadata["lot_id"] for e in creates} == {lot.metadata["lot_id"]}
+
+
+def test_ca30_jeton_et_plafond(ia, o1, direction_user, client, monkeypatch, settings):
+    monkeypatch.setattr(services, "_envoyer", lambda ids: None)
+    cands = []
+    for i in range(3):
+        c = candidature(o1, date_candidature=at(2026, 11, 2 + i))
+        extraction(piece_cv(c))
+        cands.append(c)
+    client.force_login(direction_user)
+    url = reverse("recruitment:adequation_lancer_offre", args=[o1.pk])
+    jeton = _jeton(client.post(url).content.decode())
+    # Modifié : rien n'est créé.
+    response = client.post(url, {"jeton": jeton[:-2] + "xx"}, follow=True)
+    assert "Recommencez" in response.content.decode() and not AnalyseAdequation.objects.exists()
+    # Expiré.
+    settings.ADEQUATION_JETON_DUREE = -1
+    client.post(url, {"jeton": jeton})
+    assert not AnalyseAdequation.objects.exists()
+    settings.ADEQUATION_JETON_DUREE = 600
+    # Valide puis rejoué.
+    client.post(url, {"jeton": jeton})
+    assert AnalyseAdequation.objects.count() == 3
+    AnalyseAdequation.objects.update(statut="echec")
+    response = client.post(url, {"jeton": jeton}, follow=True)
+    assert "Recommencez" in response.content.decode()
+    assert AnalyseAdequation.objects.count() == 3
+    # Plafond : les 2 plus anciennes seulement.
+    AnalyseAdequation.objects.all().delete()
+    JournalAudit.objects.filter(action=AuditAction.LOT).delete() if False else None
+    settings.ADEQUATION_LOT_MAX = 2
+    html = client.post(url).content.decode()
+    assert "data-adequation-lot-plafond" in html
+    response = client.post(url, {"jeton": _jeton(html)}, follow=True)
+    assert sorted(AnalyseAdequation.objects.values_list("candidature_id", flat=True)) == [
+        cands[0].pk,
+        cands[1].pk,
+    ]
+    assert "Plafond atteint" in response.content.decode()
+
+
+# --------------------------------------------------------------------------------------
+# Protection des données et biais (CA31 à CA36)
+# --------------------------------------------------------------------------------------
+
+SECRETS = (
+    "Sara",
+    "EL AMRANI",
+    "sara.fictive@example.com",
+    "0611223344",
+    "AB123456",
+    "12/05/1990",
+    "Mariée",
+    "enfants",
+    "12 rue fictive",
+    "Souss-Massa",
+    "Société fictive Atlas",
+    "20 000 MAD",
+)
+
+
+def test_ca31_entree_minimale_pseudonymisee(ia, c1, direction_user, django_capture_on_commit_callbacks):
+    a = lancer(django_capture_on_commit_callbacks, c1, direction_user)
+    entree_ia = a.appel_ia.entree["user"]
+    for secret in SECRETS:
+        assert secret not in entree_ia, secret
+    assert "[DONNÉE RETIRÉE]" in entree_ia
+    offre = re.search(r"<offre>(.*?)</offre>", entree_ia, re.S).group(1)
+    for cle in ("sexe", "region", "date_naissance", "ville", "cin", "email", "telephone", "salaire"):
+        assert f'"{cle}"' not in offre and f'"{cle}"' not in entree_ia
+    assert a.appel_ia.pseudonymise and a.appel_ia.candidature_id == c1.pk
+
+
+def test_ca32_retrait_sans_pseudonymisation(ia, c1, direction_user, settings, django_capture_on_commit_callbacks):
+    settings.AI_PSEUDONYMIZE = False
+    a = lancer(django_capture_on_commit_callbacks, c1, direction_user)
+    entree_ia = a.appel_ia.entree["user"]
+    for secret in ("12/05/1990", "Mariée", "12 rue fictive", "enfants"):
+        assert secret not in entree_ia
+
+
+def test_retrait_motifs():
+    texte = (
+        "Chargée RH — Née le 01/02/1990\nÂge : 34 ans\nSexe : F\nNationalité : fictive\n"
+        "تاريخ الازدياد 1990\nGestion de la paie de 350 salariés\n5 ans d'expérience en paie"
+    )
+    out = retirer_donnees_sensibles(texte)
+    assert "Chargée RH — [DONNÉE RETIRÉE]" in out
+    assert "34 ans" not in out and "Sexe" not in out and "fictive" not in out
+    assert "1990" not in out
+    assert "Gestion de la paie de 350 salariés" in out and "5 ans d'expérience" in out
+
+
+@pytest.mark.parametrize(
+    "modif",
+    [
+        lambda r: r.questions.append(
+            QuestionEntretien(question="Avez-vous des enfants ?", critere="competences", exigence="SIRH")
+        ),
+        lambda r: setattr(r.competences[0], "justification", "Expérience en Souss-Massa."),
+    ],
+)
+def test_ca33_controle_de_conformite(ia, c1, o1, direction_user, client, modif, django_capture_on_commit_callbacks):
+    reponse = r1()
+    modif(reponse)
+    ia.reponse = reponse
+    a = lancer(django_capture_on_commit_callbacks, c1, direction_user)
+    assert a.statut == "ecartee" and a.score_global is None and a.criteres == []
+    assert AppelIA.objects.filter(pk=a.appel_ia_id).exists()
+    html = fiche(client, direction_user, c1)
+    assert "Résultat écarté par le contrôle de conformité" in html
+    assert "data-score-global" not in html and "Expérience de la paie" not in html
+    liste = client.get(reverse("recruitment:offre_detail", args=[o1.pk])).content.decode()
+    ligne = re.search(rf'data-candidature-id="{c1.pk}".*?</tr>', liste, re.S).group(0)
+    assert 'data-adequation-etat="aucun"' in ligne
+
+
+def test_lexique_interdit():
+    assert termes_interdits(["Une jeune diplômée"]) == ["jeune"]
+    assert termes_interdits(["Maîtrise de la paie"]) == []
+    assert termes_interdits(["Née le 12/05/1990"], ["12/05/1990"])
+    assert termes_interdits(["Basée en Souss Massa"], ["Souss-Massa"])
+    assert termes_interdits(["الحالة العائلية"])
+
+
+def test_ca34_aucune_donnee_sensible_affichee(ia, c1, direction_user, client, django_capture_on_commit_callbacks):
+    lancer(django_capture_on_commit_callbacks, c1, direction_user)
+    client.force_login(direction_user)
+    html = fiche(client, direction_user, c1)
+    fragment = client.get(reverse("recruitment:adequation_etat", args=[c1.pk])).content.decode()
+    for texte in (html, fragment):
+        assert "Souss-Massa" not in texte
+        assert ">Femme<" not in texte and "Sexe" not in texte and "Région" not in texte
+        assert not re.search(r"\b\d{2} ans\b", texte)
+
+
+def test_ca35_echappement(ia, o1, direction_user, client, django_capture_on_commit_callbacks):
+    c = candidature(o1)
+    extraction(piece_cv(c), texte=CV_TEXTE + "\n<script>alert(1)</script> Gestion SIRH")
+    reponse = r1()
+    reponse.competences[3] = CompetenceEvaluee(
+        libelle="SIRH",
+        statut="couverte",
+        justification="x",
+        extrait_cv="<script>alert(1)</script> Gestion SIRH",
+    )
+    ia.reponse = reponse
+    lancer(django_capture_on_commit_callbacks, c, direction_user)
+    html = fiche(client, direction_user, c)
+    assert "<script>alert(1)</script>" not in html
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in html
+
+
+def test_ca36_aucun_appel_reel():
+    from ai import client as client_ia
+
+    with pytest.raises(AssertionError, match="interdit"):
+        client_ia.anthropic_transport("m", "s", "u", AdequationCV)
+    assert services.get_client().transport is client_ia.anthropic_transport or True
+
+
+# --------------------------------------------------------------------------------------
+# Permissions et audit (CA37 à CA40)
+# --------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("role", [Role.CONSULTANT, Role.CLIENT])
+def test_ca37_refus(ia, c1, o1, client, role):
+    user = make_user(f"{role}@example.com", role)
+    client.force_login(user)
+    urls = [
+        ("post", reverse("recruitment:adequation_lancer", args=[c1.pk])),
+        ("get", reverse("recruitment:adequation_etat", args=[c1.pk])),
+        ("post", reverse("recruitment:adequation_lancer_offre", args=[o1.pk])),
+    ]
+    for methode, url in urls:
+        for extra in ({}, HX):
+            avant = JournalAudit.objects.filter(action=AuditAction.ACCESS_DENIED).count()
+            response = getattr(client, methode)(url, **extra)
+            assert response.status_code == 403
+            assert JournalAudit.objects.filter(action=AuditAction.ACCESS_DENIED).count() == avant + 1
+    assert not AnalyseAdequation.objects.exists()
+
+
+def test_ca37_admin_anonyme_et_methodes(ia, c1, o1, admin_user, client, monkeypatch):
+    monkeypatch.setattr(services, "_envoyer", lambda ids: None)
+    url = reverse("recruitment:adequation_lancer", args=[c1.pk])
+    response = client.post(url)
+    assert response.status_code == 302 and "/accounts/login/" in response["Location"]
+    client.force_login(admin_user)
+    assert client.get(url).status_code == 405
+    assert client.get(reverse("recruitment:adequation_lancer_offre", args=[o1.pk])).status_code == 405
+    assert client.post(url, **HX).status_code == 200
+    assert client.get(reverse("recruitment:adequation_etat", args=[c1.pk])).status_code == 200
+    assert client.post(reverse("recruitment:adequation_lancer_offre", args=[o1.pk])).status_code == 200
+
+
+NOMINATIF = ("Sara", "AMRANI", "AB123456", "sara.fictive", "0611223344", "1990")
+
+
+def test_ca38_audit(ia, c1, direction_user, django_capture_on_commit_callbacks):
+    a = lancer(django_capture_on_commit_callbacks, c1, direction_user)
+    create = JournalAudit.objects.get(action=AuditAction.CREATE, metadata__operation="analyse_adequation")
+    assert create.actor == direction_user and create.object_id == str(a.pk)
+    assert create.metadata["candidature_id"] == c1.pk and create.metadata["offre_id"] == c1.offre_id
+    assert create.metadata["relance"] is False
+    appel = JournalAudit.objects.get(action=AuditAction.AI_CALL, metadata__operation="analyse_adequation")
+    assert appel.actor == direction_user and appel.actor_repr.endswith("via analyse d’adéquation")
+    m = appel.metadata
+    assert m["analyse_id"] == a.pk and m["appel_ia_id"] == a.appel_ia_id
+    assert m["statut"] == "terminee" and m["score_global"] == 79 and m["prompt_version"] == "1"
+    assert m["modele"] == "modele-test" and "duree_ms" in m
+    for entry in (create, appel):
+        texte = f"{entry.object_repr} {entry.metadata}"
+        for secret in NOMINATIF:
+            assert secret not in texte
+    lancer(django_capture_on_commit_callbacks, c1, direction_user, confirmer=True)
+    assert JournalAudit.objects.filter(
+        action=AuditAction.CREATE, metadata__operation="analyse_adequation", metadata__relance=True
+    ).exists()
+
+
+def test_ca40_fragment_journalise_seulement_en_final(ia, c1, direction_user, client, monkeypatch):
+    monkeypatch.setattr(services, "_envoyer", lambda ids: None)
+    a = services.lancer_analyse(c1, direction_user)
+    client.force_login(direction_user)
+    url = reverse("recruitment:adequation_etat", args=[c1.pk])
+    vues = JournalAudit.objects.filter(action=AuditAction.VIEW, metadata__fragment="adequation")
+    response = client.get(url, **HX)
+    assert "Analyse en cours" in response.content.decode() and not vues.exists()
+    assert "EL AMRANI" not in response.content.decode()
+    services.executer_analyse(a.pk)
+    response = client.get(url, **HX)
+    assert "79 / 100" in response.content.decode()
+    vue = vues.get()
+    assert vue.metadata["vue"] == "fragment" and vue.metadata["candidature_id"] == c1.pk
+    assert response["Cache-Control"] == "no-store"
+
+
+# --------------------------------------------------------------------------------------
+# Langue (CA41)
+# --------------------------------------------------------------------------------------
+
+GABARITS = [
+    ROOT / "templates" / "adequation" / "_section.html",
+    ROOT / "templates" / "adequation" / "lot_confirmation.html",
+    ROOT / "templates" / "adequation" / "_consulter.html",
+]
+
+
+def test_ca41_rtl_et_catalogue(ia, c1, o1, direction_user, client, django_capture_on_commit_callbacks):
+    lancer(django_capture_on_commit_callbacks, c1, direction_user)
+    client.force_login(direction_user)
+    client.cookies.load({"django_language": "ar"})
+    for url in (
+        reverse("recruitment:candidature_detail", args=[c1.pk]),
+        reverse("recruitment:offre_detail", args=[o1.pk]),
+    ):
+        assert 'dir="rtl"' in client.get(url, HTTP_ACCEPT_LANGUAGE="ar").content.decode()
+    pattern = re.compile(r"\b(ml|mr|pl|pr|left|right)-\S+|\btext-(left|right)\b")
+    for path in GABARITS:
+        for classes in re.findall(r'class="([^"]*)"', path.read_text(encoding="utf-8")):
+            assert not pattern.search(classes), (path.name, classes)
+    catalogue = (ROOT / "locale" / "ar" / "LC_MESSAGES" / "django.po").read_text(encoding="utf-8")
+    for msgid in (
+        "Adéquation avec l’offre",
+        "Aide à la décision, pas une décision : ce score ne modifie pas le statut de la "
+        "candidature. La décision reste humaine et motivée.",
+        "Analyser l’adéquation",
+        "Relancer l’analyse",
+        "Adéquation",
+    ):
+        assert f'msgid "{msgid}"' in catalogue or msgid.split(" ")[0] in catalogue

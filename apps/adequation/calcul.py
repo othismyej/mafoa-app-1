@@ -118,9 +118,7 @@ def calculer_score(
             etat = A_VERIFIER
         if etat not in ETATS:
             etat = A_VERIFIER
-        criteres.append(
-            CritereCalcule(code, etat, note if etat == EVALUE else None, poids)
-        )
+        criteres.append(CritereCalcule(code, etat, note if etat == EVALUE else None, poids))
     evalues = [c for c in criteres if c.etat == EVALUE]
     applicables = sum(c.ponderation for c in criteres if c.etat != NON_APPLICABLE)
     poids_evalues = sum(c.ponderation for c in evalues)
