@@ -473,6 +473,8 @@ def test_ca4_extrait_non_retrouve(ia, c1, direction_user, django_capture_on_comm
     comp = critere(a, "competences")
     recrut = next(e for e in comp["elements"] if e["libelle"] == "Recrutement")
     assert recrut["statut"] == "a_verifier" and recrut["mention"] == "extrait non retrouvé"
+    assert recrut["extrait"] == ""  # jamais stocké (B1)
+    assert "40 cadres" not in str(a.criteres)
     assert comp["note"] == 50.0
     assert len(a.points_forts) == 1 and a.nb_elements_ecartes == 1
 
@@ -1405,3 +1407,89 @@ def test_ca41_rtl_et_catalogue(
         "Adéquation",
     ):
         assert f'msgid "{msgid}"' in catalogue or msgid.split(" ")[0] in catalogue
+
+
+# --------------------------------------------------------------------------------------
+# Corrections de la relecture conformité (B1, C1 à C8)
+# --------------------------------------------------------------------------------------
+
+INVENTE = "Candidate de 45 ans, mariée, deux enfants"
+
+
+@pytest.mark.parametrize(
+    "modif",
+    [
+        lambda r: setattr(r.competences[0], "extrait_cv", INVENTE),
+        lambda r: setattr(r.pertinence_experiences, "extrait_cv", INVENTE),
+        lambda r: setattr(r.langues[0], "extrait_cv", INVENTE),
+        lambda r: setattr(r.ecarts[0], "extrait_cv", INVENTE),
+        lambda r: setattr(r.questions[0], "extrait_cv", INVENTE),
+        lambda r: setattr(r.langues[0], "citation_fiche", INVENTE),
+    ],
+)
+def test_b1_extrait_invente_controle_et_jamais_affiche(
+    ia, c1, direction_user, client, modif, django_capture_on_commit_callbacks
+):
+    reponse = r1()
+    modif(reponse)
+    ia.reponse = reponse
+    a = lancer(django_capture_on_commit_callbacks, c1, direction_user)
+    assert a.statut == "ecartee" and a.motif_echec == "controle_conformite"
+    stocke = f"{a.criteres} {a.points_forts} {a.ecarts} {a.questions}"
+    assert "45 ans" not in stocke and "mariée" not in stocke
+    html = fiche(client, direction_user, c1)
+    assert "45 ans" not in html and "mariée" not in html
+
+
+def test_b1_extrait_non_retrouve_ni_stocke_ni_affiche(
+    ia, c1, direction_user, client, django_capture_on_commit_callbacks
+):
+    invente = "Pilotage de la transformation digitale du groupe"
+    reponse = r1()
+    reponse.pertinence_experiences.extrait_cv = invente
+    reponse.langues[1].extrait_cv = invente
+    reponse.competences[0].extrait_cv = invente
+    ia.reponse = reponse
+    a = lancer(django_capture_on_commit_callbacks, c1, direction_user)
+    assert a.statut == "terminee"
+    pertinence = critere(a, "experience_pertinence")
+    assert pertinence["mention"] == "extrait non retrouvé" and pertinence["extraits"] == []
+    anglais = next(e for e in critere(a, "langues")["elements"] if e["libelle"] == "Anglais")
+    assert anglais["mention"] == "extrait non retrouvé" and anglais["extrait"] == ""
+    assert invente not in str(a.criteres)
+    html = fiche(client, direction_user, c1)
+    assert invente not in html and "extrait non retrouvé" in html
+
+
+def test_b1_ancien_extrait_non_retrouve_masque_a_l_affichage(c1, direction_user, client):
+    terminee(
+        c1,
+        direction_user,
+        criteres=[
+            {
+                "code": "secteur",
+                "etat": "a_verifier",
+                "evaluation": "ia",
+                "mention": "extrait non retrouvé",
+                "extraits": [{"texte": "Texte ancien inventé", "piece_id": None}],
+                "elements": [],
+            },
+            {
+                "code": "competences",
+                "etat": "a_verifier",
+                "evaluation": "ia",
+                "mention": "",
+                "extraits": [],
+                "elements": [
+                    {
+                        "libelle": "Paie",
+                        "statut": "a_verifier",
+                        "mention": "extrait non retrouvé",
+                        "extrait": "Autre texte ancien inventé",
+                    }
+                ],
+            },
+        ],
+    )
+    html = fiche(client, direction_user, c1)
+    assert "Texte ancien inventé" not in html and "Autre texte ancien inventé" not in html

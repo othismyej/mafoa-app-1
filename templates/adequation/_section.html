@@ -102,7 +102,7 @@ rafraîchi toutes les 3 s et n'affiche que l'état (aucune donnée du dossier).
         {% endfor %}
       </ul>
       {% endif %}
-      {% for x in d.extraits %}<blockquote class="mt-2 border-s-2 border-ink-300 ps-3 text-xs italic text-ink-700" data-extrait>« {{ x.texte }} »{% if x.piece_id and d.mention != "extrait non retrouvé" %} {% include "adequation/_consulter.html" with piece_id=x.piece_id %}{% endif %}</blockquote>{% endfor %}
+      {% for x in d.extraits %}<blockquote class="mt-2 border-s-2 border-ink-300 ps-3 text-xs italic text-ink-700" data-extrait>« {{ x.texte }} »{% if x.piece_id %} {% include "adequation/_consulter.html" with piece_id=x.piece_id %}{% endif %}</blockquote>{% endfor %}
     </li>
     {% endfor %}
   </ol>

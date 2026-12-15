@@ -314,20 +314,26 @@ class Resultat:
 
 
 def textes_reponse(r: AdequationCV) -> list[str]:
-    """Textes rédigés par l'IA dans la réponse brute, soumis au contrôle de conformité (règle
+    """**Tous** les textes rédigés par l'IA dans la réponse brute (justifications, libellés,
+    extraits du CV, citations de la fiche, exigences), soumis au contrôle de conformité (règle
     37) avant toute vérification : un élément fautif écarte l'analyse même s'il aurait été
-    écarté faute de source."""
+    écarté faute de source, et un extrait inventé ne peut pas échapper au contrôle."""
     out: list[str] = []
-    out += [c.justification for c in r.competences]
+    for c in r.competences:
+        out += [c.libelle, c.justification, c.extrait_cv]
     for d in r.exigences_deduites:
-        out += [d.libelle, d.justification]
+        out += [d.libelle, d.citation_fiche, d.justification, d.extrait_cv]
     for n in (r.pertinence_experiences, r.secteur, r.proximite_specialite):
         if n is not None:
-            out.append(n.justification)
-    out += [lang.langue for lang in r.langues]
-    out += [p.texte for p in r.points_forts]
-    out += [e.texte for e in r.ecarts]
-    out += [q.question for q in r.questions]
+            out += [n.justification, n.extrait_cv]
+    for lang in r.langues:
+        out += [lang.langue, lang.citation_fiche, lang.extrait_cv]
+    for p in r.points_forts:
+        out += [p.texte, p.competence or "", p.extrait_cv]
+    for e in r.ecarts:
+        out += [e.texte, e.exigence, e.extrait_cv]
+    for q in r.questions:
+        out += [q.question, q.exigence, q.extrait_cv]
     return [t for t in out if t]
 
 
@@ -425,8 +431,8 @@ class Interpretation:
             else:
                 el["justification"] = _court(rep.justification)
                 if rep.statut != "non_trouvee" and not self.cv.contient(rep.extrait_cv):
+                    # Extrait non retrouvé : jamais stocké ni affiché (seule la mention reste).
                     el["mention"] = NON_RETROUVE
-                    el["extrait"] = _court(rep.extrait_cv)
                 else:
                     el["statut"] = rep.statut
                     el["extrait"] = _court(rep.extrait_cv) if rep.statut != "non_trouvee" else ""
@@ -455,9 +461,7 @@ class Interpretation:
         c.justification = _court(rep.justification)
         if rep.niveau > 0 and not self.cv.contient(rep.extrait_cv):
             c.etat = A_VERIFIER
-            c.mention = NON_RETROUVE
-            if rep.extrait_cv:
-                c.extraits.append(_extrait(rep.extrait_cv, self.piece_id))
+            c.mention = NON_RETROUVE  # extrait jamais stocké ni affiché
             return c
         c.etat, c.note = EVALUE, calcul.note_niveau(rep.niveau)
         c.constate = f"Niveau {rep.niveau} sur 4"
@@ -489,7 +493,7 @@ class Interpretation:
                 "justification": "",
             }
             if lang.statut == "attestee" and not self.cv.contient(lang.extrait_cv):
-                el["statut"], el["mention"] = A_VERIFIER, NON_RETROUVE
+                el["statut"], el["mention"], el["extrait"] = A_VERIFIER, NON_RETROUVE, ""
             else:
                 evaluables += 1
                 attestees += lang.statut == "attestee"

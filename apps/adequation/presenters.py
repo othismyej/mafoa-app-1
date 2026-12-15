@@ -9,6 +9,7 @@ from django.utils.translation import gettext_lazy as _
 from ai.client import ia_configuree
 
 from . import calcul, entree
+from .analyse import NON_RETROUVE
 from .models import AnalyseAdequation
 from .services import (
     MOTIFS,
@@ -51,8 +52,16 @@ MENTIONS = {
 }
 
 
+def _element(e: dict) -> dict:
+    out = {**e, "statut_label": STATUTS_COMPETENCE.get(e.get("statut"), "—")}
+    if e.get("mention") == NON_RETROUVE:
+        out["extrait"] = ""  # jamais affiché, même enregistré par une version antérieure
+    return out
+
+
 def _critere(d: dict) -> dict:
-    """Critère enregistré → affichage ; valeurs inattendues affichées « — » (jamais d'erreur)."""
+    """Critère enregistré → affichage ; valeurs inattendues affichées « — » (jamais d'erreur).
+    Un extrait non retrouvé n'est jamais affiché (seule la mention l'est)."""
     if not isinstance(d, dict):
         return {"libelle": "—", "etat_label": "—"}
     code = d.get("code")
@@ -61,11 +70,8 @@ def _critere(d: dict) -> dict:
         "libelle": LIBELLES_CRITERES.get(code, d.get("libelle") or "—"),
         "etat_label": ETATS_CRITERE.get(d.get("etat"), "—"),
         "origine_label": ORIGINES.get(d.get("evaluation"), "—"),
-        "elements": [
-            {**e, "statut_label": STATUTS_COMPETENCE.get(e.get("statut"), "—")}
-            for e in (d.get("elements") or [])
-            if isinstance(e, dict)
-        ],
+        "extraits": [] if d.get("mention") == NON_RETROUVE else (d.get("extraits") or []),
+        "elements": [_element(e) for e in (d.get("elements") or []) if isinstance(e, dict)],
     }
 
 

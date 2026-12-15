@@ -206,6 +206,8 @@ Contrôle côté serveur sur chaque vue, y compris les fragments HTMX et les req
     citation de l'offre doit figurer dans la fiche de poste. Un élément dont l'extrait n'est pas
     retrouvé est marqué « extrait non retrouvé » et traité comme à vérifier (critère) ou écarté
     (point fort, écart, question ; compteur « N éléments écartés faute de source vérifiable »).
+    Un extrait non retrouvé n'est **jamais enregistré ni affiché** : seule la mention « extrait
+    non retrouvé » subsiste (texte rédigé par l'IA, potentiellement inventé ou discriminant).
 20. **Points forts** (au plus 6) : chacun = texte court + **extrait du CV** vérifié + exigence
     de l'offre concernée (code du critère et, s'il y a lieu, libellé de la compétence).
 21. **Écarts** (au plus 6) : chacun = texte court + **exigence de l'offre** non ou partiellement
@@ -334,8 +336,9 @@ Contrôle côté serveur sur chaque vue, y compris les fragments HTMX et les req
     mention d'une photo (motifs FR et AR minimaux, liste versionnée, Q14). Puis, si
     `AI_PSEUDONYMIZE` est vrai, la pseudonymisation existante (email, téléphone, CIN, noms connus :
     nom, prénom, « prénom nom », `nom_complet` de l'extraction) est appliquée par `AIClient`.
-37. **Contrôle automatique de la sortie** (déterministe, après validation Pydantic) : les textes
-    produits par l'IA (justifications, points forts, écarts, questions) sont comparés à un
+37. **Contrôle automatique de la sortie** (déterministe, après validation Pydantic) : **tous**
+    les textes produits par l'IA (justifications, libellés, points forts, écarts, questions,
+    exigences, **extraits du CV et citations de la fiche** cités) sont comparés à un
     lexique interdit versionné (au minimum : sexe, genre, homme, femme, âge, âgé, jeune, né le,
     née le, date de naissance, marié, mariée, célibataire, divorcé, veuf, enceinte, grossesse,
     enfant, situation familiale, photo, religion, nationalité, origine, région, handicap, santé ;
