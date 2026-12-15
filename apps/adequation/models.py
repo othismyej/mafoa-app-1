@@ -101,6 +101,9 @@ class AnalyseAdequation(models.Model):
     ponderations_version = models.CharField("version des pondérations", max_length=20)
     adequation_version = models.CharField("version du calcul", max_length=20)
     moteur_version = models.CharField("version du moteur d'éligibilité", max_length=20)
+    #: Version des lexiques de retrait et de contrôle (règles 36, 37, 37 bis) : traçabilité en
+    #: cas de recours ; une analyse faite avec d'anciens lexiques n'est plus « à jour ».
+    lexiques_version = models.CharField("version des lexiques", max_length=20, blank=True)
     lance_par = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         verbose_name="lancée par",

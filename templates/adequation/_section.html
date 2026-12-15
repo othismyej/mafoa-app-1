@@ -138,7 +138,7 @@ rafraîchi toutes les 3 s et n'affiche que l'état (aucune donnée du dossier).
   {% if a.nb_elements_ecartes %}<p class="text-xs text-ink-700" data-elements-ecartes>{% blocktranslate count n=a.nb_elements_ecartes %}{{ n }} élément écarté faute de source vérifiable.{% plural %}{{ n }} éléments écartés faute de source vérifiable.{% endblocktranslate %}</p>{% endif %}
 
   <p class="border-t border-ink-100 pt-3 text-xs text-ink-600" data-adequation-pied>
-    {% blocktranslate with date=a.terminee_le|date:"d/m/Y H:i" qui=a.lance_par modele=a.modele|default:"—" prompt=a.prompt_version pond=a.ponderations_version calc=a.adequation_version %}Analyse du {{ date }}, lancée par {{ qui }} · modèle {{ modele }} · prompt v{{ prompt }} · pondérations v{{ pond }} · calcul v{{ calc }}{% endblocktranslate %}
+    {% blocktranslate with date=a.terminee_le|date:"d/m/Y H:i" qui=a.lance_par modele=a.modele|default:"—" prompt=a.prompt_version pond=a.ponderations_version calc=a.adequation_version lex=a.lexiques_version|default:"—" %}Analyse du {{ date }}, lancée par {{ qui }} · modèle {{ modele }} · prompt v{{ prompt }} · pondérations v{{ pond }} · calcul v{{ calc }} · lexiques v{{ lex }}{% endblocktranslate %}
     {% if a.cv_piece_id %} · {% blocktranslate with n=a.cv_piece_id %}CV pièce n° {{ n }}{% endblocktranslate %}{% if a.cv_pages %} p. {{ a.cv_pages }}{% endif %}{% if a.piece_sha256 %} ({{ a.piece_sha256|slice:":12" }}…){% endif %}{% endif %}
     {% if a.source_experience == "donnees_declarees" %} · {% translate "dates d’expérience : données déclarées" %}{% endif %}
   </p>

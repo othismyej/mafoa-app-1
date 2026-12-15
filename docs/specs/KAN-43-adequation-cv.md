@@ -280,7 +280,8 @@ Contrôle côté serveur sur chaque vue, y compris les fragments HTMX et les req
     seulement à l'écran). Une analyse active depuis plus de 20 minutes est considérée en échec
     « délai dépassé » (statut mis à jour par la tâche ou au prochain lancement, jamais par un
     GET) et n'empêche plus un lancement.
-25. **Relance d'une analyse à jour** (non périmée, même version de prompt et de pondérations) :
+25. **Relance d'une analyse à jour** (non périmée, même version de prompt, de pondérations et
+    de lexiques) :
     confirmation demandée (« Le résultat actuel est à jour ; une nouvelle analyse sera créée et
     remplacera l'affichage. ») ; sans confirmation, rien n'est créé.
 26. **Exécution de la tâche** (idempotente) : si l'analyse n'est plus `en_attente`, la tâche ne
@@ -326,7 +327,8 @@ Contrôle côté serveur sur chaque vue, y compris les fragments HTMX et les req
     `empreinte_offre`, `extraction` (FK `SET_NULL`) et `piece_sha256` du CV utilisé,
     `source_experience` (`cv` / `donnees_declarees`), `appel_ia` (FK `ai.AppelIA`, `SET_NULL`),
     `modele`, `prompt_version`, `ponderations_version`, `adequation_version`,
-    `moteur_version` (moteur d'éligibilité), `lance_par` (FK utilisateur, `PROTECT`),
+    `moteur_version` (moteur d'éligibilité), `lexiques_version` (`LEXIQUES_VERSION` des règles
+    36 à 37 bis, aussi dans l'entrée `ai_call` : traçabilité en cas de recours), `lance_par` (FK utilisateur, `PROTECT`),
     `lot_id` (UUID nul hors lancement sur l'offre), `created_at`, `terminee_le`. Contrainte
     d'unicité partielle : au plus une analyse `en_attente` / `en_cours` par candidature
     (règle 24). Index pour « dernière analyse terminée d'une candidature ».
@@ -350,7 +352,7 @@ Contrôle côté serveur sur chaque vue, y compris les fragments HTMX et les req
     - les points forts, écarts et questions d'entretien, chacun avec sa source (extrait cité
       et / ou exigence) ;
     - le pied : date, lancée par, modèle, version du prompt, version des pondérations, version
-      du calcul ; bandeau « périmée » le cas échéant (règle 27) ;
+      du calcul, version des lexiques ; bandeau « périmée » le cas échéant (règle 27) ;
     - les analyses précédentes repliées (`<details>`) : date, score, statut, versions ;
     - l'état courant : aucun CV / analyse en cours / échec avec motif / écartée / IA non
       configurée, et le bouton de la règle 23 lorsque le lancement est possible.

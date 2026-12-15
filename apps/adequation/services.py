@@ -32,6 +32,7 @@ from apps.recruitment.models import Candidature, OffreEmploi
 from . import calcul, entree
 from .analyse import consigne, contenu_suspect, interpreter, profil_cv, textes_reponse
 from .confidentialite import (
+    LEXIQUES_VERSION,
     retirer_donnees_sensibles,
     termes_interdits,
     valeurs_candidat,
@@ -129,6 +130,7 @@ def a_jour(analyse: AnalyseAdequation | None, empreinte: str, cv: entree.CVUtili
         and not est_perimee(analyse, empreinte, cv)
         and analyse.prompt_version == PROMPT_VERSION
         and analyse.ponderations_version == calcul.PONDERATIONS_VERSION
+        and analyse.lexiques_version == LEXIQUES_VERSION
     )
 
 
@@ -222,6 +224,7 @@ def _creer(
                     adequation_version=calcul.ADEQUATION_VERSION,
                     moteur_version=ENGINE_VERSION,
                     prompt_version=PROMPT_VERSION,
+                    lexiques_version=LEXIQUES_VERSION,
                     lance_par=user,
                     lot_id=lot_id,
                 )
@@ -546,6 +549,7 @@ def _journaliser(analyse: AnalyseAdequation) -> None:
             "modele": analyse.modele,
             "prompt": PROMPT_NOM,
             "prompt_version": analyse.prompt_version,
+            "lexiques_version": analyse.lexiques_version,
             "statut": analyse.statut,
             "motif": analyse.motif_echec,
             "duree_ms": duree,

@@ -381,6 +381,7 @@ def terminee(c, user, score=79, couverture=100, **kw) -> AnalyseAdequation:
         "extraction": cv.extraction,
         "cv_piece": cv.piece,
         "prompt_version": services.PROMPT_VERSION,
+        "lexiques_version": services.LEXIQUES_VERSION,
         "ponderations_version": calcul.PONDERATIONS_VERSION,
         "adequation_version": calcul.ADEQUATION_VERSION,
         "moteur_version": "1.0.0",
@@ -744,6 +745,20 @@ def test_ca16_relance_avec_confirmation(
     assert AnalyseAdequation.objects.filter(candidature=c1, statut="terminee").count() == 2
     html = fiche(client, direction_user, c1)
     assert "1 analyse précédente" in html
+
+
+def test_lexiques_version_enregistree_et_peremption(
+    ia, c1, direction_user, django_capture_on_commit_callbacks
+):
+    a = lancer(django_capture_on_commit_callbacks, c1, direction_user)
+    assert a.lexiques_version == services.LEXIQUES_VERSION == "4"
+    m = JournalAudit.objects.get(action=AuditAction.AI_CALL, metadata__analyse_id=a.pk).metadata
+    assert m["lexiques_version"] == "4"
+    cv = entree.cv_de(c1)
+    assert services.a_jour(a, entree.empreinte_offre(c1.offre), cv)
+    a.lexiques_version = "3"
+    # Lexiques changés : plus « à jour », relance sans confirmation.
+    assert not services.a_jour(a, entree.empreinte_offre(c1.offre), cv)
 
 
 def test_ca17_idempotence(ia, c1, direction_user, monkeypatch):

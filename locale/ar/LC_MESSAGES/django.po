@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-15 23:00+0000\n"
+"POT-Creation-Date: 2026-12-15 23:23+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -139,49 +139,49 @@ msgid ""
 "évalués par l’IA sont à vérifier."
 msgstr ""
 
-#: apps/adequation/services.py:53
+#: apps/adequation/services.py:54
 msgid ""
 "L’analyse d’adéquation ne concerne que les candidatures à une offre d’emploi."
 msgstr ""
 
-#: apps/adequation/services.py:56 templates/adequation/_section.html:20
+#: apps/adequation/services.py:57 templates/adequation/_section.html:20
 #: templates/recruitment/offre_detail.html:67
 msgid "Analyse IA indisponible : service non configuré."
 msgstr ""
 
-#: apps/adequation/services.py:57 templates/adequation/_section.html:23
+#: apps/adequation/services.py:58 templates/adequation/_section.html:23
 msgid "Aucun CV reçu : l’analyse d’adéquation est impossible."
 msgstr ""
 
-#: apps/adequation/services.py:58
+#: apps/adequation/services.py:59
 msgid "Une analyse est déjà en cours pour cette candidature."
 msgstr ""
 
-#: apps/adequation/services.py:61
+#: apps/adequation/services.py:62
 msgid ""
 "Le résultat actuel est à jour ; une nouvelle analyse sera créée et "
 "remplacera l’affichage."
 msgstr ""
 
-#: apps/adequation/services.py:69
+#: apps/adequation/services.py:70
 msgid "CV illisible : vérification humaine du CV requise."
 msgstr ""
 
-#: apps/adequation/services.py:70
+#: apps/adequation/services.py:71
 msgid "Délai dépassé : l’analyse n’a pas abouti ; vous pouvez la relancer."
 msgstr ""
 
-#: apps/adequation/services.py:72
+#: apps/adequation/services.py:73
 msgid ""
 "Résultat écarté par le contrôle de conformité. Relancez l’analyse ; si le "
 "problème persiste, signalez-le à un administrateur."
 msgstr ""
 
-#: apps/adequation/services.py:75
+#: apps/adequation/services.py:76
 msgid "File de traitement indisponible : relancez l’analyse."
 msgstr ""
 
-#: apps/adequation/services.py:77
+#: apps/adequation/services.py:78
 msgid ""
 "L’analyse n’a pas abouti à la suite d’une erreur interne : vous pouvez la "
 "relancer."
@@ -1445,7 +1445,7 @@ msgstr[5] ""
 #, python-format
 msgid ""
 "Analyse du %(date)s, lancée par %(qui)s · modèle %(modele)s · prompt "
-"v%(prompt)s · pondérations v%(pond)s · calcul v%(calc)s"
+"v%(prompt)s · pondérations v%(pond)s · calcul v%(calc)s · lexiques v%(lex)s"
 msgstr ""
 
 #: templates/adequation/_section.html:142
