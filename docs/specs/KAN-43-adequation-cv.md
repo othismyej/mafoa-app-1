@@ -416,13 +416,26 @@ Contrôle côté serveur sur chaque vue, y compris les fragments HTMX et les req
     « 10 ans d'expérience ») ; équivalents AR de base et anglais de base : married, kid(s),
     child / children, years old, female, male) et aux valeurs propres au candidat (libellé de
     son sexe, sa région, sa date de naissance sous les formats JJ/MM/AAAA et AAAA-MM-JJ).
+    Depuis la v4 des lexiques, le lexique de sortie (`LEXIQUE_SORTIE`) est **l'union** des
+    catégories du contrôle de l'offre (`CATEGORIES`, règle 37 bis : musulmane, juive, chrétien,
+    pratiquant, voile, hijab, woman / women / man / men, wife / husband, mother / father,
+    pregnant, aged, young, nationality, naissance, épouse, conjoint, maman, single…) et de
+    termes propres à la sortie (région, santé, handicap, date de naissance) ; il reconnaît
+    aussi l'âge en lettres (« trente ans ») et l'**année de naissance** (« né après 1995 »,
+    « née en 1995 », « année de naissance »). La comparaison ignore les césures : trait
+    d'union conditionnel (U+00AD) supprimé, tiret entre deux lettres supprimé **et** remplacé
+    par un blanc (« fé-minin » et « mère-enfant » sont tous deux reconnus).
     **Exemption** : seules les expressions d'une **liste blanche fermée** et non
-    discriminante (`LISTE_BLANCHE`, v3 des lexiques) ne sont pas retenues, qu'elles figurent
+    discriminante (`LISTE_BLANCHE`, v4 des lexiques) ne sont pas retenues, qu'elles figurent
     ou non dans l'offre : « santé publique », « secteur de la santé », « santé et sécurité »,
     « santé au travail » (domaine d'activité, jamais l'état de santé d'une personne),
     « jeune diplômé » (au sens **niveau d'expérience** : premier emploi après le diplôme,
     jamais un âge ; « jeune diplômée » n'est pas exemptée), « famille de produits », « famille
-    professionnelle », « société mère », « ateliers pour enfants », « auprès des enfants »…
+    professionnelle », « société mère », « ateliers pour enfants », « auprès des enfants »,
+    formules épicènes « candidats et candidates » / « candidat(e)s », « ce genre de », « en
+    tout genre », « d'origine animale / végétale », « retouche photo », « studio photo »,
+    « sage-femme »… (limite documentée : une offre de photographe qui n'écrit que « photo »
+    voit ce segment retiré ; « photographe » n'est jamais visé).
     La liste ne contient **jamais** de terme de sexe ou genre, situation matrimoniale ou
     familiale, religion, nationalité ou origine, âge (« NN ans », « âgé », « moins de 30 ans »),
     grossesse, photo ou apparence : un terme repris de l'offre (« profil féminin souhaité »)
@@ -435,9 +448,19 @@ Contrôle côté serveur sur chaque vue, y compris les fragments HTMX et les req
 37 bis. **Contrôle de l'offre avant envoi** (déterministe, même famille de lexique, liste
     blanche comprise) : l'intitulé, la fonction, le secteur, la fiche de poste, les compétences
     et les spécialités de l'offre sont analysés avec un lexique d'exigences discriminatoires
-    (`LEXIQUE_OFFRE` : sexe / genre, situation matrimoniale ou familiale, religion, nationalité
-    ou origine, âge — « âgé », « jeune », « moins de 30 ans », « 25 ans maximum », « entre 25 et
-    35 ans », jamais une durée d'expérience —, grossesse, photo ou apparence). Chaque segment
+    (`CATEGORIES`, alias `LEXIQUE_OFFRE`, termes et motifs) : **sexe / genre** (« réservé aux
+    candidates », « ouvert aux dames », women / men / lady only…), **situation matrimoniale ou
+    familiale** (« sans contraintes / charges familiales », épouse, conjoint, maman, single,
+    unmarried…), **religion** (voile, hijab, pratiquant…), **nationalité ou origine**
+    (« Marocain uniquement »…), **région** (« issu de / résidant dans la région », « candidats de
+    la région uniquement » ; jamais la ville du poste ni un intitulé « Directeur région Sud »),
+    **âge** (« âgé », « jeune », « young », « aged », « under 30 », « moins de 30 ans » ou « de
+    trente ans », « 25 ans maximum », « entre 25 et 35 ans », **année de naissance** : « né
+    après 1995 », « née en 1995 ou après », « né(e) entre 1990 et 2000 », « nés après le 1er
+    janvier 1990 » ; jamais une durée : « plus de 20 ans d'expérience », « 20 ans minimum »
+    après « Expérience »), **grossesse**, **photo ou apparence** (« bonne présentation »,
+    « belle prestance », « physique avantageux »…), **santé / handicap** (« en bonne santé »,
+    « sans handicap », « apte physiquement »). Chaque segment
     discriminant (phrase, proposition entre virgules, élément de liste) est remplacé par
     « [exigence non prise en compte] » dans ce qui est envoyé à l'IA ; une compétence ou une
     spécialité discriminante est supprimée (jamais notée, jamais « absente de la réponse »).

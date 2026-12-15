@@ -1777,7 +1777,7 @@ def test_c2_retrait_des_lacunes(texte, garde, retire):
 def test_c3_lexique_v2(texte, terme):
     from apps.adequation.confidentialite import LEXIQUES_VERSION
 
-    assert LEXIQUES_VERSION == "3"
+    assert LEXIQUES_VERSION == "4"
     assert terme in termes_interdits([texte])
 
 
@@ -1808,7 +1808,7 @@ def test_c3_liste_blanche_fermee():
     assert termes_interdits(["Gestion d'une famille de produits."]) == []
     assert termes_interdits(["Expérience dans le secteur de la santé."]) == []
     # Terme isolé ou hors expression : toujours retenu.
-    assert termes_interdits(["Bonne santé apparente."]) == ["sante"]
+    assert "sante" in termes_interdits(["Bonne santé apparente."])
     assert termes_interdits(["Une jeune candidate."]) == ["jeune"]
     assert termes_interdits(["Une jeune diplômée."]) == ["jeune"]
     assert termes_interdits(["Santé publique ; candidate de 34 ans"]) == ["âge (NN ans)"]
@@ -1825,17 +1825,147 @@ def test_b2_liste_blanche_sans_terme_discriminant():
         "age",
         "grossesse",
         "apparence",
+        "region",
+        "sante",
     }
     # Seuls les mots documentés (« famille de produits », « société mère », « ateliers pour
-    # enfants », « jeune diplômé ») figurent dans la liste blanche ; aucun terme de sexe,
-    # situation matrimoniale, religion, nationalité, grossesse ou apparence.
-    toleres = {"famille", "familles", "mere", "enfant", "enfants", "jeune", "jeunes"}
+    # enfants », « jeune diplômé », « candidats et candidates », « ce genre de », « d'origine
+    # animale », « retouche photo », « sage-femme ») figurent dans la liste blanche ; aucun
+    # terme de situation matrimoniale, religion, grossesse ni d'âge.
+    toleres = {
+        "famille",
+        "familles",
+        "mere",
+        "enfant",
+        "enfants",
+        "jeune",
+        "jeunes",
+        "candidates",
+        "genre",
+        "origine",
+        "photo",
+        "femme",
+        "femmes",
+    }
     termes = {t for liste in LEXIQUE_OFFRE.values() for t in liste}
     for expression in LISTE_BLANCHE:
         assert expression == normaliser(expression), expression
         mots = set(expression.split())
         assert not (mots & termes) - toleres, expression
-        assert not mots & {"marie", "mariee", "celibataire", "femme", "homme", "age", "agee"}
+        assert not mots & {"marie", "mariee", "celibataire", "homme", "age", "agee", "religion"}
+
+
+@pytest.mark.parametrize(
+    ("texte", "categorie"),
+    [
+        # B2-ter : âge par année de naissance, âge en lettres
+        ("Né après 1995.", "age"),
+        ("Née en 1995 ou après.", "age"),
+        ("Né(e) entre 1990 et 2000.", "age"),
+        ("Nés après le 1er janvier 1990.", "age"),
+        ("Moins de trente ans.", "age"),
+        ("Under 30.", "age"),
+        ("Aged 25 to 35.", "age"),
+        ("Young and dynamic.", "age"),
+        # sexe
+        ("Réservé aux candidates.", "sexe"),
+        ("Ouvert aux dames.", "sexe"),
+        ("Women only.", "sexe"),
+        ("Men only.", "sexe"),
+        ("Lady only.", "sexe"),
+        ("Profil fémi\u00adnin.", "sexe"),
+        ("Profil fé-minin.", "sexe"),
+        # famille
+        ("Sans contraintes familiales.", "famille"),
+        ("Sans charge familiale.", "famille"),
+        ("Épouse acceptant les déplacements.", "famille"),
+        ("Maman exclue.", "famille"),
+        ("Single preferred.", "famille"),
+        ("Unmarried.", "famille"),
+        # nationalité, région, religion
+        ("Marocain uniquement.", "nationalite"),
+        ("Issu de la région.", "region"),
+        ("Résidant dans la région.", "region"),
+        ("Candidats de la région uniquement.", "region"),
+        ("Port du voile interdit.", "religion"),
+        ("Sans hijab.", "religion"),
+        # apparence, santé
+        ("Bonne présentation exigée.", "apparence"),
+        ("Belle prestance.", "apparence"),
+        ("Physique avantageux.", "apparence"),
+        ("En bonne santé.", "sante"),
+        ("Sans handicap.", "sante"),
+        ("Apte physiquement.", "sante"),
+    ],
+)
+def test_b2_ter_offre_categories(texte, categorie):
+    from apps.adequation.confidentialite import (
+        categories_discriminatoires,
+        retirer_exigences_discriminatoires,
+    )
+
+    assert categorie in categories_discriminatoires(texte)
+    _, retire = retirer_exigences_discriminatoires(texte)
+    assert retire
+
+
+@pytest.mark.parametrize(
+    "texte",
+    [
+        "Plus de 20 ans d'expérience.",
+        "Moins de 30 ans d'ancienneté dans le poste",
+        "Ouvert aux candidats et candidates.",
+        "Candidat(e)s motivé(e)s.",
+        "Directeur région Sud",
+        "Poste basé à Laâyoune, région de Laâyoune-Sakia El Hamra.",
+        "Produits d'origine animale.",
+        "Fournitures en tout genre.",
+        "Ce genre de dossier.",
+        "Retouche photo et mise en page.",
+        "Sage-femme diplômée d'État.",
+        "Entreprise familiale.",
+        "Action conjointe avec la DRH.",
+        "Bac+5 obtenu en 2015.",
+    ],
+)
+def test_b2_ter_offre_neutre(texte):
+    from apps.adequation.confidentialite import categories_discriminatoires
+
+    assert categories_discriminatoires(texte) == []
+
+
+@pytest.mark.parametrize(
+    "texte",
+    [
+        "Né après 1995 : non démontré",
+        "Née en 1995",
+        "Quelle est votre année de naissance ?",
+        "Candidate musulmane pratiquante",
+        "Candidate juive",
+        "Profil chrétien",
+        "Women preferred",
+        "His wife works here",
+        "Mother of two",
+        "Pregnant",
+        "Aged 34",
+        "Nationality: fictive",
+        "Profil fé-minin",
+        "Profil fémi\u00adnin",
+        "Moins de trente ans",
+        "Issu de la région",
+        "Sans handicap",
+    ],
+)
+def test_b2_ter_sortie_retenue(texte):
+    assert termes_interdits([texte]), texte
+
+
+def test_b2_ter_lexique_de_sortie_union():
+    from apps.adequation.confidentialite import CATEGORIES, LEXIQUE_SORTIE, SORTIE_SEULEMENT
+
+    for termes in CATEGORIES.values():
+        assert set(termes) <= set(LEXIQUE_SORTIE)
+    assert set(SORTIE_SEULEMENT) <= set(LEXIQUE_SORTIE)
 
 
 OFFRES_DISCRIMINATOIRES = [

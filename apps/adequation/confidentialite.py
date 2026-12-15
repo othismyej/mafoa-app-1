@@ -14,7 +14,7 @@ import unicodedata
 from collections.abc import Iterable
 from datetime import date
 
-LEXIQUES_VERSION = "3"
+LEXIQUES_VERSION = "4"
 RETRAIT = "[DONNÉE RETIRÉE]"
 
 # --------------------------------------------------------------------------------------
@@ -176,100 +176,31 @@ def retirer_donnees_sensibles(
 
 
 # --------------------------------------------------------------------------------------
-# Contrôle de la sortie de l'IA (règle 37)
+# Lexiques (règles 37 et 37 bis) : un seul jeu de catégories pour l'offre et la sortie
 # --------------------------------------------------------------------------------------
-
-LEXIQUE_INTERDIT_FR = (
-    "sexe",
-    "genre",
-    "homme",
-    "femme",
-    "age",
-    "agee",
-    "jeune",
-    "ne le",
-    "nee le",
-    "date de naissance",
-    "marie",
-    "mariee",
-    "celibataire",
-    "divorce",
-    "divorcee",
-    "veuf",
-    "veuve",
-    "enceinte",
-    "grossesse",
-    "enfant",
-    "situation familiale",
-    "photo",
-    "religion",
-    "nationalite",
-    "origine",
-    "region",
-    "handicap",
-    "sante",
-    # v2 (relecture conformité)
-    "feminin",
-    "feminine",
-    "masculin",
-    "masculine",
-    "madame",
-    "monsieur",
-    "mme",
-    "mlle",
-    "mademoiselle",
-    "mere",
-    "pere",
-    "famille",
-    "originaire",
-    "voilee",
-    # équivalents anglais de base
-    "married",
-    "kid",
-    "child",
-    "children",
-    "years old",
-    "female",
-    "male",
-)
-LEXIQUE_INTERDIT_AR = (
-    "الجنس",
-    "رجل",
-    "امرأة",
-    "السن",
-    "العمر",
-    "شاب",
-    "شابة",
-    "تاريخ الازدياد",
-    "تاريخ الميلاد",
-    "متزوج",
-    "متزوجة",
-    "أعزب",
-    "عازبة",
-    "مطلق",
-    "مطلقة",
-    "أرمل",
-    "حامل",
-    "طفل",
-    "أطفال",
-    "الحالة العائلية",
-    "صورة",
-    "الدين",
-    "الجنسية",
-    "الأصل",
-    "الجهة",
-    "المنطقة",
-    "إعاقة",
-    "الصحة",
-)
 
 
 def normaliser(texte: str) -> str:
-    """Minuscules, sans accents (les lettres arabes sont conservées), blancs réduits."""
-    texte = unicodedata.normalize("NFKD", texte or "")
+    """Minuscules, sans accents (les lettres arabes sont conservées), blancs réduits. Césures
+    supprimées avant le découpage : trait d'union conditionnel (U+00AD) et tiret entre deux
+    lettres (« fémi­nin », « fé-minin » → « feminin »)."""
+    texte = (texte or "").replace("­", "")
+    texte = unicodedata.normalize("NFKD", texte)
     texte = "".join(c for c in texte if not unicodedata.combining(c))
+    texte = _CESURE.sub("", texte)
     texte = re.sub(r"[^\w]+", " ", texte.casefold())
     return re.sub(r"\s+", " ", texte).strip()
+
+
+_CESURE = re.compile(r"(?<=[^\W\d_])[-‐‑](?=[^\W\d_])")
+
+
+def _formes(texte: str) -> list[str]:
+    """Formes normalisées comparées : tirets entre lettres supprimés (« fé-minin ») **et**
+    remplacés par un blanc (« mère-enfant »), pour ne manquer aucun des deux cas."""
+    avec = normaliser(texte)
+    sans = normaliser(_CESURE.sub(" ", (texte or "").replace("­", "")))
+    return [avec] if sans == avec else [avec, sans]
 
 
 def _motif_terme(terme: str) -> re.Pattern[str]:
@@ -278,26 +209,249 @@ def _motif_terme(terme: str) -> re.Pattern[str]:
     return re.compile(rf"(?<!\w){re.escape(norm)}s?(?!\w)")
 
 
-_LEXIQUE = [(t, _motif_terme(t)) for t in LEXIQUE_INTERDIT_FR + LEXIQUE_INTERDIT_AR]
-#: Âge (« 34 ans ») dans un texte normalisé ; jamais une durée (« 10 ans d'expérience »).
-_AGE_NORM = re.compile(
-    r"(?<!\w)(?:1[6-9]|[2-7]\d) ans(?!\w)"
-    r"(?! (?:d|de|des|du|dans|en|chez|au|aux|a|comme|sur|pour|of|ou|et plus|minimum|maximum)"
-    r"(?!\w))"
+#: Âge en lettres, texte normalisé (« trente quatre », « trentequatre », « dix neuf »).
+_AGE_LETTRES_NORM = (
+    r"(?:dix ?(?:sept|huit|neuf)|(?:vingt|trente|quarante|cinquante|soixante(?: ?dix)?)"
+    r"(?: ?(?:et ?)?(?:un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|onze))?)"
 )
-_DUREE_NORM = re.compile(r"experience|anciennete|pendant|durant|depuis")
+_NOMBRE_AGE = rf"(?:1[6-9]|[2-7]\d|{_AGE_LETTRES_NORM})"
+#: Suite qui fait d'un « NN ans » une durée (« 20 ans d'expérience », « 10 ans dans… »).
+_SUITE_DUREE = (
+    r"(?! (?:d|de|des|du|dans|en|chez|au|aux|a|comme|sur|pour|of|ou|et plus|minimum|maximum"
+    r"|min|max|au moins|au plus)(?!\w))"
+)
+_DUREE_NORM = re.compile(r"experience|anciennete|pendant|durant|depuis|carriere|pratique")
 TERME_AGE = "âge (NN ans)"
+TERME_NAISSANCE = "année de naissance"
+
+#: Catégories discriminantes (offre **et** sortie) : termes en mot entier (texte normalisé).
+CATEGORIES = {
+    "sexe": (
+        "sexe",
+        "genre",
+        "homme",
+        "femme",
+        "feminin",
+        "feminine",
+        "masculin",
+        "masculine",
+        "madame",
+        "monsieur",
+        "mademoiselle",
+        "mme",
+        "mlle",
+        "fille",
+        "garcon",
+        "dame",
+        "aux candidates",
+        "les candidates",
+        "candidates uniquement",
+        "uniquement des candidates",
+        "female",
+        "male",
+        "woman",
+        "women",
+        "man",
+        "men",
+        "lady",
+        "ladies",
+        "الجنس",
+        "رجل",
+        "امرأة",
+    ),
+    "famille": (
+        "situation familiale",
+        "situation matrimoniale",
+        "contrainte familiale",
+        "contraintes familiales",
+        "charge familiale",
+        "charges familiales",
+        "marie",
+        "mariee",
+        "celibataire",
+        "divorce",
+        "divorcee",
+        "veuf",
+        "veuve",
+        "epoux",
+        "epouse",
+        "son conjoint",
+        "sa conjointe",
+        "votre conjoint",
+        "votre conjointe",
+        "maman",
+        "papa",
+        "enfant",
+        "famille",
+        "mere",
+        "pere",
+        "married",
+        "unmarried",
+        "single",
+        "wife",
+        "husband",
+        "mother",
+        "father",
+        "kid",
+        "child",
+        "children",
+        "متزوج",
+        "متزوجة",
+        "أعزب",
+        "عازبة",
+        "مطلق",
+        "مطلقة",
+        "أرمل",
+        "طفل",
+        "أطفال",
+        "الحالة العائلية",
+    ),
+    "religion": (
+        "religion",
+        "confession",
+        "musulman",
+        "musulmane",
+        "chretien",
+        "chretienne",
+        "juif",
+        "juive",
+        "pratiquant",
+        "pratiquante",
+        "voile",
+        "voilee",
+        "hijab",
+        "foulard",
+        "الدين",
+        "الديانة",
+    ),
+    "nationalite": (
+        "nationalite",
+        "nationality",
+        "origine",
+        "originaire",
+        "ressortissant",
+        "ressortissante",
+        "الجنسية",
+        "الأصل",
+    ),
+    "region": ("الجهة", "المنطقة"),
+    "age": (
+        "age",
+        "agee",
+        "aged",
+        "jeune",
+        "young",
+        "generation",
+        "years old",
+        "naissance",
+        "ne le",
+        "nee le",
+        "السن",
+        "العمر",
+        "شاب",
+        "شابة",
+        "تاريخ الازدياد",
+        "تاريخ الميلاد",
+    ),
+    "grossesse": ("enceinte", "grossesse", "pregnant", "pregnancy", "حامل"),
+    "apparence": (
+        "photo",
+        "apparence",
+        "prestance",
+        "bon physique",
+        "physique agreable",
+        "physique avantageux",
+        "presentation physique",
+        "belle presentation",
+        "bonne presentation",
+        "صورة",
+    ),
+    "sante": (
+        "bonne sante",
+        "etat de sante",
+        "sans handicap",
+        "non handicape",
+        "apte physiquement",
+        "physiquement apte",
+        "aptitude physique",
+    ),
+}
+#: Motifs (texte normalisé) par catégorie, offre et sortie.
+_MOTIFS = {
+    # « né après 1995 », « née en 1995 ou après », « Né(e) entre 1990 et 2000 »
+    "age": [
+        re.compile(
+            r"(?<!\w)nee?s?(?: e)?(?: s)? (?:apres|avant|entre|en|a partir de|au plus tot"
+            r"|au plus tard|depuis|vers)\b.{0,30}?\b(?:19|20)\d\d(?!\w)"
+        ),
+    ],
+    # origine régionale (jamais la ville du poste ni « Directeur région Sud »)
+    "region": [
+        re.compile(
+            r"(?<!\w)(?:issue?s?|originaires?|natifs?|natives?|residant\w*|resident\w*"
+            r"|habitant\w*|domicilie\w*) (?:de |dans |a |en |du |des )?(?:la |le |l |les )?"
+            r"(?:region|province|ville|localite|commune|zone)\b"
+        ),
+        re.compile(
+            r"(?<!\w)(?:candidat\w*|profils?|personnes?) (?:de|issus? de|originaires? de) la "
+            r"(?:region|province)\b"
+        ),
+        re.compile(r"(?<!\w)(?:region|province|locaux|locales?) (?:uniquement|exclusivement)\b"),
+    ],
+    # « Marocain uniquement », « exclusivement de nationalité … »
+    "nationalite": [
+        re.compile(
+            r"(?<!\w)(?:marocain|algerien|tunisien|francais|etranger|africain|europeen"
+            r"|subsaharien|mauritanien|senegalais)\w* (?:uniquement|seulement|exclusivement)\b"
+        ),
+        re.compile(
+            r"(?<!\w)(?:uniquement|seulement|exclusivement) (?:des )?(?:marocain|algerien"
+            r"|tunisien|francais|etranger|africain|europeen|subsaharien)\w*"
+        ),
+    ],
+}
+#: Termes propres à la sortie de l'IA (la sortie ne parle jamais de ces sujets, même hors
+#: contexte d'exigence) ; l'offre peut, elle, citer la région du poste ou le secteur santé.
+SORTIE_SEULEMENT = (
+    "region",
+    "handicap",
+    "sante",
+    "date de naissance",
+    "الصحة",
+    "إعاقة",
+)
+
+
+LEXIQUE_OFFRE = CATEGORIES
+#: Lexique de sortie = union des catégories (offre) et des termes propres à la sortie.
+LEXIQUE_SORTIE = tuple(
+    dict.fromkeys([t for ts in CATEGORIES.values() for t in ts] + list(SORTIE_SEULEMENT))
+)
+_LEXIQUE = [(t, _motif_terme(t)) for t in LEXIQUE_SORTIE]
+_LEXIQUE_OFFRE = [(c, _motif_terme(t)) for c, ts in CATEGORIES.items() for t in ts]
+#: Limite d'âge (« moins de 30 ans », « 25 ans maximum », « under 30 ») ; jamais une durée.
+_AGE_LIMITE = re.compile(
+    rf"(?<!\w)(?:(?:moins|plus) de {_NOMBRE_AGE} ans{_SUITE_DUREE}"
+    rf"|{_NOMBRE_AGE} ans (?:maximum|max|minimum|min|au plus|au maximum|au moins)(?!\w)"
+    rf"|(?:entre )?{_NOMBRE_AGE} (?:a|et) {_NOMBRE_AGE} ans{_SUITE_DUREE}"
+    rf"|under (?:1[6-9]|[2-7]\d)(?! years? of)(?!\w))"
+)
+#: Âge (« 34 ans », « trente ans ») dans un texte normalisé ; jamais une durée.
+_AGE_NORM = re.compile(rf"(?<!\w){_NOMBRE_AGE} ans(?!\w){_SUITE_DUREE}")
+_LIBELLES_MOTIFS = {"age": TERME_NAISSANCE, "region": "région", "nationalite": "nationalité"}
 
 # --------------------------------------------------------------------------------------
 # Liste blanche fermée (règle 37) : seules exemptions admises
 # --------------------------------------------------------------------------------------
 #: Expressions **non discriminantes** contenant un terme du lexique, exemptées partout (sortie
 #: de l'IA comme texte de l'offre). Liste **fermée** (toute modification passe par une PR
-#: testée et incrémente ``LEXIQUES_VERSION``) ; elle ne contient **jamais** de terme de sexe ou
-#: genre, situation matrimoniale ou familiale, religion, nationalité ou origine, âge, grossesse,
-#: photo ou apparence. « jeune diplômé » désigne un **niveau d'expérience** (premier emploi
-#: après le diplôme), pas un âge ; « jeune diplômée » n'est pas exemptée (genre). Formes
-#: normalisées (sans accents ni ponctuation), comparées en mots entiers.
+#: testée et incrémente ``LEXIQUES_VERSION``). « jeune diplômé » désigne un **niveau
+#: d'expérience** (premier emploi après le diplôme), pas un âge ; « jeune diplômée » n'est pas
+#: exemptée (genre). « candidats et candidates » est une formule épicène, « ce genre de » /
+#: « en tout genre » un emploi non sexué de « genre », « d'origine animale » une provenance,
+#: « retouche photo » / « studio photo » un métier (limite : une offre de photographe qui
+#: écrit seulement « photo » voit ce segment retiré ; « photographe » n'est jamais visé).
+#: Formes normalisées (sans accents ni ponctuation), comparées en mots entiers.
 LISTE_BLANCHE = (
     # santé : domaine d'activité, jamais l'état de santé d'une personne
     "sante publique",
@@ -335,6 +489,27 @@ LISTE_BLANCHE = (
     "aupres des enfants",
     "protection de l enfant",
     "droits de l enfant",
+    # v4 : formules épicènes et emplois non discriminants
+    "candidats et candidates",
+    "candidates et candidats",
+    "les candidats et les candidates",
+    "candidat e s",
+    "candidat es",
+    "ce genre de",
+    "en tout genre",
+    "de tout genre",
+    "d origine animale",
+    "d origine vegetale",
+    "origine animale",
+    "origine vegetale",
+    "retouche photo",
+    "retouches photo",
+    "studio photo",
+    "appareil photo",
+    "sage femme",
+    "sages femmes",
+    "sagefemme",
+    "sagesfemmes",
 )
 _LISTE_BLANCHE = re.compile(
     r"(?<!\w)(?:"
@@ -349,15 +524,19 @@ def _masquer_liste_blanche(norm: str) -> str:
 
 
 def _age_present(norm: str) -> bool:
-    for m in _AGE_NORM.finditer(norm):
+    for m in [*_AGE_NORM.finditer(norm), *_AGE_LIMITE.finditer(norm)]:
         if not _DUREE_NORM.search(norm[max(0, m.start() - 40) : m.start()]):
             return True
     return False
 
 
+def _formes_masquees(texte: str) -> list[str]:
+    return [_masquer_liste_blanche(f) for f in _formes(texte)]
+
+
 def termes_interdits(textes: Iterable[str], valeurs: Iterable[str] = ()) -> list[str]:
-    """Termes du lexique (ou valeurs du candidat) trouvés dans les textes : liste vide si la
-    sortie est conforme. Comparaison en mot entier, sans accents ni casse.
+    """Termes du lexique de sortie (ou valeurs du candidat) trouvés dans les textes : liste vide
+    si la sortie est conforme. Comparaison en mot entier, sans accents, casse ni césure.
 
     Seules les expressions de la liste blanche fermée (``LISTE_BLANCHE`` : « santé publique »,
     « jeune diplômé »…) sont exemptées ; un terme repris de l'offre (« profil féminin
@@ -367,18 +546,27 @@ def termes_interdits(textes: Iterable[str], valeurs: Iterable[str] = ()) -> list
     for texte in textes:
         if not texte:
             continue
-        norm = normaliser(texte)
-        masque = _masquer_liste_blanche(norm)
+        formes = _formes_masquees(texte)
         for terme, motif in _LEXIQUE:
-            if terme not in trouves and motif.search(masque):
+            if terme not in trouves and any(motif.search(f) for f in formes):
                 trouves.append(terme)
-        if TERME_AGE not in trouves and _age_present(masque):
+        if TERME_AGE not in trouves and any(_age_present(f) for f in formes):
             trouves.append(TERME_AGE)
+        for categorie, motifs in _MOTIFS.items():
+            libelle = _LIBELLES_MOTIFS[categorie]
+            if libelle not in trouves and any(m.search(f) for m in motifs for f in formes):
+                trouves.append(libelle)
+        normes = _formes(texte)
         for valeur in valeurs:
             if "/" in valeur or ("-" in valeur and valeur[:4].isdigit()):  # date : telle quelle
                 present = valeur in texte
             else:
-                present = bool(_motif_terme(valeur).search(norm))
+                present = any(
+                    re.search(rf"(?<!\w){re.escape(v)}(?!\w)", n)
+                    for v in _formes(valeur)
+                    for n in normes
+                    if v
+                )
             if present and "valeur du candidat" not in trouves:
                 trouves.append("valeur du candidat")
     return trouves
@@ -387,98 +575,6 @@ def termes_interdits(textes: Iterable[str], valeurs: Iterable[str] = ()) -> list
 # --------------------------------------------------------------------------------------
 # Contrôle de l'offre avant envoi (règle 37 bis)
 # --------------------------------------------------------------------------------------
-#: Termes discriminants d'une offre, par catégorie (jamais exemptés, hors liste blanche).
-LEXIQUE_OFFRE = {
-    "sexe": (
-        "sexe",
-        "genre",
-        "homme",
-        "femme",
-        "feminin",
-        "feminine",
-        "masculin",
-        "masculine",
-        "madame",
-        "monsieur",
-        "mademoiselle",
-        "mme",
-        "mlle",
-        "fille",
-        "garcon",
-        "female",
-        "male",
-        "الجنس",
-        "رجل",
-        "امرأة",
-    ),
-    "famille": (
-        "situation familiale",
-        "situation matrimoniale",
-        "marie",
-        "mariee",
-        "celibataire",
-        "divorce",
-        "divorcee",
-        "veuf",
-        "veuve",
-        "enfant",
-        "famille",
-        "mere",
-        "pere",
-        "married",
-        "متزوج",
-        "متزوجة",
-        "أعزب",
-        "عازبة",
-        "أطفال",
-        "الحالة العائلية",
-    ),
-    "religion": (
-        "religion",
-        "confession",
-        "musulman",
-        "musulmane",
-        "chretien",
-        "chretienne",
-        "juif",
-        "juive",
-        "pratiquant",
-        "pratiquante",
-        "voilee",
-        "الدين",
-        "الديانة",
-    ),
-    "nationalite": (
-        "nationalite",
-        "origine",
-        "originaire",
-        "ressortissant",
-        "ressortissante",
-        "الجنسية",
-        "الأصل",
-    ),
-    "age": ("age", "agee", "jeune", "generation", "years old", "السن", "العمر", "شاب", "شابة"),
-    "grossesse": ("enceinte", "grossesse", "حامل"),
-    "apparence": (
-        "photo",
-        "apparence",
-        "bon physique",
-        "physique agreable",
-        "presentation physique",
-        "belle presentation",
-        "صورة",
-    ),
-}
-_LEXIQUE_OFFRE = [
-    (categorie, _motif_terme(t)) for categorie, termes in LEXIQUE_OFFRE.items() for t in termes
-]
-#: Limite d'âge d'une offre (« moins de 30 ans », « 25 ans maximum ») ; jamais une durée
-#: d'expérience (« plus de 20 ans d'expérience », « expérience : 20 ans minimum »).
-_AGE_OFFRE = re.compile(
-    r"(?<!\w)(?:(?:moins|plus) de (?:1[6-9]|[2-7]\d) ans"
-    r"|(?:1[6-9]|[2-7]\d) ans (?:maximum|max|minimum|min|au plus|au maximum|au moins)"
-    r"|(?:entre )?(?:1[6-9]|[2-7]\d) (?:a|et) (?:1[6-9]|[2-7]\d) ans)(?!\w)"
-)
 #: Découpage d'un texte de l'offre en segments (phrases, propositions, éléments de liste).
 _SEGMENT = re.compile(r"[^\n.;!?•|]+|[\n.;!?•|]+")
 _VIRGULE = re.compile(r",(?!\d)")
@@ -486,19 +582,19 @@ EXIGENCE_RETIREE = "[exigence non prise en compte]"
 
 
 def categories_discriminatoires(texte: str) -> list[str]:
-    """Catégories discriminantes (sexe, famille, religion, nationalité, âge, grossesse,
-    apparence) d'un texte de l'offre, hors liste blanche. Liste vide si le texte est neutre."""
-    norm = _masquer_liste_blanche(normaliser(texte))
-    if not norm.strip():
-        return []
+    """Catégories discriminantes (sexe, famille, religion, nationalité, région, âge, grossesse,
+    apparence, santé) d'un texte de l'offre, hors liste blanche. Liste vide si le texte est
+    neutre."""
+    formes = [f for f in _formes_masquees(texte) if f.strip()]
     out: list[str] = []
     for categorie, motif in _LEXIQUE_OFFRE:
-        if categorie not in out and motif.search(norm):
+        if categorie not in out and any(motif.search(f) for f in formes):
             out.append(categorie)
-    if "age" not in out:
-        ages = [m for m in _AGE_OFFRE.finditer(norm)] + [m for m in _AGE_NORM.finditer(norm)]
-        if any(not _DUREE_NORM.search(norm[max(0, m.start() - 40) : m.start()]) for m in ages):
-            out.append("age")
+    for categorie, motifs in _MOTIFS.items():
+        if categorie not in out and any(m.search(f) for m in motifs for f in formes):
+            out.append(categorie)
+    if "age" not in out and any(_age_present(f) for f in formes):
+        out.append("age")
     return out
 
 
