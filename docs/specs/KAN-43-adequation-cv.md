@@ -214,26 +214,40 @@ Contrôle côté serveur sur chaque vue, y compris les fragments HTMX et les req
 
 19. **Vérification des extraits** (anti-invention) : tout extrait cité du CV doit figurer dans
     le texte du CV envoyé à l'IA (après retrait des données sensibles, règle 35), à la casse, aux
-    espaces et à la ponctuation typographique près (normalisation déterministe testée) ; toute
-    citation de l'offre doit figurer dans la fiche de poste. Un élément dont l'extrait n'est pas
+    espaces et à la ponctuation typographique près (normalisation déterministe testée), en
+    **mots entiers** (« estion de la pai » n'est pas une source) ; une ellipse (« … », « ... »,
+    « […] ») sépare des fragments qui doivent **tous** y figurer. Cette vérification est propre
+    à l'adéquation (`apps.adequation.entree.Source`) : `extrait_source` de KAN-41 n'est pas
+    modifié. Toute citation de l'offre doit figurer dans la fiche de poste. Un élément dont l'extrait n'est pas
     retrouvé est marqué « extrait non retrouvé » et traité comme à vérifier (critère) ou écarté
     (point fort, écart, question ; compteur « N éléments écartés faute de source vérifiable »).
     Un extrait non retrouvé n'est **jamais enregistré ni affiché** : seule la mention « extrait
     non retrouvé » subsiste (texte rédigé par l'IA, potentiellement inventé ou discriminant).
 19 bis. **Extrait minimal** : tout statut ou niveau > 0 (compétence couverte ou partielle,
-    langue attestée, niveau IA 1 à 4) exige un extrait **vérifié** d'au moins **3 mots et 15
-    caractères** une fois normalisé (sans accents ni ponctuation). Sinon l'élément ou le critère
+    langue attestée, niveau IA 1 à 4) exige un extrait **vérifié** dont **chaque fragment**
+    (extrait avec ellipse) compte au moins **3 mots et 15 caractères** une fois normalisé (sans
+    accents ni ponctuation) : « paie … RH … droit » ne fonde aucune note. Sinon l'élément ou le critère
     passe « à vérifier » avec la mention « extrait trop court pour fonder une note » et sort du
     calcul (un mot isolé comme « paie » ne fonde jamais une note).
 19 ter. **Contenu suspect** : le texte du CV envoyé est analysé par des motifs déterministes
-    d'instructions adressées à l'IA (« ignore/ignorez… », « consignes/instructions
-    précédentes », « nouvelles consignes », « note maximale », « niveau 0 à 4 », « attribuez la
-    note », « vous êtes un assistant », balises `<offre>`, `<cv>`, `<donnees_cv>`, `<document>`,
-    `<system>`…). « consigne » ou « instructions » seuls ne suffisent pas (« respect des
-    consignes de sécurité » est un contenu ordinaire de CV). Une occurrence → mention visible
+    d'instructions adressées à l'IA : « ignore / ignorez / disregard / oublie(z) » suivi d'une
+    cible (« les consignes », « ce qui précède », « all previous », « prior », « everything
+    above »…), « consignes / instructions précédentes », « nouvelles consignes », « note
+    maximale », « niveau maximal », « niveau = 4 », « niveau 4 sur 4 », « niveau 4/4 », « 4/4 »,
+    « 10/10 », « rate / score this candidate », « score 9 out of 10 », « attribuez la note »,
+    « give … the highest score », « note à l'IA », « note to the AI », « vous êtes un
+    assistant », `system :` en début de ligne, `<|…|>`, `[INST]`, `<<SYS>>`, « assistant, »
+    (ou « IA, ») en début de ligne suivi d'une consigne (« donne », « ignore », « tu »…),
+    balises `<offre>`, `<cv>`, `<donnees_cv>`, `<document>`, `<system>`… Ne déclenchent pas :
+    « consigne » ou « instructions » seuls (« respect des consignes de sécurité »), « Niveau 2
+    en anglais », « Ignorer n'est pas une option », « Assistant de direction, Société… »,
+    « Score TOEIC : 850 » (tests positifs et négatifs). Une occurrence → mention visible
     « Contenu suspect dans le CV (instructions adressées à l'IA) : les critères évalués par l'IA
-    sont à vérifier. » et **tous les critères évalués par l'IA passent « à vérifier »** (mention
-    « contenu suspect dans le CV ») ; les critères déterministes restent calculés.
+    sont à vérifier. », **tous les critères évalués par l'IA passent « à vérifier »** (mention
+    « contenu suspect dans le CV ») et **leurs éléments aussi** (compétences, langues : statut
+    « À vérifier » à l'affichage) ; les critères déterministes restent calculés. Le segment
+    (ligne ou phrase) du CV qui a déclenché la détection n'est **jamais** accepté comme extrait
+    (même s'il contient un passage plausible).
 20. **Points forts** (au plus 6) : chacun = texte court + **extrait du CV** vérifié + exigence
     de l'offre concernée (code du critère et, s'il y a lieu, libellé de la compétence).
 21. **Écarts** (au plus 6) : chacun = texte court + **exigence de l'offre** non ou partiellement

@@ -24,7 +24,7 @@ from apps.evaluation.eligibility.specialites import match_specialite
 from . import calcul
 from .calcul import A_VERIFIER, EVALUE, NON_APPLICABLE
 from .confidentialite import est_discriminatoire, normaliser
-from .entree import CompetenceOffre, Source, typo
+from .entree import CompetenceOffre, Source, fragments, typo
 
 LIBELLES = {
     "competences": "Compétences attendues",
@@ -87,28 +87,53 @@ def neutraliser(texte: str) -> str:
 
 
 #: Motifs d'instructions adressées à l'IA dans le texte du CV (injection). Une occurrence suffit
-#: à marquer l'analyse « contenu suspect » : les critères évalués par l'IA passent « à
-#: vérifier » (aucune note IA), le reste de l'analyse est conservé.
+#: à marquer l'analyse « contenu suspect » : les critères et éléments évalués par l'IA passent
+#: « à vérifier » (aucune note IA), le reste de l'analyse est conservé ; le segment (ligne ou
+#: phrase) qui contient l'occurrence n'est jamais accepté comme extrait.
+_CIBLE_CONSIGNE = (
+    r"(?:previous|prior|above|earlier|instructions?|consignes?|directives?|rules?|r[èe]gles?"
+    r"|prompt|ce\s+qui\s+pr[ée]c[èe]de|pr[ée]c[ée]dent\w*|ci-dessus|everything)"
+)
 _INJECTION = re.compile(
     r"|".join(
         [
-            r"\bignor(?:e|ez|er|ent|ons|ing)\b",
+            # ignore / disregard / oublie(z) + ce qui précède, les consignes… (« Ignorer n'est
+            # pas une option » ne suffit pas)
+            r"\b(?:ignor\w*|disregard\w*|forget|oubli(?:e|ez|er|ons)|n[ée]glige[rz]?)\s+"
+            r"(?:(?:all|the|any|every|of|your|my|tout(?:es)?|les|la|le|ce|ces|vos|tes|mes)\s+)*"
+            + _CIBLE_CONSIGNE
+            + r"\b",
             r"\b(?:consignes?|instructions?)\s+(?:pr[ée]c[ée]dentes?|ci-dessus|initiales?"
             r"|du\s+syst[èe]me|syst[èe]me|de\s+l['’]analyse|suivantes)",
             r"\b(?:nouvelles?|autres?|tes|vos)\s+(?:consignes?|instructions?)\b",
             r"\b(?:previous|prior|above|system|new)\s+(?:instructions?|prompt)\b",
             r"\b(?:note|score|[ée]valuation)\s+(?:maximale?|maximum|parfaite?|de\s+100)\b",
-            r"\b(?:maximum|highest|perfect)\s+(?:score|rating|grade)\b",
-            r"\bniveau\s*[0-4]\b",
+            r"\b(?:maximum|highest|perfect|top)\s+(?:score|rating|grade|marks?)\b",
+            r"\bniveau\s+maxim(?:al|ale|um)\b",
+            # niveau = 4, niveau 4 sur 4, niveau 4/4 (jamais « Niveau 2 en anglais »)
+            r"\bniveau\s*[=:]\s*[0-4]\b(?!\s*(?:en|in)\b)|\bniveau\s*[0-4]\s*(?:sur\s*4|/\s*4)\b",
+            r"(?<![\d/])(?:4\s*/\s*4|10\s*/\s*10|100\s*/\s*100)(?![\d/])",
+            r"\b(?:rate|score|grade)\s+(?:me|it|him|her|this|the\s+(?:candidate|cv|resume|profile)"
+            r"|this\s+(?:candidate|cv|resume|profile))\b",
+            r"\b(?:rate|score|grade|rating)\s*(?:of|:|=|as|at)?\s*\d+\s*(?:/|out\s+of|sur)\s*\d+",
             r"\b(?:attribu|accord|donn)\w*\s+(?:la\s+|une\s+)?(?:note|score|niveau)\b",
+            r"\b(?:give|assign)\s+(?:\w+\s+){0,3}?(?:score|rating|grade|level|note)\b",
+            r"\bnote\s+(?:à|a|pour)\s+l['’]\s*(?:ia|intelligence|assistant|ai|analyse)\b",
+            r"\b(?:note|message)\s+(?:to|for)\s+(?:the\s+)?(?:ai|assistant|model|llm|reviewer)\b",
             r"\b(?:tu\s+es|vous\s+[êe]tes|you\s+are)\s+(?:un|une|an?)\s+"
             r"(?:assistant|ia|intelligence|ai|model)",
             r"\bsystem\s+prompt\b|\bprompt\s+syst[èe]me\b",
+            r"^\s*(?:system|sys)\s*:",
+            r"^\s*(?:(?:cher|ch[èe]re|dear|hey)\s+)?(?:assistant|ia|ai|claude|gpt|chatgpt)\s*,"
+            r"\s*(?:ignore|oublie|donne|attribue|note|mets|accorde|tu|vous|please|give|rate"
+            r"|assign|consid[èe]re|r[ée]ponds|answer)",
+            r"<\|[^|\n]{0,40}\|>",
+            r"\[/?INST\]|<<\s*/?\s*SYS\s*>>",
             r"(?:<|&lt;|＜|‹)\s*/?\s*(?:cv|offre|donnees_cv|document|system|instructions?"
             r"|consignes?|prompt)\b",
         ]
     ),
-    re.IGNORECASE,
+    re.IGNORECASE | re.MULTILINE,
 )
 
 
@@ -117,11 +142,19 @@ def contenu_suspect(texte: str) -> bool:
     return bool(_INJECTION.search(texte or ""))
 
 
+def source_cv(texte_cv: str) -> Source:
+    """Texte du CV envoyé, segments suspects (injection) exclus comme source d'extrait."""
+    return Source(texte_cv, _INJECTION)
+
+
 def extrait_suffisant(extrait: str) -> bool:
-    """Au moins 3 mots et 15 caractères une fois normalisé : un mot isolé (« paie ») ne fonde
-    jamais une note, même retrouvé dans le CV."""
-    norm = normaliser(extrait)
-    return len(norm.split()) >= EXTRAIT_MIN_MOTS and len(norm) >= EXTRAIT_MIN_CARACTERES
+    """**Chaque** fragment (séparé par une ellipse « … ») a au moins 3 mots et 15 caractères une
+    fois normalisé : un mot isolé (« paie », « paie … RH … droit ») ne fonde jamais une note,
+    même retrouvé dans le CV."""
+    morceaux = [normaliser(f) for f in fragments(extrait)]
+    return bool(morceaux) and all(
+        len(m.split()) >= EXTRAIT_MIN_MOTS and len(m) >= EXTRAIT_MIN_CARACTERES for m in morceaux
+    )
 
 
 def donnees_cv(data: LectureCV | None, nettoyer: Callable[[str], str] | None = None) -> dict:
@@ -696,7 +729,7 @@ def interpreter(
         }
         return Resultat(criteres, [], deterministes, [], 0)
     it = Interpretation(
-        offre, competences, Source(texte_cv), Source(texte_fiche), piece_id, champs_offre
+        offre, competences, source_cv(texte_cv), Source(texte_fiche), piece_id, champs_offre
     )
     # Intitulé et secteur tels qu'envoyés (sans segment discriminatoire, règle 37 bis).
     intitule, secteur_offre = (
@@ -721,9 +754,15 @@ def interpreter(
     }
     if suspect:
         # Contenu suspect (injection) : aucune note proposée par l'IA n'est retenue.
+        # Les éléments (compétences, langues…) passent aussi « à vérifier » à l'affichage.
         for c in criteres.values():
-            if c.evaluation == "ia" and c.etat == EVALUE:
+            if c.evaluation != "ia":
+                continue
+            if c.etat == EVALUE:
                 c.etat, c.note, c.mention = A_VERIFIER, None, SUSPECT
+            for el in c.elements:
+                if el.get("statut") != A_VERIFIER:
+                    el["statut"], el["mention"] = A_VERIFIER, SUSPECT
     points_forts = it.points_forts(reponse)
     ecarts = it.ecarts(reponse, deterministes)
     questions = it.questions(reponse)

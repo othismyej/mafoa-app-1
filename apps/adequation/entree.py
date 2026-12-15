@@ -19,7 +19,6 @@ from django.conf import settings
 from django.utils import timezone
 
 from ai.schemas import LectureCV
-from apps.documents.lecture import extrait_source
 from apps.documents.models import Extraction
 from apps.documents.services import DocumentLu, documents_de, est_courante
 from apps.evaluation.eligibility.levels import normalize_text
@@ -431,15 +430,59 @@ def _norm(texte: str) -> str:
     return re.sub(r"\s+", " ", typo(texte)).strip().casefold()
 
 
-class Source:
-    """Texte de référence d'une vérification d'extraits (CV envoyé ou fiche de poste)."""
+_PREFIXE_PAGE = re.compile(r"^\s*p(?:age|\.)?\s*\d+(?:\s*[-–—]\s*\d+)?\s*[:–—-]\s*", re.I)
+_ELLIPSE = re.compile(r"…|\.{3}|\[\.\.\.\]|\[…\]")
+#: Segments d'un texte : lignes, puis phrases d'une ligne.
+_PHRASE = re.compile(r"(?<=[.!?])\s+")
 
-    def __init__(self, texte: str):
-        self.norm = _norm(texte)
+
+def fragments(extrait: str) -> list[str]:
+    """Fragments normalisés d'un extrait : repère de page initial (« p. 3 : ») ignoré, ellipse
+    (« … », « ... », « […] ») = séparation entre fragments. Propre à l'adéquation (KAN-43) :
+    ``apps.documents.lecture.extrait_source`` (KAN-41) n'est pas modifié."""
+    extrait = _PREFIXE_PAGE.sub("", typo(extrait or ""))
+    return [f for f in (_norm(x) for x in _ELLIPSE.split(extrait)) if f]
+
+
+def _motif_entier(fragment: str) -> re.Pattern[str]:
+    """Recherche en **mots entiers** : « paie » ne se trouve pas dans « paiement »."""
+    avant = r"(?<!\w)" if fragment[:1].isalnum() else ""
+    apres = r"(?!\w)" if fragment[-1:].isalnum() else ""
+    return re.compile(avant + re.escape(fragment) + apres)
+
+
+class Source:
+    """Texte de référence d'une vérification d'extraits (CV envoyé ou fiche de poste).
+
+    ``suspect`` : motif d'instructions adressées à l'IA (injection) ; un segment (ligne ou
+    phrase) du texte qui le contient n'est **jamais** accepté comme source d'un extrait."""
+
+    def __init__(self, texte: str, suspect: re.Pattern[str] | None = None):
+        morceaux: list[str] = []
+        self.suspects: list[tuple[int, int]] = []
+        position = 0
+        for ligne in (texte or "").splitlines():
+            for phrase in _PHRASE.split(ligne):
+                norm = _norm(phrase)
+                if not norm:
+                    continue
+                if morceaux:
+                    position += 1  # espace de jonction
+                if suspect is not None and suspect.search(phrase):
+                    self.suspects.append((position, position + len(norm)))
+                morceaux.append(norm)
+                position += len(norm)
+        self.norm = " ".join(morceaux)
+
+    def _trouve(self, fragment: str) -> bool:
+        for m in _motif_entier(fragment).finditer(self.norm):
+            if not any(a < m.end() and m.start() < b for a, b in self.suspects):
+                return True
+        return False
 
     def contient(self, extrait: str) -> bool:
-        """L'extrait figure-t-il mot pour mot dans le texte, à la casse, aux espaces et à la
-        ponctuation typographique près ? (réutilise ``extrait_source`` de KAN-41 : repère de
-        page initial ignoré, ellipse = fragments qui doivent tous figurer). Un extrait vide
-        n'est jamais sourcé."""
-        return bool(self.norm) and extrait_source(typo(extrait or ""), self.norm)
+        """Chaque fragment de l'extrait figure-t-il mot pour mot (mots entiers) dans le texte,
+        à la casse, aux espaces et à la ponctuation typographique près, hors segment suspect ?
+        Un extrait vide n'est jamais sourcé."""
+        morceaux = fragments(extrait)
+        return bool(self.norm) and bool(morceaux) and all(self._trouve(f) for f in morceaux)
