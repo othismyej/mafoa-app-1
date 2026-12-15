@@ -428,6 +428,9 @@ def _analyser(analyse: AnalyseAdequation, client: AIClient) -> None:
 
     # Nom de l'organisation et ses variantes retirés de **tous** les champs envoyés (règle 7).
     exigences = entree.exigences_sans_organisation(entree.exigences_offre(offre), offre)
+    # Le maximum d'expérience n'est jamais envoyé : il ne pénalise pas (règle 14) et pourrait
+    # servir de substitut de l'âge. Il reste dans l'empreinte de l'offre.
+    exigences.pop("experience_max_annees", None)
     texte_fiche = exigences["fiche_de_poste"]
     reference = offre.date_limite or timezone.localdate()
     exigences["date_reference"] = reference.isoformat()

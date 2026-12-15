@@ -1911,3 +1911,17 @@ def test_c8_jeton_lie_a_l_utilisateur_et_a_l_offre(ia, c1, o1, direction_user, c
     # Le jeton n'a pas été consommé : A peut l'utiliser sur O1.
     client.post(url_o1, {"jeton": jeton})
     assert list(AnalyseAdequation.objects.values_list("candidature_id", flat=True)) == [c1.pk]
+
+
+def test_s1_maximum_d_experience_jamais_envoye(
+    ia, c1, o1, direction_user, django_capture_on_commit_callbacks
+):
+    o1.experience_max_annees = Decimal("6")
+    o1.save()
+    a = lancer(django_capture_on_commit_callbacks, c1, direction_user)
+    entree_ia = a.appel_ia.entree["user"]
+    assert "experience_max_annees" not in entree_ia
+    assert '"experience_min_annees": "5"' in entree_ia
+    avant = entree.empreinte_offre(o1)
+    o1.experience_max_annees = Decimal("8")
+    assert entree.empreinte_offre(o1) != avant  # toujours dans l'empreinte

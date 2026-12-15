@@ -120,7 +120,9 @@ Contrôle côté serveur sur chaque vue, y compris les fragments HTMX et les req
    « en attente » jusqu'à la reprise (tâche idempotente : une seule exécution).
 7. **Exigences de l'offre** utilisées (et seulement elles) : intitulé, fonction, secteur,
    fiche de poste, compétences, niveau d'études minimum, spécialités acceptées, expérience
-   minimale / maximale, date de référence (`date_limite`, sinon date de l'analyse). Le nom de
+   minimale, date de référence (`date_limite`, sinon date de l'analyse). L'expérience
+   **maximale** n'est **pas** envoyée (jamais pénalisante, règle 14, et substitut possible de
+   l'âge) ; elle reste dans l'empreinte (règle 8). Le nom de
    l'organisation, le salaire et la ville de l'offre ne sont **pas** envoyés à l'IA. Le nom de
    l'organisation (entreprise confidentielle comprise) est retiré de **chaque** champ textuel
    envoyé (intitulé, fonction, secteur, fiche, compétences, spécialités), remplacé par
