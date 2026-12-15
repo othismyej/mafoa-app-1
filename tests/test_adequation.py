@@ -1344,7 +1344,8 @@ def test_ca38_audit(ia, c1, direction_user, django_capture_on_commit_callbacks):
     assert appel.actor == direction_user and appel.actor_repr.endswith("via analyse d’adéquation")
     m = appel.metadata
     assert m["analyse_id"] == a.pk and m["appel_ia_id"] == a.appel_ia_id
-    assert m["statut"] == "terminee" and m["score_global"] == 79 and m["prompt_version"] == "1"
+    assert m["statut"] == "terminee" and m["prompt_version"] == "1"
+    assert "score_global" not in m and "couverture" not in m  # identifiants seulement (S2)
     assert m["modele"] == "modele-test" and "duree_ms" in m
     for entry in (create, appel):
         texte = f"{entry.object_repr} {entry.metadata}"

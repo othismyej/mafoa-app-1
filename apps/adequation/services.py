@@ -544,8 +544,6 @@ def _journaliser(analyse: AnalyseAdequation) -> None:
             "statut": analyse.statut,
             "motif": analyse.motif_echec,
             "duree_ms": duree,
-            "score_global": analyse.score_global,
-            "couverture": analyse.couverture,
             **({"lot_id": str(analyse.lot_id)} if analyse.lot_id else {}),
         },
     )

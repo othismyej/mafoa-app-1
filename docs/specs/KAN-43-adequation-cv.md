@@ -587,8 +587,9 @@ une réponse fixe ; aucun appel réseau) :
   `offre_id`, `operation` = `analyse_adequation`, `relance` vrai / faux) ; à la fin de la tâche,
   une entrée `ai_call` (acteur = l'utilisateur ayant lancé, libellé « … via analyse
   d'adéquation ») porte `analyse_id`, `appel_ia_id`, `candidature_id`, modèle, version du
-  prompt, statut final, durée et `score_global` ; aucune métadonnée ne contient le nom, la CIN,
-  l'email, le téléphone ou la date de naissance.
+  prompt, statut final, motif et durée — des identifiants, **ni score ni couverture** (le
+  résultat se lit sur l'analyse) ; aucune métadonnée ne contient le nom, la CIN, l'email, le
+  téléphone ou la date de naissance.
 - **CA39** — Étant donné un lancement sur l'offre de 3 analyses, alors une entrée `lot` (objet =
   O1, `lot_id`, nombre lancé, nombre ignoré) et 3 entrées `create` portant le même `lot_id`
   sont écrites.
