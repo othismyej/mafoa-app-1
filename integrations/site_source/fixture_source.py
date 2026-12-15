@@ -9,17 +9,30 @@ Cas volontairement piégés pour tester le traitement :
 - dates manquantes ou incohérentes ;
 - pièces manquantes (pas de diplôme, pas d'attestation) ;
 - doublons de candidats (même personne, deux comptes) et pièce identique partagée ;
-- candidatures spontanées (KAN-39) : 6 dossiers ``SP-…`` sans poste ni offre, ajoutés après
+- candidatures spontanées (KAN-39) : 6 dossiers sans poste ni offre, ajoutés après
   les données existantes, sans aucun tirage aléatoire (les candidatures, pièces et empreintes
   existantes sont identiques pour une même graine).
+
+Identifiants (KAN-46, règles 1 et 3) : les données sont générées avec les anciens identifiants
+fictifs (``C-NORD-2026``, ``A-0012``…) puis converties au format du site par la fonction pure
+``identifiant_fixture`` (uuid5 d'un espace de noms fictif, entiers dérivés). Les anciennes pièces
+séparées gardent l'identifiant ``<candidature>-ancien-<type>`` (règle 4) jusqu'au lot 2 (dossier
+unique, CV versionné). ``identifiants_herites=True`` (tests de migration seulement) rend les
+anciens identifiants.
+
+Référentiels (KAN-46, lot 1) : codes de niveau du site (dont ``Plus Bac+5``, ``NIVEAU_BAC+2``,
+``SANS``), tranches d'expérience, fonctions hiérarchiques (dont Cadre, Employé) et une famille de
+métiers, secteurs avec leur id, types de diplôme, heure limite, étapes et publications (dont une
+non publiée ; ``seconde_synchronisation=True`` dépublie la publication publiée). Les ids des
+référentiels sont **fictifs**, sauf Cadre (47) et Employé (48), à confirmer.
 """
 
 from __future__ import annotations
 
 import io
 import random
-from dataclasses import dataclass, field
-from datetime import UTC, date, datetime, timedelta
+from dataclasses import dataclass, field, replace
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from functools import cached_property
 
@@ -27,15 +40,21 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import cm
 from reportlab.pdfgen import canvas
 
+from apps.evaluation.eligibility import referentiels
+
+from . import identifiants
 from .base import SiteSource
 from .dto import (
     CandidatDTO,
     CandidatureDTO,
     ConcoursDTO,
+    EtapeDTO,
     OffreEmploiDTO,
     OrganisationDTO,
     PieceDTO,
     PosteConcoursDTO,
+    PublicationDTO,
+    ReferentielDTO,
     SouhaitsDTO,
 )
 
@@ -152,6 +171,10 @@ class _Poste:
     autres: str = ""
     nombre: int = 1
     hors_specialite: list[str] = field(default_factory=lambda: ["Biologie", "Lettres modernes"])
+    #: Code de niveau du site (KAN-46) ; vide : déduit de ``niveau``.
+    code_niveau: str = ""
+    heure_limite: time | None = None
+    types_diplome: list[str] = field(default_factory=list)
 
 
 CONCOURS_DEF = [
@@ -161,7 +184,9 @@ CONCOURS_DEF = [
         "intitule": "Concours de recrutement 2026 — SRM Région Fictive Nord",
         "publication": date(2026, 9, 1),
         "limite": date(2026, 10, 15),
-        "statut": "cloture",
+        "plusieurs_postes": False,
+        "simplifie": True,
+        "annonce": 10,
         "postes": [
             _Poste(
                 "N-01",
@@ -180,6 +205,7 @@ CONCOURS_DEF = [
                 5,
                 ["Hydraulique", "Génie civil"],
                 "8",
+                code_niveau="Plus Bac+5",
             ),
             _Poste(
                 "N-03",
@@ -219,7 +245,9 @@ CONCOURS_DEF = [
         "intitule": "Concours de recrutement 2026 — SRM Région Fictive Sud",
         "publication": date(2026, 11, 2),
         "limite": date(2026, 12, 20),
-        "statut": "ouvert",
+        "plusieurs_postes": True,
+        "simplifie": False,
+        "annonce": 12,
         "postes": [
             _Poste(
                 "S-01",
@@ -230,6 +258,7 @@ CONCOURS_DEF = [
                 ["Ressources humaines", "Gestion"],
                 "8",
                 autres="Maîtrise de l'arabe et du français (écrit et oral).",
+                heure_limite=time(17, 0),
             ),
             _Poste(
                 "S-02",
@@ -240,6 +269,7 @@ CONCOURS_DEF = [
                 ["Génie civil"],
                 "2",
                 nombre=2,
+                types_diplome=["Ingénieur d'État", "Master"],
             ),
             _Poste(
                 "S-03",
@@ -277,6 +307,7 @@ OFFRES_DEF = [
         "niveau": 5,
         "specialites": ["Ressources humaines"],
         "exp_min": "5",
+        "tranche": "5-10",
         "salaire": "Selon profil",
         "competences": ["Paie", "Droit du travail marocain", "Recrutement", "GPEC"],
     },
@@ -291,6 +322,7 @@ OFFRES_DEF = [
         "niveau": 5,
         "specialites": ["Informatique"],
         "exp_min": "2",
+        "tranche": "1-2",
         "salaire": "15 000 – 20 000 MAD",
         "competences": ["Python", "Django", "PostgreSQL", "Docker"],
     },
@@ -302,10 +334,11 @@ OFFRES_DEF = [
         "ville": "Rabat",
         "contrat": "CDI",
         "secteur": "Industrie",
-        "fonction": "ingenieur_cadre",
+        "fonction": "cadre",
         "niveau": 5,
         "specialites": ["Finance", "Gestion"],
         "exp_min": "3",
+        "libre": "1-2/3-5",
         "salaire": "Selon profil",
         "competences": ["Excel", "Reporting", "Budget"],
     },
@@ -316,10 +349,13 @@ OFFRES_DEF = [
         "ville": "Marrakech",
         "contrat": "CDD",
         "secteur": "Formation / Éducation",
-        "fonction": "responsable",
+        "fonction": "",
+        "fonction_libelle": "RH / Personnel / Formation",
         "niveau": 4,
+        "code_niveau": "NIVEAU_BAC+2",
         "specialites": ["Ingénierie de formation"],
         "exp_min": "4",
+        "libre": "Selon profil",
         "salaire": "12 000 MAD",
         "competences": ["Ingénierie pédagogique", "Gestion de projet"],
     },
@@ -328,12 +364,14 @@ OFFRES_DEF = [
         "intitule": "Technicien de maintenance",
         "confidentiel": False,
         "ville": "Agadir",
-        "contrat": "CDI",
         "secteur": "Industrie",
-        "fonction": "technicien",
+        "contrat": "INTERNSHIP",
+        "fonction": "employe",
         "niveau": 2,
+        "code_niveau": "SANS",
         "specialites": ["Électromécanique"],
         "exp_min": "2",
+        "tranche": "<1",
         "salaire": "7 000 – 9 000 MAD",
         "competences": ["Maintenance préventive", "Électricité industrielle"],
     },
@@ -437,36 +475,131 @@ def _slug(text: str) -> str:
     return slugify(text)[:200]
 
 
+#: Référentiels fictifs (KAN-46, règle 18) : ids inventés, sauf Cadre (47) et Employé (48).
+SECTEURS = {
+    "BTP": 4,
+    "Eau et assainissement": 7,
+    "Électricité": 9,
+    "Service public / Administration": 12,
+    "Finance / Comptabilité": 15,
+    "Formation / Éducation": 16,
+    "Informatique / Télécoms": 18,
+    "Industrie": 19,
+    "Tourisme / Hôtellerie": 31,
+}
+FONCTIONS_SITE = {
+    "Achats / Supply Chain": 3,
+    "RH / Personnel / Formation": 33,
+    "Directeur": 40,
+    "Chef de département": 41,
+    "Chef de division": 42,
+    "Chef de service": 43,
+    "Responsable": 44,
+    "Ingénieur": 45,
+    "Architecte": 46,
+    "Cadre": 47,
+    "Employé": 48,
+    "Technicien": 49,
+    "Agent": 50,
+    "Ouvrier": 51,
+    "Ingénieur / Cadre": 52,
+}
+TYPES_DIPLOME = {"Master": 1, "Ingénieur d'État": 2, "Licence": 3, "DUT / BTS": 4}
+DOMAINES_EDUCATION = {"Sciences de l'ingénieur": 1, "Économie et gestion": 2, "Droit": 3}
+
+CODE_NIVEAU = {5: "Bac+5", 3: "Bac+3", 2: "Bac+2", 0: "Bac"}
+
+#: Étapes fictives des postes du concours Nord (2 passées, 2 à venir au 15/12/2026) ; les
+#: étapes sans libellé du site ne sont pas transmises.
+ETAPES_NORD = [
+    EtapeDTO(1, "Candidature", date(2026, 9, 1)),
+    EtapeDTO(2, "Liste des candidats présélectionnés", date(2026, 10, 30)),
+    EtapeDTO(3, "Liste des candidats convoqués pour l'oral", date(2027, 1, 15)),
+    EtapeDTO(4, "Résultats définitifs", date(2027, 2, 15)),
+]
+
+
+def _fonction_site(valeur: str, libelle: str = "") -> tuple[str, int | None]:
+    libelle = libelle or referentiels.FONCTIONS.get(valeur, "")
+    return libelle, FONCTIONS_SITE.get(libelle)
+
+
 class FixtureSource(SiteSource):
     name = "fixture"
 
-    def __init__(self, seed: int = 20260101, nb_candidats: int = 50):
+    def __init__(
+        self,
+        seed: int = 20260101,
+        nb_candidats: int = 50,
+        *,
+        identifiants_herites: bool = False,
+        seconde_synchronisation: bool = False,
+    ):
         self.seed = seed
         self.nb_candidats = nb_candidats
+        self.identifiants_herites = identifiants_herites
+        self.seconde_synchronisation = seconde_synchronisation
+
+    # --- Identifiants (KAN-46, règle 3) ---------------------------------------
+    def _id(self, ancien: str | None, *, type_candidature: str | None = None) -> str | None:
+        if ancien is None or self.identifiants_herites:
+            return ancien
+        return identifiants.identifiant_fixture(ancien, type_candidature=type_candidature)
+
+    def _id_organisation(self, ancien: str, nom: str, type_: str) -> str:
+        if self.identifiants_herites:
+            return ancien
+        if type_ == "prive":
+            return identifiants.identifiant_organisation_privee(nom)
+        return identifiants.identifiant_fixture(ancien)
+
+    _ORGS_PRIVEES = {
+        "ORG-PRIVE-1": ("Groupe Hôtelier Fictif", "Marrakech"),
+        "ORG-PRIVE-2": ("Éditeur Logiciel Fictif", "Casablanca"),
+    }
 
     # --- Référentiel -----------------------------------------------------
     def list_organisations(self):
         orgs = [
-            OrganisationDTO(c["org"][0], c["org"][1], "public", c["org"][2]) for c in CONCOURS_DEF
+            OrganisationDTO(
+                self._id_organisation(c["org"][0], c["org"][1], "public"),
+                c["org"][1],
+                "public",
+                c["org"][2],
+            )
+            for c in CONCOURS_DEF
         ]
-        orgs.append(OrganisationDTO("ORG-PRIVE-1", "Groupe Hôtelier Fictif", "prive", "Marrakech"))
-        orgs.append(
-            OrganisationDTO("ORG-PRIVE-2", "Éditeur Logiciel Fictif", "prive", "Casablanca")
-        )
+        for ancien, (nom, ville) in self._ORGS_PRIVEES.items():
+            orgs.append(
+                OrganisationDTO(self._id_organisation(ancien, nom, "prive"), nom, "prive", ville)
+            )
         return orgs
+
+    def list_referentiels(self):
+        result = []
+        for type_, table in (
+            ("secteur", SECTEURS),
+            ("fonction", FONCTIONS_SITE),
+            ("type_diplome", TYPES_DIPLOME),
+            ("domaine_education", DOMAINES_EDUCATION),
+        ):
+            result.extend(
+                ReferentielDTO(type_, id_site, libelle) for libelle, id_site in table.items()
+            )
+        return result
 
     def list_concours(self):
         return [
             ConcoursDTO(
-                source_id=c["id"],
-                organisation_source_id=c["org"][0],
+                source_id=self._id(c["id"]),
+                organisation_source_id=self._id_organisation(c["org"][0], c["org"][1], "public"),
                 intitule=c["intitule"],
                 slug=_slug(c["intitule"]),
                 description=f"Recrutement de {sum(p.nombre for p in c['postes'])} cadres et agents "
                 "(données fictives).",
-                date_publication=c["publication"],
-                date_limite=c["limite"],
-                statut=c["statut"],
+                plusieurs_postes_autorises=c["plusieurs_postes"],
+                formulaire_simplifie=c["simplifie"],
+                nombre_postes_annonce=c["annonce"],
             )
             for c in CONCOURS_DEF
         ]
@@ -475,17 +608,18 @@ class FixtureSource(SiteSource):
         result = []
         for c in CONCOURS_DEF:
             for p in c["postes"]:
+                libelle_fonction, id_fonction = _fonction_site(p.fonction)
                 result.append(
                     PosteConcoursDTO(
-                        source_id=f"P-{p.ref}",
-                        concours_source_id=c["id"],
+                        source_id=self._id(f"P-{p.ref}"),
+                        concours_source_id=self._id(c["id"]),
                         reference=p.ref,
                         intitule=p.intitule,
                         slug=_slug(f"{p.intitule}-{p.ref}"),
                         secteur=p.secteur,
                         fonction=p.fonction,
                         nombre_postes=p.nombre,
-                        mode_travail="presentiel",
+                        mode_travail="NO",
                         ville=c["org"][2],
                         description=f"Poste de {p.intitule.lower()} au sein de la SRM (fictif).",
                         missions="- Piloter les activités du périmètre\n- Assurer le reporting\n"
@@ -497,36 +631,86 @@ class FixtureSource(SiteSource):
                         experience_min_annees=Decimal(p.exp_min) if p.exp_min else None,
                         experience_max_annees=Decimal(p.exp_max) if p.exp_max else None,
                         autres_criteres=p.autres,
+                        heure_limite=p.heure_limite,
+                        niveau_etudes_code_site=p.code_niveau or CODE_NIVEAU.get(p.niveau, ""),
+                        secteur_id_site=SECTEURS.get(p.secteur),
+                        fonction_id_site=id_fonction,
+                        fonction_libelle_site=libelle_fonction,
+                        etapes=list(ETAPES_NORD) if c["id"] == "C-NORD-2026" else [],
+                        types_diplome_acceptes=list(p.types_diplome),
                     )
                 )
         return result
 
-    def list_offres(self):
+    def list_publications(self):
+        """Deux publications du poste N-01 : des résultats publiés (dépubliés à la seconde
+        synchronisation) et une actualité non publiée, jamais importée."""
+        poste = self._id("P-N-01")
+
+        def ident(nature, ancien):
+            if self.identifiants_herites:
+                return ancien
+            return identifiants.identifiant_publication(nature, ancien)
+
         return [
-            OffreEmploiDTO(
-                source_id=o["id"],
-                organisation_source_id="ORG-PRIVE-1" if i == 0 else "ORG-PRIVE-2",
-                intitule=o["intitule"],
-                slug=_slug(f"{o['intitule']}-{o['id']}"),
-                entreprise_confidentielle=o["confidentiel"],
-                ville=o["ville"],
-                type_contrat=o["contrat"],
-                mode_travail="presentiel",
-                secteur=o["secteur"],
-                fonction=o["fonction"],
-                nombre_postes=1,
-                salaire=o["salaire"],
-                fiche_de_poste=f"Nous recherchons un(e) {o['intitule']} (offre fictive).",
-                competences=o["competences"],
-                date_publication=date(2026, 11, 1),
-                date_limite=date(2026, 12, 31),
-                statut="ouverte",
-                niveau_etudes_min=o["niveau"],
-                specialites_acceptees=o["specialites"],
-                experience_min_annees=Decimal(o["exp_min"]),
-            )
-            for i, o in enumerate(OFFRES_DEF)
+            PublicationDTO(
+                ident("resultats", "N-01-1"),
+                poste,
+                "resultats",
+                "Liste des candidats présélectionnés",
+                datetime(2026, 10, 30, 9, 0, tzinfo=UTC),
+                publiee=not self.seconde_synchronisation,
+            ),
+            PublicationDTO(
+                ident("actualite", "N-01-2"),
+                poste,
+                "actualite",
+                "Report de l'épreuve orale",
+                datetime(2026, 12, 1, 9, 0, tzinfo=UTC),
+                publiee=False,
+            ),
         ]
+
+    def list_offres(self):
+        result = []
+        for i, o in enumerate(OFFRES_DEF):
+            ancien_org = "ORG-PRIVE-1" if i == 0 else "ORG-PRIVE-2"
+            nom_org = self._ORGS_PRIVEES[ancien_org][0]
+            libelle_fonction, id_fonction = _fonction_site(
+                o["fonction"], o.get("fonction_libelle", "")
+            )
+            result.append(
+                OffreEmploiDTO(
+                    source_id=self._id(o["id"]),
+                    organisation_source_id=self._id_organisation(ancien_org, nom_org, "prive"),
+                    intitule=o["intitule"],
+                    slug=_slug(f"{o['intitule']}-{o['id']}"),
+                    entreprise_confidentielle=o["confidentiel"],
+                    ville=o["ville"],
+                    type_contrat=o["contrat"],
+                    mode_travail="NO",
+                    secteur=o["secteur"],
+                    fonction=o["fonction"],
+                    nombre_postes=1,
+                    salaire=o["salaire"],
+                    fiche_de_poste=f"Nous recherchons un(e) {o['intitule']} (offre fictive).",
+                    competences=o["competences"],
+                    date_publication=date(2026, 11, 1),
+                    date_limite=date(2026, 12, 31),
+                    statut="ouverte",
+                    niveau_etudes_min=o["niveau"],
+                    specialites_acceptees=o["specialites"],
+                    experience_min_annees=Decimal(o["exp_min"]),
+                    niveau_etudes_code_site=o.get("code_niveau")
+                    or CODE_NIVEAU.get(o["niveau"], ""),
+                    secteur_id_site=SECTEURS.get(o["secteur"]),
+                    fonction_id_site=id_fonction,
+                    fonction_libelle_site=libelle_fonction,
+                    experience_tranche=o.get("tranche", ""),
+                    experience_libre=o.get("libre", ""),
+                )
+            )
+        return result
 
     # --- Candidats et candidatures ----------------------------------------
     @cached_property
@@ -862,13 +1046,40 @@ class FixtureSource(SiteSource):
         return experiences
 
     def list_candidats(self, since=None):
-        return list(self._dataset[0])
+        return [replace(c, source_id=self._id(c.source_id)) for c in self._dataset[0]]
+
+    def _types_candidatures(self) -> dict[str, str]:
+        return {a.source_id: a.type for a in self._dataset[1]}
 
     def list_candidatures(self, since=None):
-        return list(self._dataset[1])
+        return [
+            replace(
+                a,
+                source_id=self._id(a.source_id, type_candidature=a.type),
+                candidat_source_id=self._id(a.candidat_source_id),
+                poste_source_id=self._id(a.poste_source_id),
+                offre_source_id=self._id(a.offre_source_id),
+            )
+            for a in self._dataset[1]
+        ]
 
     def list_pieces(self, since=None):
-        return list(self._dataset[2])
+        if self.identifiants_herites:
+            return list(self._dataset[2])
+        types = self._types_candidatures()
+        result = []
+        for p in self._dataset[2]:
+            candidature = self._id(
+                p.candidature_source_id, type_candidature=types[p.candidature_source_id]
+            )
+            result.append(
+                replace(
+                    p,
+                    source_id=identifiants.identifiant_piece_ancienne(candidature, p.type),
+                    candidature_source_id=candidature,
+                )
+            )
+        return result
 
     # --- Pièces PDF ------------------------------------------------------
     def read_piece(

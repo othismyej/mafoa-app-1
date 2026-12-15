@@ -26,7 +26,7 @@
 <section class="card mb-8" aria-labelledby="titre-fiche">
   <div class="card-header">
     <h2 id="titre-fiche" class="section-title flex items-center gap-2">{% include "components/icon.html" with name="file" size="h-5 w-5 text-ink-500" %}{% translate "Fiche de poste" %}</h2>
-    {% if offre.secteur or offre.get_fonction_display %}<p class="hint">{{ offre.secteur }}{% if offre.secteur and offre.fonction %} · {% endif %}{{ offre.get_fonction_display }}</p>{% endif %}
+    {% if offre.secteur or offre.fonction_affichee %}<p class="hint">{{ offre.secteur }}{% if offre.secteur and offre.fonction_affichee %} · {% endif %}{{ offre.fonction_affichee }}</p>{% endif %}
   </div>
   <div class="card-body grid gap-6 lg:grid-cols-3">
     <div class="text-sm text-ink-800 lg:col-span-2" data-fiche-de-poste>
@@ -47,8 +47,8 @@
       {% endif %}
     </div>
     <dl class="space-y-3 text-sm" data-criteres>
-      <div><dt class="text-ink-600">{% translate "Niveau d’études minimum" %}</dt><dd class="font-medium text-ink-900">{{ offre.get_niveau_etudes_min_display|default:"—" }}</dd></div>
-      <div><dt class="text-ink-600">{% translate "Expérience" %}</dt><dd class="font-medium text-ink-900">{% if offre.experience_min_annees is not None and offre.experience_max_annees is not None %}{% blocktranslate with min=offre.experience_min_annees|floatformat:"-1" max=offre.experience_max_annees|floatformat:"-1" %}De {{ min }} à {{ max }} ans{% endblocktranslate %}{% elif offre.experience_min_annees is not None %}{% blocktranslate with min=offre.experience_min_annees|floatformat:"-1" %}Au moins {{ min }} ans{% endblocktranslate %}{% elif offre.experience_max_annees is not None %}{% blocktranslate with max=offre.experience_max_annees|floatformat:"-1" %}Au plus {{ max }} ans{% endblocktranslate %}{% else %}—{% endif %}</dd></div>
+      <div><dt class="text-ink-600">{% translate "Niveau d’études minimum" %}</dt><dd class="font-medium text-ink-900">{{ offre.niveau_etudes_affiche|default:"—" }}</dd></div>
+      <div><dt class="text-ink-600">{% translate "Expérience" %}</dt><dd class="font-medium text-ink-900">{% if offre.experience_min_annees is not None and offre.experience_max_annees is not None %}{% blocktranslate with min=offre.experience_min_annees|floatformat:"-1" max=offre.experience_max_annees|floatformat:"-1" %}De {{ min }} à {{ max }} ans{% endblocktranslate %}{% elif offre.experience_min_annees is not None %}{% blocktranslate with min=offre.experience_min_annees|floatformat:"-1" %}Au moins {{ min }} ans{% endblocktranslate %}{% elif offre.experience_max_annees is not None %}{% blocktranslate with max=offre.experience_max_annees|floatformat:"-1" %}Au plus {{ max }} ans{% endblocktranslate %}{% else %}—{% endif %}{% if offre.experience_site_affichee %} <span class="text-xs font-normal text-ink-600" data-experience-site>({% blocktranslate with t=offre.experience_site_affichee %}site : {{ t }}{% endblocktranslate %})</span>{% endif %}</dd></div>
       {% if offre.autres_criteres %}<div><dt class="text-ink-600">{% translate "Autres critères" %}</dt><dd class="font-medium text-ink-900">{{ offre.autres_criteres|linebreaksbr }}</dd></div>{% endif %}
       {% if offre.salaire %}<div><dt class="text-ink-600">{% translate "Salaire" %}</dt><dd class="font-medium text-ink-900">{{ offre.salaire }}</dd></div>{% endif %}
     </dl>

@@ -7,7 +7,7 @@ est lu (fixtures, base en lecture seule, API REST).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, time
 from decimal import Decimal
 
 
@@ -21,14 +21,29 @@ class OrganisationDTO:
 
 @dataclass(frozen=True)
 class ConcoursDTO:
+    """Concours (« bundle » du site). Le statut et les dates ne sont pas lus : ils sont dérivés
+    des postes à la synchronisation (KAN-46, règle 25)."""
+
     source_id: str
     organisation_source_id: str
     intitule: str
     slug: str
     description: str
-    date_publication: date | None
-    date_limite: date | None
-    statut: str
+    # Réglages du site (règle 26).
+    plusieurs_postes_autorises: bool = False
+    formulaire_simplifie: bool = True
+    nombre_postes_annonce: int | None = None
+    actif: bool = True
+    archive: bool = False
+
+
+@dataclass(frozen=True)
+class EtapeDTO:
+    """Étape d'un poste (``step_N`` / ``step_N_date``), règle 27."""
+
+    rang: int
+    libelle: str
+    date: date | None = None
 
 
 @dataclass(frozen=True)
@@ -52,6 +67,14 @@ class PosteConcoursDTO:
     experience_min_annees: Decimal | None = None
     experience_max_annees: Decimal | None = None
     autres_criteres: str = ""
+    # KAN-46 (règles 7, 16, 17, 20, 22, 27) : valeurs du site, conservées telles quelles.
+    heure_limite: time | None = None
+    niveau_etudes_code_site: str = ""
+    secteur_id_site: int | None = None
+    fonction_id_site: int | None = None
+    fonction_libelle_site: str = ""
+    etapes: list[EtapeDTO] = field(default_factory=list)
+    types_diplome_acceptes: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -77,6 +100,35 @@ class OffreEmploiDTO:
     specialites_acceptees: list[str] = field(default_factory=list)
     experience_min_annees: Decimal | None = None
     experience_max_annees: Decimal | None = None
+    # KAN-46 (règles 7, 13, 16, 17).
+    niveau_etudes_code_site: str = ""
+    secteur_id_site: int | None = None
+    fonction_id_site: int | None = None
+    fonction_libelle_site: str = ""
+    experience_tranche: str = ""
+    experience_libre: str = ""
+
+
+@dataclass(frozen=True)
+class ReferentielDTO:
+    """Valeur d'un référentiel du site (règle 18) : secteur, fonction, type de diplôme,
+    domaine d'éducation."""
+
+    type: str
+    id_site: int
+    libelle: str
+
+
+@dataclass(frozen=True)
+class PublicationDTO:
+    """Publication d'un poste (règle 28). Ni contenu HTML ni fichier joint : titre et date."""
+
+    source_id: str
+    poste_source_id: str
+    nature: str  # "resultats" | "actualite"
+    titre: str
+    date_publication: datetime | None
+    publiee: bool = True
 
 
 @dataclass(frozen=True)

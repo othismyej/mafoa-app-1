@@ -15,6 +15,7 @@ from apps.recruitment.models import Candidature
 
 from . import decisions
 from .decisions import DecisionError
+from .eligibility import referentiels
 from .eligibility.combinaison import Alimentation, combiner
 from .eligibility.engine import CriteresPoste, Diplome, ProfilCandidat, evaluate
 from .eligibility.experience import Periode
@@ -67,16 +68,24 @@ def profil_from_declared(data: dict) -> ProfilCandidat:
             for e in raw_exp
         ]
     )
-    return ProfilCandidat(diplomes=diplomes, experiences=experiences)
+    return ProfilCandidat(
+        diplomes=diplomes,
+        experiences=experiences,
+        niveau_declare=data.get("niveau_declare") or None,
+        experience_declaree=data.get("experience_declaree") or None,
+    )
 
 
 def criteres_from_cible(cible) -> CriteresPoste:
+    code = getattr(cible, "niveau_etudes_code_site", "") or ""
     reference = cible.date_reference or timezone.localdate()
     return CriteresPoste(
         date_reference=reference,
         niveau_min=NiveauEtudes(cible.niveau_etudes_min)
         if cible.niveau_etudes_min is not None
         else None,
+        niveau_min_partiel=referentiels.niveau_poste(code).partiel,
+        niveau_min_code=code,
         specialites=list(cible.specialites_acceptees or []),
         experience_min=cible.experience_min_annees,
         experience_max=cible.experience_max_annees,

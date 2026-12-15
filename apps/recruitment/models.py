@@ -1,8 +1,14 @@
+from datetime import date, datetime, time
+from zoneinfo import ZoneInfo
+
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Q
+from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
+from apps.evaluation.eligibility import referentiels
 from apps.evaluation.eligibility.levels import NiveauEtudes
 
 from .normalization import (
@@ -48,6 +54,16 @@ class Fonction(models.TextChoices):
     AGENT = "agent", "Agent"
     OUVRIER = "ouvrier", "Ouvrier"
     INGENIEUR_CADRE = "ingenieur_cadre", "Ingénieur / Cadre"
+    # KAN-46, règle 16 : fonctions hiérarchiques du site (ids 47 et 48, à confirmer).
+    CADRE = "cadre", "Cadre"
+    EMPLOYE = "employe", "Employé"
+
+
+#: Fuseau des dates et heures limites saisies sur le site : UTC+1 **fixe** (réglage du site
+#: ``Etc/GMT-1``), jamais ``Africa/Casablanca`` (KAN-46, règle 22).
+FUSEAU_SITE = ZoneInfo("Etc/GMT-1")
+#: Heure de clôture d'un poste sans heure limite.
+HEURE_LIMITE_PAR_DEFAUT = time(23, 59, 59)
 
 
 class ModeTravail(models.TextChoices):
@@ -118,6 +134,29 @@ class Organisation(SourceRefMixin, TimeStampedModel):
         return self.nom
 
 
+class ReferentielsSiteMixin(models.Model):
+    """Identifiants et libellés des référentiels du site (KAN-46, règles 16 et 17)."""
+
+    secteur_id_site = models.BigIntegerField("id du secteur (site)", null=True, blank=True)
+    fonction_id_site = models.BigIntegerField("id de la fonction (site)", null=True, blank=True)
+    fonction_libelle_site = models.CharField(
+        "fonction (libellé du site)",
+        max_length=150,
+        blank=True,
+        help_text="Conservé même quand il ne correspond à aucune fonction (famille de métiers).",
+    )
+
+    class Meta:
+        abstract = True
+
+    @property
+    def fonction_affichee(self) -> str:
+        """Fonction connue, sinon libellé du site (famille de métiers), sinon vide."""
+        if self.fonction:
+            return self.get_fonction_display()
+        return self.fonction_libelle_site
+
+
 class Concours(SourceRefMixin, PiecesObligatoiresMixin, TimeStampedModel):
     class Statut(models.TextChoices):
         BROUILLON = "brouillon", "Brouillon"
@@ -137,6 +176,23 @@ class Concours(SourceRefMixin, PiecesObligatoiresMixin, TimeStampedModel):
     statut = models.CharField(
         "statut", max_length=20, choices=Statut.choices, default=Statut.OUVERT
     )
+    # Réglages du site (KAN-46, règle 26).
+    plusieurs_postes_autorises = models.BooleanField(
+        "plusieurs postes autorisés par candidat", default=False
+    )
+    formulaire_simplifie = models.BooleanField("formulaire simplifié", default=True)
+    nombre_postes_annonce = models.PositiveIntegerField(
+        "nombre de postes annoncé", null=True, blank=True, help_text="Saisi sur le site."
+    )
+    archive_site = models.BooleanField(
+        "archivé sur le site",
+        default=False,
+        help_text="Informatif : ne termine jamais un concours (KAN-46, règle 25).",
+    )
+
+    #: Statuts posés par la synchronisation ; « En évaluation » et « Terminé » (Mafoa) ne sont
+    #: jamais écrasés (règle 25).
+    STATUTS_SYNCHRONISES = ("brouillon", "ouvert", "cloture")
 
     class Meta:
         verbose_name = "concours"
@@ -155,8 +211,14 @@ class Concours(SourceRefMixin, PiecesObligatoiresMixin, TimeStampedModel):
 class CriteresEligibiliteMixin(models.Model):
     """Critères d'éligibilité structurés, interprétés par le moteur déterministe."""
 
-    niveau_etudes_min = models.PositiveSmallIntegerField(
+    niveau_etudes_min = models.SmallIntegerField(
         "niveau d'études minimum", choices=NiveauEtudes.choices(), null=True, blank=True
+    )
+    niveau_etudes_code_site = models.CharField(
+        "niveau d'études (code du site)",
+        max_length=40,
+        blank=True,
+        help_text="Code tel que saisi sur le site (« NIVEAU_BAC+2 »…), pour l'affichage.",
     )
     specialites_acceptees = models.JSONField(
         "spécialités acceptées",
@@ -177,9 +239,20 @@ class CriteresEligibiliteMixin(models.Model):
     class Meta:
         abstract = True
 
+    @property
+    def niveau_etudes_affiche(self) -> str:
+        """Libellé du site (« Niveau Bac+2 ») s'il est connu, sinon le niveau de l'application."""
+        if self.niveau_etudes_code_site:
+            return referentiels.libelle_niveau_site(self.niveau_etudes_code_site)
+        return self.get_niveau_etudes_min_display() if self.niveau_etudes_min is not None else ""
+
 
 class PosteConcours(
-    SourceRefMixin, CriteresEligibiliteMixin, PiecesObligatoiresMixin, TimeStampedModel
+    SourceRefMixin,
+    CriteresEligibiliteMixin,
+    PiecesObligatoiresMixin,
+    ReferentielsSiteMixin,
+    TimeStampedModel,
 ):
     concours = models.ForeignKey(
         Concours, verbose_name="concours", on_delete=models.CASCADE, related_name="postes"
@@ -201,6 +274,24 @@ class PosteConcours(
     missions = models.TextField("missions", blank=True)
     date_publication = models.DateField("date de publication", null=True, blank=True)
     date_limite = models.DateField("date limite", null=True, blank=True)
+    heure_limite = models.TimeField(
+        "heure limite (site, UTC+1)",
+        null=True,
+        blank=True,
+        help_text="Heure saisie sur le site, sans fuseau : UTC+1 fixe.",
+    )
+    etapes = models.JSONField(
+        "étapes",
+        default=list,
+        blank=True,
+        help_text="Liste ordonnée {rang, libelle, date} importée du site (lecture seule).",
+    )
+    types_diplome_acceptes = models.JSONField(
+        "types de diplôme acceptés (indicatif)",
+        default=list,
+        blank=True,
+        help_text="Critère indicatif, non interprété par le moteur d'éligibilité.",
+    )
 
     class Meta:
         verbose_name = "poste de concours"
@@ -216,9 +307,97 @@ class PosteConcours(
         """Date à laquelle l'expérience est calculée : date limite du poste, sinon du concours."""
         return self.date_limite or self.concours.date_limite
 
+    @property
+    def cloture_le(self) -> datetime | None:
+        """Instant de clôture (KAN-46, règle 22) : date limite + heure limite (23:59:59 sans
+        heure), interprétées en UTC+1 fixe. Sans date propre : date limite du concours."""
+        if self.date_limite is not None:
+            jour, heure = self.date_limite, self.heure_limite or HEURE_LIMITE_PAR_DEFAUT
+        elif self.concours.date_limite is not None:
+            jour, heure = self.concours.date_limite, HEURE_LIMITE_PAR_DEFAUT
+        else:
+            return None
+        return datetime.combine(jour, heure, tzinfo=FUSEAU_SITE)
+
+    def est_clos(self, maintenant: datetime | None = None) -> bool:
+        """« Postulation terminée » dès que ``maintenant ≥ cloture_le`` (règle 24)."""
+        cloture = self.cloture_le
+        return cloture is not None and (maintenant or timezone.now()) >= cloture
+
+    @property
+    def statut_postulation(self) -> str:
+        if self.cloture_le is None:
+            return ""
+        return str(
+            Concours.Statut.CLOTURE.label if self.est_clos() else Concours.Statut.OUVERT.label
+        )
+
+    @property
+    def cloture_affichee(self) -> dict | None:
+        """Clôture dans le fuseau de l'application (règle 23) et, si l'heure locale diffère de
+        l'heure saisie sur le site (Maroc à UTC+0), l'heure du site."""
+        cloture = self.cloture_le
+        if cloture is None:
+            return None
+        local = cloture.astimezone(ZoneInfo(settings.TIME_ZONE))
+        texte = f"{local:%d/%m/%Y} à {local:%H:%M}"
+        heure_site = ""
+        if local.utcoffset() != cloture.utcoffset():
+            heure_site = f"{cloture:%H:%M}"
+        return {"texte": texte, "heure_site": heure_site}
+
+    @property
+    def etapes_affichees(self) -> list[dict]:
+        """Étapes ordonnées avec la marque de l'étape courante (règle 27)."""
+        etapes = sorted(
+            (e for e in (self.etapes or []) if isinstance(e, dict) and e.get("libelle")),
+            key=lambda e: e.get("rang") or 0,
+        )
+        courante = self.etape_courante()
+        result = []
+        for e in etapes:
+            result.append(
+                {
+                    "rang": e.get("rang"),
+                    "libelle": e["libelle"],
+                    "date": _date_iso(e.get("date")),
+                    "courante": courante is not None and e is courante,
+                }
+            )
+        return result
+
+    def etape_courante(self, aujourd_hui=None) -> dict | None:
+        """Dernière étape dont la date est atteinte (date locale ``Africa/Casablanca``)."""
+        aujourd_hui = aujourd_hui or timezone.localdate()
+        courante = None
+        for e in sorted(
+            (e for e in (self.etapes or []) if isinstance(e, dict) and e.get("libelle")),
+            key=lambda e: e.get("rang") or 0,
+        ):
+            jour = _date_iso(e.get("date"))
+            if jour is None:
+                continue
+            if jour > aujourd_hui:
+                break
+            courante = e
+        return courante
+
+
+def _date_iso(valeur):
+    if isinstance(valeur, date):
+        return valeur
+    try:
+        return date.fromisoformat(str(valeur)) if valeur else None
+    except ValueError:
+        return None
+
 
 class OffreEmploi(
-    SourceRefMixin, CriteresEligibiliteMixin, PiecesObligatoiresMixin, TimeStampedModel
+    SourceRefMixin,
+    CriteresEligibiliteMixin,
+    PiecesObligatoiresMixin,
+    ReferentielsSiteMixin,
+    TimeStampedModel,
 ):
     class Statut(models.TextChoices):
         OUVERTE = "ouverte", "Ouverte"
@@ -256,6 +435,11 @@ class OffreEmploi(
     statut = models.CharField(
         "statut", max_length=20, choices=Statut.choices, default=Statut.OUVERTE
     )
+    # Exigence d'expérience du site (KAN-46, règle 13), conservée pour l'affichage.
+    experience_tranche = models.CharField("tranche d'expérience (site)", max_length=10, blank=True)
+    experience_libre = models.CharField(
+        "niveaux d'expérience libres (site)", max_length=255, blank=True
+    )
 
     class Meta:
         verbose_name = "offre d'emploi"
@@ -269,6 +453,13 @@ class OffreEmploi(
     @property
     def date_reference(self):
         return self.date_limite
+
+    @property
+    def experience_site_affichee(self) -> str:
+        """Exigence telle que saisie sur le site (tranche ou texte libre), pour l'affichage."""
+        if self.experience_tranche:
+            return referentiels.libelle_tranche(self.experience_tranche)
+        return self.experience_libre
 
 
 class Candidat(SourceRefMixin, TimeStampedModel):
@@ -606,3 +797,88 @@ class Piece(SourceRefMixin, TimeStampedModel):
 
     def __str__(self) -> str:
         return f"{self.get_type_display()} — {self.nom_fichier}"
+
+
+class ReferentielSite(models.Model):
+    """Valeur d'un référentiel du site (KAN-46, règle 18), relu en entier à chaque
+    synchronisation. Une valeur disparue est désactivée, jamais supprimée."""
+
+    class Type(models.TextChoices):
+        SECTEUR = "secteur", "Secteur"
+        FONCTION = "fonction", "Fonction"
+        TYPE_DIPLOME = "type_diplome", "Type de diplôme"
+        DOMAINE_EDUCATION = "domaine_education", "Domaine d'éducation"
+
+    type = models.CharField("type", max_length=20, choices=Type.choices)
+    id_site = models.BigIntegerField("id sur le site")
+    libelle = models.CharField("libellé", max_length=255)
+    actif = models.BooleanField("présent sur le site", default=True)
+    source_synced_at = models.DateTimeField("synchronisé le", null=True, blank=True)
+
+    class Meta:
+        verbose_name = "valeur de référentiel du site"
+        verbose_name_plural = "référentiels du site"
+        ordering = ["type", "libelle"]
+        constraints = [
+            models.UniqueConstraint(fields=["type", "id_site"], name="uniq_referentiel_site")
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.get_type_display()} #{self.id_site} — {self.libelle}"
+
+
+class PublicationPoste(SourceRefMixin, TimeStampedModel):
+    """Publication d'un poste sur le site (KAN-46, règle 28) : titre et date seulement, jamais
+    le contenu ni le fichier joint (listes nominatives possibles)."""
+
+    class Nature(models.TextChoices):
+        RESULTATS = "resultats", _("Résultats")
+        ACTUALITE = "actualite", _("Actualité")
+
+    poste = models.ForeignKey(
+        PosteConcours,
+        verbose_name="poste de concours",
+        on_delete=models.CASCADE,
+        related_name="publications",
+    )
+    nature = models.CharField("nature", max_length=20, choices=Nature.choices)
+    titre = models.CharField("titre", max_length=255)
+    date_publication = models.DateTimeField("date de publication", null=True, blank=True)
+    retiree_du_site_le = models.DateTimeField(
+        "retirée du site le",
+        null=True,
+        blank=True,
+        help_text="Dépubliée ou supprimée sur le site : conservée, plus affichée.",
+    )
+
+    class Meta:
+        verbose_name = "publication d'un poste"
+        verbose_name_plural = "publications des postes"
+        ordering = ["poste", "-date_publication", "id"]
+        constraints = [SourceRefMixin.unique_source_constraint("uniq_publicationposte_source")]
+
+    def __str__(self) -> str:
+        return self.titre
+
+
+class IdentifiantHerite(models.Model):
+    """Correspondance des identifiants réécrits par la migration KAN-46 (règle 4).
+
+    Écrite par la migration seule ; sert à l'annuler à l'identique. Aucune donnée personnelle :
+    uniquement des identifiants techniques de la fixture.
+    """
+
+    modele = models.CharField("modèle", max_length=50)
+    objet_id = models.BigIntegerField("identifiant de l'objet")
+    ancien = models.CharField("ancien identifiant", max_length=100)
+    nouveau = models.CharField("nouvel identifiant", max_length=100)
+
+    class Meta:
+        verbose_name = "identifiant hérité"
+        verbose_name_plural = "identifiants hérités"
+        constraints = [
+            models.UniqueConstraint(fields=["modele", "objet_id"], name="uniq_identifiant_herite")
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.modele} #{self.objet_id} : {self.ancien} → {self.nouveau}"

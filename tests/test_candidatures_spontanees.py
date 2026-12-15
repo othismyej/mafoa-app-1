@@ -465,17 +465,27 @@ class MiniSource(SiteSource):
         self._pieces = list(pieces)
 
     def list_organisations(self):
-        return [OrganisationDTO("ORG-M", "Organisation fictive mini", "public")]
+        return [
+            OrganisationDTO(
+                "ET-00000000-0000-4000-8000-00000000000c", "Organisation fictive mini", "public"
+            )
+        ]
 
     def list_concours(self):
         return [
-            ConcoursDTO("C-M", "ORG-M", "Concours fictif mini", "c-m", "", None, None, "ouvert")
+            ConcoursDTO(
+                "CB-00000000-0000-4000-8000-00000000000d",
+                "ET-00000000-0000-4000-8000-00000000000c",
+                "Concours fictif mini",
+                "c-m",
+                "",
+            )
         ]
 
     def list_postes(self):
         return [
             PosteConcoursDTO(
-                "P-M", "C-M", "M-01", "Poste fictif mini", "p-m", "", "ingenieur", 1,
+                "PC-00000000-0000-4000-8000-00000000000b", "CB-00000000-0000-4000-8000-00000000000d", "M-01", "Poste fictif mini", "p-m", "", "ingenieur", 1,
                 "presentiel", "", "", "", None, None, 5,
             )
         ]  # fmt: skip
@@ -483,7 +493,7 @@ class MiniSource(SiteSource):
     def list_offres(self):
         return [
             OffreEmploiDTO(
-                "O-M", "ORG-M", "Offre fictive mini", "o-m", False, "", "CDI", "presentiel", "",
+                "JO-1", "ET-00000000-0000-4000-8000-00000000000c", "Offre fictive mini", "o-m", False, "", "CDI", "presentiel", "",
                 "", 1, "", "", [], None, None, "ouverte", None,
             )
         ]  # fmt: skip
@@ -515,7 +525,7 @@ SOUHAITS_S1 = SouhaitsDTO(
 )
 
 
-def dto(source_id="SP-1", candidat="U-1", **kwargs):
+def dto(source_id="CP-1", candidat="U-1", **kwargs):
     return CandidatureDTO(source_id, candidat, kwargs.pop("date", DATE), {}, **kwargs)
 
 
@@ -529,7 +539,7 @@ def test_ca7_import_idempotent_d_une_spontanee():
     assert r1.candidatures_par_type["spontanee"] == {"created": 1, "updated": 0}
     r2 = sync_from_source(source, compute_hashes=False)
     assert r2.candidatures_par_type["spontanee"] == {"created": 0, "updated": 1}
-    (c,) = Candidature.objects.filter(source_id="SP-1")
+    (c,) = Candidature.objects.filter(source_id="CP-1")
     assert (c.type, c.statut, c.poste_concours, c.offre, c.concours) == (
         T.SPONTANEE, S.RECUE, None, None, None,
     )  # fmt: skip
@@ -542,21 +552,32 @@ def test_ca7_import_idempotent_d_une_spontanee():
 def test_ca8_dto_incoherents_refuses():
     source = MiniSource(
         [
-            dto("SP-A", type="spontanee", poste_source_id="P-M"),
-            dto("SP-B"),
-            dto("SP-C", type="pirate"),
-            dto("OK-1", type="spontanee"),
-            dto("OK-2", type="concours", poste_source_id="P-M"),
+            dto(
+                "CP-101",
+                type="spontanee",
+                poste_source_id="PC-00000000-0000-4000-8000-00000000000b",
+            ),
+            dto("CP-102"),
+            dto("CP-103", type="pirate"),
+            dto("CP-201", type="spontanee"),
+            dto(
+                "CA-00000000-0000-4000-8000-0000000000c2",
+                type="concours",
+                poste_source_id="PC-00000000-0000-4000-8000-00000000000b",
+            ),
         ],
-        pieces=[PieceDTO("F-A", "SP-A", "cv", "cv.pdf", "k-a", "application/pdf")],
+        pieces=[PieceDTO("CP-101-ancien-cv", "CP-101", "cv", "cv.pdf", "k-a", "application/pdf")],
     )
     report = sync_from_source(source, compute_hashes=False)
-    assert set(Candidature.objects.values_list("source_id", flat=True)) == {"OK-1", "OK-2"}
-    assert [r["source_id"] for r in report.refusees] == ["SP-A", "SP-B", "SP-C"]
+    assert set(Candidature.objects.values_list("source_id", flat=True)) == {
+        "CP-201",
+        "CA-00000000-0000-4000-8000-0000000000c2",
+    }
+    assert [r["source_id"] for r in report.refusees] == ["CP-101", "CP-102", "CP-103"]
     assert not Piece.objects.exists()
     meta = audit_sync().metadata
     assert meta["refusees"] == 3
-    assert {r["source_id"] for r in meta["refusees_detail"]} == {"SP-A", "SP-B", "SP-C"}
+    assert {r["source_id"] for r in meta["refusees_detail"]} == {"CP-101", "CP-102", "CP-103"}
     assert set(meta["refusees_detail"][0]) == {"source_id", "motif"}
 
 
@@ -565,23 +586,40 @@ def test_ca8_dto_incoherents_refuses():
     [
         {"type": "concours"},
         {"type": "offre"},
-        {"type": "offre", "offre_source_id": "O-M", "poste_source_id": "P-M"},
+        {
+            "type": "offre",
+            "offre_source_id": "JO-1",
+            "poste_source_id": "PC-00000000-0000-4000-8000-00000000000b",
+        },
     ],
 )
 def test_ca8_autres_incoherences_refusees(kwargs):
-    report = sync_from_source(MiniSource([dto("X-1", **kwargs)]), compute_hashes=False)
+    report = sync_from_source(MiniSource([dto("CP-301", **kwargs)]), compute_hashes=False)
     assert len(report.refusees) == 1 and not Candidature.objects.exists()
 
 
 def test_ca9_type_absent_deduit_du_poste():
-    sync_from_source(MiniSource([dto("A-1", poste_source_id="P-M")]), compute_hashes=False)
-    sync_from_source(MiniSource([dto("A-2", offre_source_id="O-M")]), compute_hashes=False)
-    assert Candidature.objects.get(source_id="A-1").type == T.CONCOURS
-    assert Candidature.objects.get(source_id="A-2").type == T.OFFRE
+    sync_from_source(
+        MiniSource(
+            [
+                dto(
+                    "CA-00000000-0000-4000-8000-0000000000a1",
+                    poste_source_id="PC-00000000-0000-4000-8000-00000000000b",
+                )
+            ]
+        ),
+        compute_hashes=False,
+    )
+    sync_from_source(MiniSource([dto("JA-2", offre_source_id="JO-1")]), compute_hashes=False)
+    assert (
+        Candidature.objects.get(source_id="CA-00000000-0000-4000-8000-0000000000a1").type
+        == T.CONCOURS
+    )
+    assert Candidature.objects.get(source_id="JA-2").type == T.OFFRE
 
 
 def test_ca10_cible_inconnue_jamais_spontanee():
-    source = MiniSource([dto("OK-1", type="spontanee"), dto("A-9", type="concours", poste_source_id="P-INCONNU")])  # fmt: skip
+    source = MiniSource([dto("CP-201", type="spontanee"), dto("CA-00000000-0000-4000-8000-0000000000a9", type="concours", poste_source_id="PC-00000000-0000-4000-8000-0000000000ff")])  # fmt: skip
     with pytest.raises(SyncError):
         sync_from_source(source, compute_hashes=False)
     assert not Candidature.objects.exists()
@@ -589,19 +627,19 @@ def test_ca10_cible_inconnue_jamais_spontanee():
 
 
 def test_ca11_changement_de_type_a_la_source(dir1):
-    sync_from_source(MiniSource([dto("SP-2", "U-2", type="spontanee")]), compute_hashes=False)
-    s2 = Candidature.objects.get(source_id="SP-2")
+    sync_from_source(MiniSource([dto("CP-2", "U-2", type="spontanee")]), compute_hashes=False)
+    s2 = Candidature.objects.get(source_id="CP-2")
     decision = record_decision(s2, dir1, S.VIVIER, MOTIF, confirmer_avertissements=True)
     nouvelle_date = datetime(2026, 10, 20, tzinfo=UTC)
     report = sync_from_source(
-        MiniSource([dto("SP-2", "U-2", type="offre", offre_source_id="O-M", date=nouvelle_date)]),
+        MiniSource([dto("CP-2", "U-2", type="offre", offre_source_id="JO-1", date=nouvelle_date)]),
         compute_hashes=False,
     )
     s2.refresh_from_db()
     assert (s2.type, s2.offre, s2.statut) == (T.SPONTANEE, None, S.VIVIER)
     assert s2.date_candidature == nouvelle_date  # autres champs mis à jour
     assert list(s2.decisions.all()) == [decision]
-    attendu = [{"candidature_id": s2.pk, "source_id": "SP-2"}]
+    attendu = [{"candidature_id": s2.pk, "source_id": "CP-2"}]
     assert report.conflits_type == attendu
     meta = audit_sync().metadata
     assert meta["conflits_type"] == 1 and meta["conflits_type_detail"] == attendu
@@ -611,7 +649,7 @@ def test_ca12_souhaits_mis_a_jour_statut_inchange(dir1):
     sync_from_source(
         MiniSource([dto(type="spontanee", souhaits=SOUHAITS_S1)]), compute_hashes=False
     )
-    c = Candidature.objects.get(source_id="SP-1")
+    c = Candidature.objects.get(source_id="CP-1")
     Candidature.objects.filter(pk=c.pk).update(statut=S.EN_ANALYSE)
     nouveaux = replace(SOUHAITS_S1, secteur_souhaite="Électricité")
     sync_from_source(MiniSource([dto(type="spontanee", souhaits=nouveaux)]), compute_hashes=False)
@@ -639,12 +677,21 @@ def test_message_long_tronque():
 
 
 def test_ca14_souhaits_d_une_candidature_de_concours_ignores():
-    source = MiniSource([dto("A-1", type="concours", poste_source_id="P-M", souhaits=SOUHAITS_S1)])
+    source = MiniSource(
+        [
+            dto(
+                "CA-00000000-0000-4000-8000-0000000000a1",
+                type="concours",
+                poste_source_id="PC-00000000-0000-4000-8000-00000000000b",
+                souhaits=SOUHAITS_S1,
+            )
+        ]
+    )
     report = sync_from_source(source, compute_hashes=False)
-    c = Candidature.objects.get(source_id="A-1")
+    c = Candidature.objects.get(source_id="CA-00000000-0000-4000-8000-0000000000a1")
     assert c.type == T.CONCOURS
     assert not DetailsSpontanee.objects.exists()
-    assert report.souhaits_ignores == ["A-1"]
+    assert report.souhaits_ignores == ["CA-00000000-0000-4000-8000-0000000000a1"]
     assert audit_sync().metadata["souhaits_ignores"] == 1
 
 
@@ -652,12 +699,19 @@ def test_ca15_pieces_d_une_spontanee():
     source = MiniSource(
         [dto(type="spontanee")],
         pieces=[
-            PieceDTO("F-1", "SP-1", "cv", "cv.pdf", "mini://cv", "application/pdf"),
-            PieceDTO("F-2", "SP-1", "lettre", "lettre.pdf", "mini://lettre", "application/pdf"),
+            PieceDTO("CP-1-ancien-cv", "CP-1", "cv", "cv.pdf", "mini://cv", "application/pdf"),
+            PieceDTO(
+                "CP-1-ancien-lettre",
+                "CP-1",
+                "lettre",
+                "lettre.pdf",
+                "mini://lettre",
+                "application/pdf",
+            ),
         ],
     )
     sync_from_source(source)
-    pieces = Piece.objects.filter(candidature__source_id="SP-1").order_by("type")
+    pieces = Piece.objects.filter(candidature__source_id="CP-1").order_by("type")
     assert [p.type for p in pieces] == ["cv", "lettre"]
     for p in pieces:
         contenu = source.read_piece(p.storage_key)
@@ -689,7 +743,7 @@ def test_ca17_six_spontanees_fictives():
     s = FixtureSource()
     sp = [a for a in s.list_candidatures() if a.type == "spontanee"]
     assert len(sp) == 6
-    assert all(a.source_id.startswith("SP-") for a in sp)
+    assert all(a.source_id.startswith("CP-") for a in sp)
     assert all(a.poste_source_id is None and a.offre_source_id is None for a in sp)
     concours = {a.candidat_source_id for a in s.list_candidatures() if a.type == "concours"}
     assert any(a.candidat_source_id in concours for a in sp)
@@ -710,7 +764,8 @@ CHAMPS_CANDIDATURE_AVANT = (
 
 @pytest.mark.parametrize("seed", sorted(EMPREINTES_AVANT_KAN39))
 def test_ca18_donnees_existantes_inchangees(seed):
-    s = FixtureSource(seed=seed)
+    # Anciens identifiants (KAN-46) : seule leur conversion au format du site a changé.
+    s = FixtureSource(seed=seed, identifiants_herites=True)
     anciennes = [a for a in s.list_candidatures() if not a.source_id.startswith("SP-")]
     legacy = {a.candidat_source_id for a in anciennes}
     cands = [asdict(c) for c in s.list_candidats() if c.source_id in legacy]
@@ -766,7 +821,7 @@ def test_ca20_generation_deterministe():
     sp_a = [x for x in a.list_candidatures() if x.type == "spontanee"]
     assert sp_a == [x for x in b.list_candidatures() if x.type == "spontanee"]
     for p in a.list_pieces():
-        if p.candidature_source_id.startswith("SP-"):
+        if p.candidature_source_id.startswith("CP-"):
             assert a.read_piece(p.storage_key) == b.read_piece(p.storage_key)
 
 
@@ -910,7 +965,7 @@ def test_ca29_filtre_statut(client, dir1, ref):
 def test_ca30_filtre_fonction(client, dir1, ref):
     assert listed(client, dir1, ref, fonction=["ingenieur", "technicien"]) == ["S1", "S2"]
     assert listed(client, dir1, ref, fonction="non_precisee") == ["S4", "S5"]
-    assert len(inputs(parse(client.get(LISTE)), "fonction")) == 12
+    assert len(inputs(parse(client.get(LISTE)), "fonction")) == 14  # 13 + « Non précisée »
 
 
 def test_ca31_filtres_lieu_et_secteur(client, dir1, ref):
@@ -1658,13 +1713,22 @@ def test_retention_inferieure_a_un_mois_refusee(valeur):
 
 
 def test_ca11_dto_devenu_incoherent_compte_comme_conflit():
-    sync_from_source(MiniSource([dto("SP-7", type="spontanee")]), compute_hashes=False)
-    c = Candidature.objects.get(source_id="SP-7")
+    sync_from_source(MiniSource([dto("CP-7", type="spontanee")]), compute_hashes=False)
+    c = Candidature.objects.get(source_id="CP-7")
     report = sync_from_source(
-        MiniSource([dto("SP-7", type="spontanee", poste_source_id="P-M")]), compute_hashes=False
+        MiniSource(
+            [
+                dto(
+                    "CP-7",
+                    type="spontanee",
+                    poste_source_id="PC-00000000-0000-4000-8000-00000000000b",
+                )
+            ]
+        ),
+        compute_hashes=False,
     )
-    assert [r["source_id"] for r in report.refusees] == ["SP-7"]
-    attendu = [{"candidature_id": c.pk, "source_id": "SP-7", "motif": "dto_incoherent"}]
+    assert [r["source_id"] for r in report.refusees] == ["CP-7"]
+    attendu = [{"candidature_id": c.pk, "source_id": "CP-7", "motif": "dto_incoherent"}]
     assert report.conflits_type == attendu
     c2 = Candidature.objects.get(pk=c.pk)
     assert (c2.type, c2.poste_concours, c2.statut) == (T.SPONTANEE, None, S.RECUE)
@@ -1675,7 +1739,16 @@ def test_ca11_dto_devenu_incoherent_compte_comme_conflit():
 
 def test_dto_incoherent_nouveau_refuse_sans_conflit():
     report = sync_from_source(
-        MiniSource([dto("SP-8", type="spontanee", poste_source_id="P-M")]), compute_hashes=False
+        MiniSource(
+            [
+                dto(
+                    "CP-8",
+                    type="spontanee",
+                    poste_source_id="PC-00000000-0000-4000-8000-00000000000b",
+                )
+            ]
+        ),
+        compute_hashes=False,
     )
     assert len(report.refusees) == 1 and report.conflits_type == []
 

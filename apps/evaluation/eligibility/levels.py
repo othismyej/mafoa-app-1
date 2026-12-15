@@ -7,12 +7,18 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from dataclasses import dataclass
 from enum import IntEnum
 
 
 class NiveauEtudes(IntEnum):
-    """Valeur = nombre d'années après le baccalauréat (comparaison directe)."""
+    """Valeur = nombre d'années après le baccalauréat (comparaison directe).
 
+    ``INFRA_BAC`` (-1) : études arrêtées avant le baccalauréat (codes du site
+    « Qualification avant Bac », « Niveau Bac », KAN-46 règle 7).
+    """
+
+    INFRA_BAC = -1
     BAC = 0
     BAC_2 = 2
     BAC_3 = 3
@@ -30,6 +36,7 @@ class NiveauEtudes(IntEnum):
 
 
 NIVEAU_LABELS = {
+    NiveauEtudes.INFRA_BAC: "Infra-Bac",
     NiveauEtudes.BAC: "Bac",
     NiveauEtudes.BAC_2: "Bac+2",
     NiveauEtudes.BAC_3: "Bac+3",
@@ -68,15 +75,71 @@ _PATTERNS: list[tuple[re.Pattern[str], NiveauEtudes]] = [
 ]
 
 
+@dataclass(frozen=True)
+class NiveauLu:
+    """Niveau reconnu et marque « niveau partiel » (études suivies sans le diplôme visé)."""
+
+    niveau: NiveauEtudes | None
+    partiel: bool = False
+
+    @property
+    def rang(self) -> int | None:
+        """Rang de comparaison : un niveau partiel se place entre son niveau et le suivant."""
+        if self.niveau is None:
+            return None
+        return 2 * int(self.niveau) + (1 if self.partiel else 0)
+
+
+INCONNU = NiveauLu(None)
+
+# KAN-46, règle 9 : un libellé qui **commence** par « niveau » (« Niveau Bac+2 », « niveau bac
+# en gestion ») = études non diplômées, jamais surclassées. « Diplôme de niveau Bac+5 »,
+# « Master, niveau bac+5 » ou « titre de niveau … » qualifient un diplôme obtenu : non partiels.
+_NIVEAU_PARTIEL = re.compile(r"^niveau (?:bac ?\+ ?(\d)|baccalaureat|bac)\b")
+_QUALIFICATION = re.compile(r"\bqualification\b")
+_SANS = re.compile(r"^sans( niveau| diplome)?$")
+_PLUS_BAC5 = re.compile(r"\bplus bac ?\+ ?5\b|\bbac ?\+ ?5 et plus\b")
+
+
+def _inferieur_strict(annees: int) -> NiveauEtudes:
+    return max(n for n in NiveauEtudes if n.value < annees)
+
+
+def lire_niveau(label: str | None) -> NiveauLu:
+    """Niveau d'un libellé libre avec la marque « partiel » (KAN-46, règle 9).
+
+    - « niveau bac+2 », « niveau bac » : niveau **diplômé inférieur**, marqué partiel ;
+    - « qualification » : ``INFRA_BAC`` ; « sans » : inconnu ;
+    - « plus bac+5 », « bac+5 et plus » : ``BAC_5`` (jamais un doctorat) ;
+    - autres motifs : inchangés (``parse_niveau`` historique).
+    """
+    text = normalize_text(label or "")
+    if not text:
+        return INCONNU
+    if _SANS.match(text):
+        return INCONNU
+    m = _NIVEAU_PARTIEL.search(text)
+    if m:
+        annees = int(m.group(1)) if m.group(1) else 0
+        return NiveauLu(_inferieur_strict(min(annees, 8)), partiel=True)
+    if _QUALIFICATION.search(text):
+        return NiveauLu(NiveauEtudes.INFRA_BAC)
+    if _PLUS_BAC5.search(text):
+        return NiveauLu(NiveauEtudes.BAC_5)
+    return NiveauLu(_parse_historique(text))
+
+
 def parse_niveau(label: str | None) -> NiveauEtudes | None:
     """Convertit un libellé libre (« Bac+5 », « Master », « Ingénieur d'État »…) en niveau.
 
     Renvoie ``None`` si le libellé n'est pas reconnu : l'appelant doit alors
-    traiter le cas comme « à vérifier », jamais comme non éligible.
+    traiter le cas comme « à vérifier », jamais comme non éligible. Un libellé « Niveau … »
+    donne le niveau diplômé inférieur (voir ``lire_niveau`` pour la marque « partiel »).
     """
-    text = normalize_text(label or "")
-    if not text:
-        return None
+    return lire_niveau(label).niveau
+
+
+def _parse_historique(text: str) -> NiveauEtudes | None:
     m = _BAC_PLUS.search(text)
     if m:
         years = int(m.group(1))

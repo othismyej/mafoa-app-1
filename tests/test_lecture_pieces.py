@@ -46,6 +46,7 @@ from apps.documents.services import (
     profil_extrait,
     schema_pour,
 )
+from apps.evaluation.eligibility.engine import ENGINE_VERSION
 from apps.evaluation.eligibility.levels import NiveauEtudes
 from apps.evaluation.models import Anomalie, Decision, VerificationEligibilite
 from apps.evaluation.services import run_eligibility
@@ -68,7 +69,6 @@ pytestmark = pytest.mark.django_db
 HX = {"HTTP_HX_REQUEST": "true"}
 ROOT = Path(__file__).resolve().parent.parent
 SECRETS = ("ALAOUI", "Salma", "ZZ100037", "salma.alaoui@example.com", "06 11 22 33 44")
-
 
 # --------------------------------------------------------------------------------------
 # Documents fictifs
@@ -856,7 +856,7 @@ def test_ca18_non_eligible_seulement_si_declare_et_pieces(src, poste):
 
 def test_ca19_sans_extraction_courante(src, dossier):
     v0 = run_eligibility(dossier["cand"])
-    assert v0.sources == [{"type": "donnees_declarees"}] and v0.moteur_version == "1.0.0"
+    assert v0.sources == [{"type": "donnees_declarees"}] and v0.moteur_version == ENGINE_VERSION
     # Extraction en échec ou obsolète : ignorée.
     Extraction.objects.create(
         piece=dossier["diplome"], type_piece="diplome", statut=Extraction.Statut.ECHEC
@@ -864,7 +864,7 @@ def test_ca19_sans_extraction_courante(src, dossier):
     terminee(dossier["cv"], cv_conforme(), empreinte="a" * 64)
     Piece.objects.filter(pk=dossier["cv"].pk).update(sha256="b" * 64)
     v = run_eligibility(dossier["cand"])
-    assert v.sources == [{"type": "donnees_declarees"}] and v.moteur_version == "1.0.0"
+    assert v.sources == [{"type": "donnees_declarees"}] and v.moteur_version == ENGINE_VERSION
     assert v.details == v0.details
 
 
