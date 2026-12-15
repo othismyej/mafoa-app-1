@@ -402,13 +402,15 @@ def _analyser(analyse: AnalyseAdequation, client: AIClient) -> None:
     if suspect:
         mentions.append("contenu_suspect")
 
-    exigences = entree.exigences_offre(offre)
-    texte_fiche = entree.sans_organisation(exigences["fiche_de_poste"], offre)
-    exigences["fiche_de_poste"] = texte_fiche
-    exigences["intitule"] = entree.sans_organisation(exigences["intitule"], offre)
+    # Nom de l'organisation et ses variantes retirés de **tous** les champs envoyés (règle 7).
+    exigences = entree.exigences_sans_organisation(entree.exigences_offre(offre), offre)
+    texte_fiche = exigences["fiche_de_poste"]
     reference = offre.date_limite or timezone.localdate()
     exigences["date_reference"] = reference.isoformat()
-    competences = entree.competences_offre(offre)
+    competences = [
+        entree.CompetenceOffre(entree.sans_organisation(c.libelle, offre), c.souhaitee)
+        for c in entree.competences_offre(offre)
+    ]
     declare = profil_from_declared(candidature.donnees_declarees or {})
     profil = profil_cv(cv.donnees, cv.document.non_sources, declare)
     analyse.source_experience = profil.source_experience
@@ -450,6 +452,7 @@ def _analyser(analyse: AnalyseAdequation, client: AIClient) -> None:
         reference=reference,
         texte_cv=texte_cv,
         texte_fiche=texte_fiche,
+        champs_offre=_textes_offre(exigences),
         piece_id=cv.piece.pk if cv.piece else None,
         suspect=suspect,
     )

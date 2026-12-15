@@ -117,7 +117,13 @@ Contrôle côté serveur sur chaque vue, y compris les fragments HTMX et les req
 7. **Exigences de l'offre** utilisées (et seulement elles) : intitulé, fonction, secteur,
    fiche de poste, compétences, niveau d'études minimum, spécialités acceptées, expérience
    minimale / maximale, date de référence (`date_limite`, sinon date de l'analyse). Le nom de
-   l'organisation, le salaire et la ville de l'offre ne sont **pas** envoyés à l'IA.
+   l'organisation, le salaire et la ville de l'offre ne sont **pas** envoyés à l'IA. Le nom de
+   l'organisation (entreprise confidentielle comprise) est retiré de **chaque** champ textuel
+   envoyé (intitulé, fonction, secteur, fiche, compétences, spécialités), remplacé par
+   « l'entreprise », avec ses variantes : sans forme juridique (SA, SARL, SARL AU, SAS, SNC…),
+   sans « Groupe » / « Société », partie entre parenthèses, espaces / tirets / points
+   interchangeables, et sigle (initiales d'au moins 3 mots significatifs, ou mot en
+   majuscules du nom ; comparé à la casse près, avec ou sans points).
 8. **Empreinte de l'offre** : SHA-256 d'une sérialisation canonique (JSON trié) des champs de
    la règle 7. Elle est enregistrée avec l'analyse pour détecter un changement (règle 27).
 

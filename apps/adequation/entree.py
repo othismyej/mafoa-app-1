@@ -92,12 +92,86 @@ def empreinte_offre(offre: OffreEmploi) -> str:
     return hashlib.sha256(canon.encode("utf-8")).hexdigest()
 
 
-def sans_organisation(texte: str, offre: OffreEmploi) -> str:
-    """Retire le nom de l'organisation d'un texte de l'offre (règle 7)."""
-    nom = (offre.organisation.nom or "").strip() if offre.organisation_id else ""
+_FORME_JURIDIQUE = re.compile(
+    r"[\s,]+(?:s\.?\s?a\.?\s?r\.?\s?l\.?(?:\s*a\.?\s?u\.?)?|sarlau|s\.?\s?a\.?\s?s\.?(?:\s?u\.?)?"
+    r"|s\.?\s?a\.?|s\.?\s?n\.?\s?c\.?|s\.?\s?c\.?\s?a\.?|g\.?i\.?e\.?|ltd\.?|llc|inc\.?|gmbh"
+    r"|plc|holding)$",
+    re.IGNORECASE,
+)
+_PREFIXE = re.compile(r"^(?:groupe|group|soci[ée]t[ée]|st[ée]|compagnie|cie)\s+", re.IGNORECASE)
+_MOTS_VIDES = {"de", "des", "du", "la", "le", "les", "l", "d", "et", "en", "pour", "&", "and", "of"}
+
+
+def variantes_organisation(nom: str) -> tuple[list[str], list[str]]:
+    """Formes du nom de l'organisation à retirer : (variantes, sigles). Variantes : nom complet,
+    sans forme juridique (SA, SARL, SAS…), sans « Groupe » / « Société », partie entre
+    parenthèses ; sigles (comparés à la casse près) : initiales des mots significatifs (au moins
+    3 lettres) et sigle entre parenthèses ou en majuscules."""
+    nom = re.sub(r"\s+", " ", (nom or "").strip())
+    variantes: set[str] = set()
+    sigles: set[str] = set()
     if len(nom) < 2:
+        return [], []
+    bases = [nom]
+    m = re.match(r"^(.*?)\s*\(([^)]+)\)\s*$", nom)
+    if m:
+        bases = [m.group(1), m.group(2)]
+    for base in bases:
+        courant = base.strip()
+        for _ in range(3):
+            variantes.add(courant)
+            sans_forme = _FORME_JURIDIQUE.sub("", courant).strip(" ,")
+            sans_prefixe = _PREFIXE.sub("", sans_forme).strip()
+            if sans_prefixe == courant:
+                break
+            variantes.add(sans_forme)
+            courant = sans_prefixe
+        mots = [w for w in re.split(r"[\s\-’']+", courant) if w]
+        significatifs = [w for w in mots if w.casefold() not in _MOTS_VIDES]
+        if len(significatifs) >= 3:
+            sigles.add("".join(w[0] for w in significatifs).upper())
+        sigles.update(w for w in mots if len(w) >= 3 and w.isupper() and w.isalpha())
+    variantes = {v for v in variantes if len(v) >= 3}
+    sigles = {s for s in sigles if len(s) >= 3}
+    return sorted(variantes, key=len, reverse=True), sorted(sigles, key=len, reverse=True)
+
+
+def _motif_souple(valeur: str) -> str:
+    """Espaces, tirets et points interchangeables (« Atlas-Fictif », « Atlas  Fictif »)."""
+    morceaux = [re.escape(p) for p in re.split(r"[\s\-.]+", valeur) if p]
+    return r"[\s\-.]*".join(morceaux)
+
+
+def sans_organisation(texte: str, offre: OffreEmploi) -> str:
+    """Retire le nom de l'organisation et ses variantes d'un texte de l'offre (règle 7)."""
+    nom = (offre.organisation.nom or "").strip() if offre.organisation_id else ""
+    variantes, sigles = variantes_organisation(nom)
+    if not texte or not (variantes or sigles):
         return texte
-    return re.sub(rf"(?<!\w){re.escape(nom)}(?!\w)", "l’entreprise", texte, flags=re.IGNORECASE)
+    for v in variantes:
+        texte = re.sub(
+            rf"(?<!\w){_motif_souple(v)}(?!\w)", "l’entreprise", texte, flags=re.IGNORECASE
+        )
+    for sigle in sigles:
+        pointe = r"\.?".join(re.escape(c) for c in sigle) + r"\.?"
+        texte = re.sub(rf"(?<!\w)(?:{re.escape(sigle)}|{pointe})(?!\w)", "l’entreprise", texte)
+    return texte
+
+
+def exigences_sans_organisation(exigences: dict, offre: OffreEmploi) -> dict:
+    """Exigences envoyées à l'IA : ``sans_organisation`` appliqué à **chaque** champ textuel
+    (intitulé, fonction, secteur, fiche, compétences, spécialités)."""
+
+    def n(valeur):
+        if isinstance(valeur, str):
+            return sans_organisation(valeur, offre)
+        if isinstance(valeur, list):
+            return [n(v) for v in valeur]
+        if isinstance(valeur, dict):
+            return {k: n(v) for k, v in valeur.items()}
+        return valeur
+
+    return {k: (v if k == "date_reference" else n(v)) for k, v in exigences.items()}
 
 
 def a_des_exigences(offre: OffreEmploi) -> bool:

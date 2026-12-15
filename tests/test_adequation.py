@@ -1774,3 +1774,33 @@ def test_p1_ville_du_candidat_jamais_envoyee(
     entree_ia = a.appel_ia.entree["user"]
     assert "taroudant" not in entree_ia.casefold()
     assert "Société Fictive Sud" in entree_ia
+
+
+def test_c5_variantes_organisation():
+    v, sigles = entree.variantes_organisation("Groupe Atlas Fictif Industrie SARL")
+    assert {"Groupe Atlas Fictif Industrie SARL", "Atlas Fictif Industrie"} <= set(v)
+    assert sigles == ["AFI"]
+    v, sigles = entree.variantes_organisation("Office Fictif des Mines (OFM)")
+    assert "Office Fictif des Mines" in v and "OFM" in sigles
+    assert entree.variantes_organisation("X") == ([], [])
+
+
+def test_c5_organisation_retiree_de_tous_les_champs(
+    ia, c1, o1, direction_user, django_capture_on_commit_callbacks
+):
+    o1.organisation.nom = "Groupe Atlas Fictif Industrie SARL"
+    o1.organisation.save()
+    o1.intitule = "Responsable RH — Atlas Fictif Industrie"
+    o1.secteur = "Industrie (groupe AFI)"
+    o1.fiche_de_poste = (
+        FICHE + "\nAtlas-Fictif Industrie S.A.R.L. recrute pour A.F.I. Maroc et le groupe AFI."
+    )
+    o1.competences = ["Paie Atlas Fictif Industrie", "Recrutement"]
+    o1.specialites_acceptees = ["Ressources humaines", "Gestion AFI"]
+    o1.save()
+    a = lancer(django_capture_on_commit_callbacks, c1, direction_user)
+    bloc = re.search(r"<offre>(.*?)</offre>", a.appel_ia.entree["user"], re.S).group(1)
+    assert "atlas fictif" not in bloc.casefold() and "atlas-fictif" not in bloc.casefold()
+    assert "AFI" not in bloc and "A.F.I" not in bloc
+    assert "Ressources humaines" in bloc and "l’entreprise" in bloc
+    assert a.statut == "terminee"

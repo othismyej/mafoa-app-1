@@ -410,8 +410,18 @@ class Interpretation:
         cv: Source,
         fiche: Source,
         piece_id: int | None,
+        champs_offre: list[str] | None = None,
     ):
         self.offre = offre
+        if champs_offre is None:
+            champs_offre = [
+                offre.intitule,
+                offre.secteur,
+                offre.get_fonction_display() if offre.fonction else "",
+                *(offre.specialites_acceptees or []),
+            ]
+        #: Champs de l'offre tels qu'envoyés (sans l'organisation) : exigences reconnues.
+        self.champs_offre = champs_offre
         self.competences = competences
         self.cv = cv
         self.fiche = fiche
@@ -427,14 +437,7 @@ class Interpretation:
             return False
         if cle in self.exigences:
             return True
-        offre = self.offre
-        champs = [
-            offre.intitule,
-            offre.secteur,
-            offre.get_fonction_display() if offre.fonction else "",
-        ]
-        champs += list(offre.specialites_acceptees or [])
-        if any(cle == _cle(x or "") for x in champs):
+        if any(cle == _cle(x or "") for x in self.champs_offre):
             return True
         return self.fiche.contient(texte)
 
@@ -664,6 +667,7 @@ def interpreter(
     texte_fiche: str,
     piece_id: int | None,
     suspect: bool = False,
+    champs_offre: list[str] | None = None,
 ) -> Resultat:
     """Critères, points forts, écarts et questions à partir de la réponse IA (``None`` : aucune
     exigence exploitable, aucun appel)."""
@@ -682,7 +686,9 @@ def interpreter(
             "secteur": Critere("secteur", evaluation="ia"),
         }
         return Resultat(criteres, [], deterministes, [], 0)
-    it = Interpretation(offre, competences, Source(texte_cv), Source(texte_fiche), piece_id)
+    it = Interpretation(
+        offre, competences, Source(texte_cv), Source(texte_fiche), piece_id, champs_offre
+    )
     attendu_pertinence = offre.intitule + (
         f" ({offre.get_fonction_display()})" if offre.fonction else ""
     )
