@@ -35,7 +35,7 @@ from .selectors import concours_stats, publications_affichees
 
 
 @require_GET
-@role_required(*DIRECTION_ROLES)
+@role_required_logged(*DIRECTION_ROLES)
 def concours_detail(request, pk: int):
     """Fiche d'un concours : postes et répartition des candidatures (spec KAN-9)."""
     concours = get_object_or_404(Concours.objects.select_related("organisation"), pk=pk)
@@ -45,7 +45,7 @@ def concours_detail(request, pk: int):
 
 
 @require_GET
-@role_required(*DIRECTION_ROLES)
+@role_required_logged(*DIRECTION_ROLES)
 def poste_candidatures(request, concours_pk: int, poste_pk: int):
     """Liste des candidatures d'un poste : filtres, recherche, tri, pagination (spec KAN-10)."""
     poste = get_object_or_404(
