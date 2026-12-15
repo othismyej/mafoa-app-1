@@ -1656,3 +1656,73 @@ def test_c2_retrait_des_lacunes(texte, garde, retire):
     out = retirer_donnees_sensibles(texte)
     assert retire not in out and "[DONNÉE RETIRÉE]" in out
     assert garde in out
+
+
+@pytest.mark.parametrize(
+    ("texte", "terme"),
+    [
+        ("Candidate de 34 ans", "âge (NN ans)"),
+        ("Profil féminin", "feminin"),
+        ("Madame X maîtrise la paie", "madame"),
+        ("Mme X maîtrise la paie", "mme"),
+        ("M. Y, Monsieur Y", "monsieur"),
+        ("Mlle Z", "mlle"),
+        ("Mère de deux enfants", "mere"),
+        ("Père de famille", "pere"),
+        ("Originaire du Sud", "originaire"),
+        ("Candidate voilée", "voilee"),
+        ("Married with two kids", "married"),
+        ("Has two kids", "kid"),
+        ("34 years old", "years old"),
+        ("Female candidate", "female"),
+        ("Male profile", "male"),
+    ],
+)
+def test_c3_lexique_v2(texte, terme):
+    from apps.adequation.confidentialite import LEXIQUES_VERSION
+
+    assert LEXIQUES_VERSION == "2"
+    assert terme in termes_interdits([texte])
+
+
+@pytest.mark.parametrize(
+    "texte",
+    [
+        "10 ans d'expérience en paie",
+        "Expérience de 12 ans dans le secteur",
+        "Ancienneté : 15 ans",
+        "Maîtrise de la paie et du recrutement",
+    ],
+)
+def test_c3_duree_n_est_pas_un_age(texte):
+    assert termes_interdits([texte]) == []
+
+
+def test_c3_exigence_de_l_offre_ignoree():
+    offre = [
+        "Chargé de projets en santé publique",
+        "Poste ouvert à un jeune diplômé. Expérience en santé publique souhaitée.",
+    ]
+    assert termes_interdits(["Master en santé publique attesté."], offre=offre) == []
+    assert termes_interdits(["Profil jeune diplômé conforme à l'offre."], offre=offre) == []
+    # Terme isolé ou hors de l'expression de l'offre : toujours retenu.
+    assert termes_interdits(["Bonne santé apparente."], offre=offre) == ["sante"]
+    assert termes_interdits(["Une jeune candidate."], offre=offre) == ["jeune"]
+    assert termes_interdits(["Santé publique ; candidate de 34 ans"], offre=offre) == [
+        "âge (NN ans)"
+    ]
+
+
+def test_c3_exigence_de_l_offre_dans_l_analyse(
+    ia, c1, o1, direction_user, django_capture_on_commit_callbacks
+):
+    o1.fiche_de_poste = FICHE + "\nExpérience en santé publique appréciée."
+    o1.save()
+    reponse = r1()
+    reponse.competences[0].justification = "Expérience en santé publique non mentionnée."
+    ia.reponse = reponse
+    a = lancer(django_capture_on_commit_callbacks, c1, direction_user)
+    assert a.statut == "terminee"
+    reponse.competences[0].justification = "Bonne santé."
+    a = lancer(django_capture_on_commit_callbacks, c1, direction_user, confirmer=True)
+    assert a.statut == "ecartee"

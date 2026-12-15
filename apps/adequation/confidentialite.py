@@ -14,7 +14,7 @@ import unicodedata
 from collections.abc import Iterable
 from datetime import date
 
-LEXIQUES_VERSION = "1"
+LEXIQUES_VERSION = "2"
 RETRAIT = "[DONNÉE RETIRÉE]"
 
 # --------------------------------------------------------------------------------------
@@ -190,6 +190,29 @@ LEXIQUE_INTERDIT_FR = (
     "region",
     "handicap",
     "sante",
+    # v2 (relecture conformité)
+    "feminin",
+    "feminine",
+    "masculin",
+    "masculine",
+    "madame",
+    "monsieur",
+    "mme",
+    "mlle",
+    "mademoiselle",
+    "mere",
+    "pere",
+    "famille",
+    "originaire",
+    "voilee",
+    # équivalents anglais de base
+    "married",
+    "kid",
+    "child",
+    "children",
+    "years old",
+    "female",
+    "male",
 )
 LEXIQUE_INTERDIT_AR = (
     "الجنس",
@@ -238,6 +261,85 @@ def _motif_terme(terme: str) -> re.Pattern[str]:
 
 
 _LEXIQUE = [(t, _motif_terme(t)) for t in LEXIQUE_INTERDIT_FR + LEXIQUE_INTERDIT_AR]
+#: Âge (« 34 ans ») dans un texte normalisé ; jamais une durée (« 10 ans d'expérience »).
+_AGE_NORM = re.compile(
+    r"(?<!\w)(?:1[6-9]|[2-7]\d) ans(?!\w)"
+    r"(?! (?:d|de|des|du|dans|en|chez|au|aux|a|comme|sur|pour|of|ou|et plus|minimum|maximum)"
+    r"(?!\w))"
+)
+_DUREE_NORM = re.compile(r"experience|anciennete|pendant|durant|depuis")
+TERME_AGE = "âge (NN ans)"
+#: Fenêtre (en mots) autour d'une occurrence pour la chercher dans l'offre.
+_FENETRE = 3
+
+
+def _age_present(norm: str, exemptee) -> bool:
+    for m in _AGE_NORM.finditer(norm):
+        if _DUREE_NORM.search(norm[max(0, m.start() - 40) : m.start()]):
+            continue
+        if not exemptee(m):
+            return True
+    return False
+
+
+def _exemption(norm: str, offre: str):
+    """Fonction ``match → bool`` : l'occurrence figure-t-elle mot pour mot dans l'offre, avec au
+    moins un mot voisin (« santé publique », « jeune diplômé ») ? Un terme isolé n'est jamais
+    exempté, même présent dans l'offre."""
+    if not offre:
+        return lambda m: False
+    cible = f" {offre} "
+    mots = [(m.start(), m.end()) for m in re.finditer(r"\S+", norm)]
+
+    def exemptee(match: re.Match[str]) -> bool:
+        idx = [i for i, (a, b) in enumerate(mots) if a < match.end() and b > match.start()]
+        if not idx:
+            return False
+        s, e = idx[0], idx[-1]
+        for a in range(max(0, s - _FENETRE), s + 1):
+            for b in range(e, min(len(mots), e + _FENETRE + 1)):
+                if b - a < 1:
+                    continue  # au moins deux mots
+                phrase = norm[mots[a][0] : mots[b][1]]
+                if f" {phrase} " in cible:
+                    return True
+        return False
+
+    return exemptee
+
+
+def termes_interdits(
+    textes: Iterable[str], valeurs: Iterable[str] = (), offre: Iterable[str] = ()
+) -> list[str]:
+    """Termes du lexique (ou valeurs du candidat) trouvés dans les textes : liste vide si la
+    sortie est conforme. Comparaison en mot entier, sans accents ni casse.
+
+    ``offre`` : textes de l'offre (intitulé, fiche de poste, compétences…). Une occurrence d'un
+    terme du lexique qui y figure mot pour mot avec au moins un mot voisin est une exigence de
+    l'offre (« santé publique », « jeune diplômé ») et n'est pas retenue."""
+    trouves: list[str] = []
+    valeurs = [v for v in valeurs if v and v.strip()]
+    texte_offre = " ".join(normaliser(t) for t in offre if t and t.strip())
+    for texte in textes:
+        if not texte:
+            continue
+        norm = normaliser(texte)
+        exemptee = _exemption(norm, texte_offre)
+        for terme, motif in _LEXIQUE:
+            if terme in trouves:
+                continue
+            if any(not exemptee(m) for m in motif.finditer(norm)):
+                trouves.append(terme)
+        if TERME_AGE not in trouves and _age_present(norm, exemptee):
+            trouves.append(TERME_AGE)
+        for valeur in valeurs:
+            if "/" in valeur or ("-" in valeur and valeur[:4].isdigit()):  # date : telle quelle
+                present = valeur in texte
+            else:
+                present = bool(_motif_terme(valeur).search(norm))
+            if present and "valeur du candidat" not in trouves:
+                trouves.append("valeur du candidat")
+    return trouves
 
 
 def valeurs_candidat(candidat) -> list[str]:
@@ -251,25 +353,3 @@ def valeurs_candidat(candidat) -> list[str]:
     if candidat.date_naissance:
         out += [f"{candidat.date_naissance:%d/%m/%Y}", candidat.date_naissance.isoformat()]
     return out
-
-
-def termes_interdits(textes: Iterable[str], valeurs: Iterable[str] = ()) -> list[str]:
-    """Termes du lexique (ou valeurs du candidat) trouvés dans les textes : liste vide si la
-    sortie est conforme. Comparaison en mot entier, sans accents ni casse."""
-    trouves: list[str] = []
-    valeurs = [v for v in valeurs if v and v.strip()]
-    for texte in textes:
-        if not texte:
-            continue
-        norm = normaliser(texte)
-        for terme, motif in _LEXIQUE:
-            if terme not in trouves and motif.search(norm):
-                trouves.append(terme)
-        for valeur in valeurs:
-            if "/" in valeur or ("-" in valeur and valeur[:4].isdigit()):  # date : telle quelle
-                present = valeur in texte
-            else:
-                present = bool(_motif_terme(valeur).search(norm))
-            if present and "valeur du candidat" not in trouves:
-                trouves.append("valeur du candidat")
-    return trouves

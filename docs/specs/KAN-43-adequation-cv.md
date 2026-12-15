@@ -369,9 +369,16 @@ Contrôle côté serveur sur chaque vue, y compris les fragments HTMX et les req
     lexique interdit versionné (au minimum : sexe, genre, homme, femme, âge, âgé, jeune, né le,
     née le, date de naissance, marié, mariée, célibataire, divorcé, veuf, enceinte, grossesse,
     enfant, situation familiale, photo, religion, nationalité, origine, région, handicap, santé ;
-    équivalents AR de base) et aux valeurs propres au candidat (libellé de son sexe, sa région,
-    sa date de naissance sous les formats JJ/MM/AAAA et AAAA-MM-JJ). Une seule occurrence (mot
-    entier, sans accents ni casse) → l'analyse entière passe au statut **`ecartee`** : aucun
+    depuis la v2 des lexiques : féminin / masculin, madame, monsieur, mme, mlle, mademoiselle,
+    mère, père, famille, originaire, voilée, âge « NN ans » (16 à 79, jamais une durée :
+    « 10 ans d'expérience ») ; équivalents AR de base et anglais de base : married, kid(s),
+    child / children, years old, female, male) et aux valeurs propres au candidat (libellé de
+    son sexe, sa région, sa date de naissance sous les formats JJ/MM/AAAA et AAAA-MM-JJ). Une
+    occurrence d'un terme du lexique qui figure **mot pour mot dans l'offre** (intitulé, fiche
+    de poste, compétences, secteur, fonction, spécialités) avec au moins un mot voisin est une
+    exigence de l'offre (« santé publique », « jeune diplômé ») et n'est pas retenue ; un terme
+    isolé n'est jamais exempté. `LEXIQUES_VERSION` est incrémentée à chaque modification. Une
+    seule occurrence retenue (mot entier, sans accents ni casse) → l'analyse entière passe au statut **`ecartee`** : aucun
     score ni contenu IA affiché ni utilisé pour le tri ; message « Résultat écarté par le
     contrôle de conformité. Relancez l'analyse ; si le problème persiste, signalez-le à un
     administrateur. » L'`AppelIA` est conservé pour l'enquête (Q11).

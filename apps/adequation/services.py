@@ -428,7 +428,9 @@ def _analyser(analyse: AnalyseAdequation, client: AIClient) -> None:
         analyse.appel_ia = appel
         analyse.modele = appel.modele  # modèle réellement utilisé (repli éventuel)
         analyse.prompt_version = p.version
-        if termes_interdits(textes_reponse(reponse), valeurs_candidat(candidat)):
+        if termes_interdits(
+            textes_reponse(reponse), valeurs_candidat(candidat), offre=_textes_offre(exigences)
+        ):
             # Toute l'analyse est écartée (Q11) ; l'appel IA reste tracé pour l'enquête.
             raise _Arret(Statut.ECARTEE, "controle_conformite")
     else:
@@ -459,6 +461,19 @@ def _analyser(analyse: AnalyseAdequation, client: AIClient) -> None:
         mentions.append("questions_insuffisantes")
     analyse.mentions = mentions
     analyse.statut = Statut.TERMINEE
+
+
+def _textes_offre(exigences: dict) -> list[str]:
+    """Textes de l'offre envoyés : une occurrence du lexique qui y figure est une exigence de
+    l'offre (« santé publique », « jeune diplômé »), pas une inférence de l'IA (règle 37)."""
+    return [
+        exigences["intitule"],
+        exigences["fonction"],
+        exigences["secteur"],
+        exigences["fiche_de_poste"],
+        *(c["libelle"] for c in exigences["competences"]),
+        *exigences["specialites_acceptees"],
+    ]
 
 
 def _noms_connus_candidature(cv: entree.CVUtilise, candidat):
