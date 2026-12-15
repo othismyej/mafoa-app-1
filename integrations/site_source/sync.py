@@ -323,9 +323,16 @@ def _statut_concours(dto, postes: list[PosteConcours], now) -> str:
     return Concours.Statut.OUVERT
 
 
-def _finaliser_concours(dtos: dict, concours: dict, crees: set, now) -> None:
+def _finaliser_concours(dtos: dict, concours: dict, crees: set, postes_lus: dict, now) -> None:
+    """Dates et statut dérivés des **seuls postes renvoyés par la synchronisation en cours**
+    (``postes_lus``) : un poste importé auparavant et absent de la source reste en base, sans
+    marque (lot 3), mais ne compte plus (un ancien poste ouvert ne garde pas le concours
+    ouvert)."""
+    par_concours: dict[int, list[PosteConcours]] = {}
+    for p in postes_lus.values():
+        par_concours.setdefault(p.concours_id, []).append(p)
     for source_id, obj in concours.items():
-        postes = list(obj.postes.all())
+        postes = par_concours.get(obj.pk, [])
         for p in postes:
             p.concours = obj
         publications = [p.date_publication for p in postes if p.date_publication]
@@ -431,7 +438,7 @@ def sync_from_source(source: SiteSource, *, actor=None, compute_hashes: bool = T
         postes[p.source_id] = _upsert(
             PosteConcours, report, p.source_id, now, concours=parent, **_valeurs_poste(p, refs)
         )
-    _finaliser_concours(concours_dtos, concours, concours_crees, now)
+    _finaliser_concours(concours_dtos, concours, concours_crees, postes, now)
     _sync_publications(source, report, now, postes)
     offres = {}
     for o in source.list_offres():

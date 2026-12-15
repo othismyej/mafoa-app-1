@@ -882,6 +882,46 @@ def test_ca25_statut_du_concours_derive():
     assert sud.statut == Concours.Statut.BROUILLON
 
 
+class SourceSansPostesOuverts(FixtureSource):
+    """Seconde lecture : le concours Sud ne renvoie plus que S-01, dont la date est passée."""
+
+    def list_postes(self):
+        postes = [p for p in super().list_postes() if p.concours_source_id != SUD]
+        s01 = next(p for p in super().list_postes() if p.reference == "S-01")
+        return [*postes, replace(s01, date_limite=date(2026, 1, 15))]
+
+    def list_candidatures(self):
+        lus = {p.source_id for p in self.list_postes()}
+        return [
+            a
+            for a in super().list_candidatures()
+            if a.poste_source_id is None or a.poste_source_id in lus
+        ]
+
+    def list_pieces(self):
+        lues = {a.source_id for a in self.list_candidatures()}
+        return [f for f in super().list_pieces() if f.candidature_source_id in lues]
+
+
+@pytest.mark.django_db
+def test_ca25_poste_absent_de_la_source_ignore_pour_dates_et_statut():
+    """Revue PR #26 : un poste importé auparavant puis absent de la source ne compte plus pour
+    les dates ni le statut du concours ; il reste en base, sans marque (lot 3)."""
+    sync_from_source(FixtureSource(seed=1234, nb_candidats=20), compute_hashes=False)
+    sud = Concours.objects.get(source_id=SUD)
+    nb_postes = sud.postes.count()
+    absent = sud.postes.exclude(reference="S-01").order_by("pk").first()
+    PosteConcours.objects.filter(pk=absent.pk).update(date_limite=date(2027, 6, 30))
+    Concours.objects.filter(pk=sud.pk).update(statut=Concours.Statut.OUVERT)
+
+    sync_from_source(SourceSansPostesOuverts(seed=1234, nb_candidats=20), compute_hashes=False)
+    sud.refresh_from_db()
+    assert sud.statut == Concours.Statut.CLOTURE
+    assert sud.date_limite == date(2026, 1, 15)
+    absent.refresh_from_db()  # conservé tel quel
+    assert sud.postes.count() == nb_postes and absent.date_limite == date(2027, 6, 30)
+
+
 class SourceEtapes(FixtureSource):
     def __init__(self, *args, etapes, **kwargs):
         super().__init__(*args, **kwargs)
