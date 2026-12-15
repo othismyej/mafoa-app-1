@@ -221,7 +221,7 @@ def termes_interdits(textes: Iterable[str], valeurs: Iterable[str] = ()) -> list
             if terme not in trouves and motif.search(norm):
                 trouves.append(terme)
         for valeur in valeurs:
-            if "/" in valeur or "-" in valeur and valeur[:4].isdigit():
+            if "/" in valeur or ("-" in valeur and valeur[:4].isdigit()):  # date : telle quelle
                 present = valeur in texte
             else:
                 present = bool(_motif_terme(valeur).search(norm))

@@ -13,6 +13,7 @@ import json
 import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 
 from django.conf import settings
 from django.utils import timezone
@@ -57,7 +58,11 @@ def competences_offre(offre: OffreEmploi) -> list[CompetenceOffre]:
 
 
 def _decimal(value) -> str | None:
-    return None if value is None else str(value)
+    """Forme canonique (« 5 », « 2.5 ») : même empreinte pour 5, 5.0 ou Decimal("5.0")."""
+    if value is None:
+        return None
+    texte = f"{Decimal(str(value)):f}"
+    return texte.rstrip("0").rstrip(".") if "." in texte else texte
 
 
 def exigences_offre(offre: OffreEmploi) -> dict:
