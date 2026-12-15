@@ -1877,3 +1877,37 @@ def test_c7_tache_en_attente_de_lecture_sans_effet_puis_reprise(
     assert services.executer_analyse(a.pk).statut == "terminee"
     assert services.executer_analyse(a.pk) is None  # relivraison : idempotente
     assert len(ia.calls) == 1
+
+
+def test_c8_jeton_lie_a_l_utilisateur_et_a_l_offre(ia, c1, o1, direction_user, client, monkeypatch):
+    monkeypatch.setattr(services, "_envoyer", lambda ids: None)
+    o2 = OffreEmploi.objects.create(
+        organisation=o1.organisation,
+        intitule="Autre offre fictive",
+        competences=["Recrutement"],
+    )
+    extraction(piece_cv(candidature(o2)))
+    autre = make_user("direction2@example.com", Role.DIRECTION)
+    url_o1 = reverse("recruitment:adequation_lancer_offre", args=[o1.pk])
+    url_o2 = reverse("recruitment:adequation_lancer_offre", args=[o2.pk])
+    client.force_login(direction_user)
+    jeton = _jeton(client.post(url_o1).content.decode())
+
+    # Jeton de A rejoué par B : refusé, rien créé.
+    client.force_login(autre)
+    response = client.post(url_o1, {"jeton": jeton}, follow=True)
+    assert "Recommencez" in response.content.decode()
+    # Jeton de l'offre O1 posté sur O2 (par A) : refusé, rien créé.
+    client.force_login(direction_user)
+    response = client.post(url_o2, {"jeton": jeton}, follow=True)
+    assert "Recommencez" in response.content.decode()
+    assert not AnalyseAdequation.objects.exists()
+    assert not JournalAudit.objects.filter(action=AuditAction.LOT).exists()
+    with pytest.raises(services.JetonInvalide):
+        services.lire_jeton(jeton, offre=o2, user=direction_user)
+    with pytest.raises(services.JetonInvalide):
+        services.lire_jeton(jeton, offre=o1, user=autre)
+
+    # Le jeton n'a pas été consommé : A peut l'utiliser sur O1.
+    client.post(url_o1, {"jeton": jeton})
+    assert list(AnalyseAdequation.objects.values_list("candidature_id", flat=True)) == [c1.pk]

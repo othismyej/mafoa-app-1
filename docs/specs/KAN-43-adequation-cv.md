@@ -622,6 +622,8 @@ une réponse fixe ; aucun appel réseau) :
 - Liste de l'offre : le tri et la colonne utilisent la dernière analyse **close** ; une
   analyse active affiche « en cours ».
 - Rejeu d'un jeton de lancement sur l'offre refusé (identifiant de lot du jeton déjà utilisé).
+  Le jeton est lié à l'utilisateur et à l'offre : rejoué par un autre utilisateur ou posté
+  sur une autre offre, il est refusé sans rien créer ni journaliser de lot (testé).
 
 ## Cas limites et erreurs
 
