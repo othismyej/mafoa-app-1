@@ -1835,3 +1835,45 @@ def test_c6_erreur_interne(
 
 
 interpreter_reel = services.interpreter
+
+
+def test_c7_lecture_terminee_avant_validation_du_lancement(
+    ia, o1, direction_user, django_capture_on_commit_callbacks
+):
+    c = candidature(o1)
+    p = piece_cv(c)
+    Extraction.objects.create(piece=p, type_piece=p.type, statut="en_attente")
+    with django_capture_on_commit_callbacks(execute=False) as callbacks:
+        a = services.lancer_analyse(c, direction_user)
+    assert a.attente_lecture and callbacks  # mise en file même en attente de lecture
+    # La lecture se termine (et sa reprise passe) avant la validation du lancement.
+    Extraction.objects.filter(piece=p).delete()
+    extraction(p)
+    services.reprendre_apres_lecture(c.pk)
+    for callback in callbacks:
+        callback()
+    a.refresh_from_db()
+    assert a.statut == "terminee" and len(ia.calls) == 1
+
+
+def test_c7_tache_en_attente_de_lecture_sans_effet_puis_reprise(
+    ia, o1, direction_user, monkeypatch, django_capture_on_commit_callbacks
+):
+    from apps.adequation import tasks
+
+    c = candidature(o1)
+    p = piece_cv(c)
+    Extraction.objects.create(piece=p, type_piece=p.type, statut="en_cours")
+    envoyees = []
+    monkeypatch.setattr(tasks.analyser_adequation, "delay", lambda pk: envoyees.append(pk))
+    with django_capture_on_commit_callbacks(execute=True):
+        a = services.lancer_analyse(c, direction_user)
+    assert envoyees == [a.pk]
+    assert services.executer_analyse(a.pk) is None  # lecture en cours : reste en attente
+    a.refresh_from_db()
+    assert a.statut == "en_attente" and not ia.calls
+    Extraction.objects.filter(piece=p).delete()
+    extraction(p)
+    assert services.executer_analyse(a.pk).statut == "terminee"
+    assert services.executer_analyse(a.pk) is None  # relivraison : idempotente
+    assert len(ia.calls) == 1

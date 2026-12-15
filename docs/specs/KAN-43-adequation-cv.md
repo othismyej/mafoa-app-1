@@ -113,7 +113,11 @@ Contrôle côté serveur sur chaque vue, y compris les fragments HTMX et les req
    l'analyse demande d'abord la lecture via `mettre_en_file` (KAN-41), puis enchaîne l'analyse
    dès que la lecture est terminée (Q7) : `executer_lecture` appelle en fin de lecture
    `apps.adequation.services.reprendre_apres_lecture`, qui met en file les analyses en attente. La lecture n'est jamais refaite si une extraction
-   terminée existe pour la même empreinte SHA-256.
+   terminée existe pour la même empreinte SHA-256. L'analyse est **toujours** mise en file à
+   la validation du lancement (`on_commit`), même en attente de lecture : si la lecture se
+   termine avant cette validation (course), la reprise ne voit pas l'analyse mais la tâche
+   s'exécute ; si la lecture est encore en cours, la tâche est sans effet et l'analyse reste
+   « en attente » jusqu'à la reprise (tâche idempotente : une seule exécution).
 7. **Exigences de l'offre** utilisées (et seulement elles) : intitulé, fonction, secteur,
    fiche de poste, compétences, niveau d'études minimum, spécialités acceptées, expérience
    minimale / maximale, date de référence (`date_limite`, sinon date de l'analyse). Le nom de

@@ -248,8 +248,10 @@ def _creer(
         )
         if cv.etat == entree.NON_LU:
             lancer_lecture(cv.piece, user)
-        if not attente:
-            transaction.on_commit(lambda: _envoyer([analyse.pk]))
+        # Toujours mise en file, même en attente de lecture : si la lecture se termine avant la
+        # validation de cette transaction, ``reprendre_apres_lecture`` ne voit pas encore
+        # l'analyse ; la tâche, idempotente, s'exécute alors ici (sinon elle attend la reprise).
+        transaction.on_commit(lambda: _envoyer([analyse.pk]))
     return analyse
 
 
