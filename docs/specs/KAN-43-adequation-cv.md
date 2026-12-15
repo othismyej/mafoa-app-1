@@ -97,16 +97,22 @@ Contrôle côté serveur sur chaque vue, y compris les fragments HTMX et les req
 ### B. Données d'entrée
 
 5. **CV utilisé** : la pièce de type `cv` la plus récente de la candidature (`recue_le`
-   décroissant, puis identifiant décroissant). **Interface attendue de KAN-41** (à adapter si
-   KAN-41 la livre sous un autre nom, sans changer le comportement) :
-   - `derniere_extraction_cv(candidature) -> Extraction | None` : dernière `Extraction` au
-     statut `terminee` de ce CV, avec `texte` (texte intégral lu), `donnees` conformes à
-     `ExtractionCV`, `confiance`, `piece` (et son `sha256`), `modele`, `prompt_version` ;
-   - `lancer_lecture(piece) -> Extraction` : demande la lecture d'une pièce (tâche Celery),
-     sans effet si une lecture est déjà terminée ou en cours pour la même empreinte.
+   décroissant, puis identifiant décroissant) ; à défaut, le segment « CV » du dossier combiné
+   (`Piece.Type.DOSSIER`, champ « Documents » unique du site) le plus récent qui en contient un.
+   **API réelle de KAN-41** (mise à jour après fusion de KAN-41, comportement inchangé) :
+   - `apps.documents.services.est_courante(extraction, piece)` / `documents_de(extraction)` :
+     lecture courante de la pièce (empreinte SHA-256 égale à celle de la pièce) et document
+     lu (`DocumentLu` : données `LectureCV`, pages du segment, confiance, éléments non sourcés) ;
+     `Extraction.texte` porte le texte lu (repères `=== Page N ===`, découpé selon les pages du
+     segment pour un dossier) ;
+   - `apps.documents.lecture.mettre_en_file([piece], user=…)` : demande la lecture (tâche
+     Celery), sans effet si une lecture est terminée ou en cours pour la même empreinte ;
+   - `apps.documents.lecture.extrait_source` : vérification mot pour mot des extraits (règle 19).
+   Implémenté dans `apps/adequation/entree.py` (`cv_utilise`, `cv_de`).
 6. **CV non encore lu** : si aucun CV lu n'existe mais qu'un CV est présent, le lancement de
-   l'analyse demande d'abord la lecture via `lancer_lecture` (KAN-41), puis enchaîne l'analyse
-   dès que la lecture est terminée (Q7). La lecture n'est jamais refaite si une extraction
+   l'analyse demande d'abord la lecture via `mettre_en_file` (KAN-41), puis enchaîne l'analyse
+   dès que la lecture est terminée (Q7) : `executer_lecture` appelle en fin de lecture
+   `apps.adequation.services.reprendre_apres_lecture`, qui met en file les analyses en attente. La lecture n'est jamais refaite si une extraction
    terminée existe pour la même empreinte SHA-256.
 7. **Exigences de l'offre** utilisées (et seulement elles) : intitulé, fonction, secteur,
    fiche de poste, compétences, niveau d'études minimum, spécialités acceptées, expérience
@@ -218,7 +224,7 @@ Contrôle côté serveur sur chaque vue, y compris les fragments HTMX et les req
     l'analyse »** s'il existe déjà une analyse), requête `POST` vers
     `/candidatures/<id>/adequation/` (adresse indicative). Le serveur crée une
     `AnalyseAdequation` au statut `en_attente` (acteur = utilisateur) et met en file une tâche
-    Celery `evaluation.analyser_adequation`. Réponse HTMX : fragment « Analyse en cours… » qui
+    Celery `adequation.analyser_adequation`. Réponse HTMX : fragment « Analyse en cours… » qui
     interroge `/candidatures/<id>/adequation/etat/` toutes les 3 s jusqu'à un état final ; sans
     JavaScript : redirection vers la fiche (PRG) avec un message.
 24. **Une seule analyse active** par candidature : si une analyse `en_attente` ou `en_cours`
@@ -258,7 +264,8 @@ Contrôle côté serveur sur chaque vue, y compris les fragments HTMX et les req
 
 ### F. Stockage et versionnage
 
-30. Modèle dédié **`AnalyseAdequation`** (application `evaluation`, en ajout seul : une
+30. Modèle dédié **`AnalyseAdequation`** (nouvelle application `apps.adequation`, pour ne pas
+    entrer en conflit avec les migrations de `evaluation` ; migration `0001_kan43_…`, en ajout seul : une
     relance crée une nouvelle ligne ; l'affichage montre la plus récente) — champs indicatifs :
     `candidature` (FK, `CASCADE`), `offre` (FK), `statut` (`en_attente`, `en_cours`,
     `terminee`, `echec`, `ecartee`), `motif_echec`, `score_global` (entier 0–100, nul si non
@@ -429,7 +436,7 @@ une réponse fixe ; aucun appel réseau) :
 
 - **CA14** — Étant donné C1 sans analyse, quand `direction` envoie le `POST` de lancement avec
   `HX-Request`, alors une analyse `en_attente` est créée avec `lance_par` = cet utilisateur, une
-  tâche `evaluation.analyser_adequation` est mise en file, et le fragment renvoyé contient
+  tâche `adequation.analyser_adequation` est mise en file, et le fragment renvoyé contient
   « Analyse en cours » et un déclencheur d'interrogation de l'état ; sans `HX-Request`, la
   réponse est une redirection vers la fiche.
 - **CA15** — Étant donné une analyse `en_attente` sur C1, quand un second `POST` est envoyé
@@ -453,8 +460,8 @@ une réponse fixe ; aucun appel réseau) :
   score avec « périmée », et aucune analyse n'est créée ; il en va de même quand une nouvelle
   pièce CV (autre empreinte) est lue pour C1.
 - **CA21** — Étant donné une candidature avec un CV non encore lu, quand l'analyse est lancée,
-  alors `lancer_lecture` (KAN-41, simulée) est appelée une fois puis l'analyse s'exécute sur
-  l'extraction obtenue ; étant donné un CV déjà lu, alors `lancer_lecture` n'est pas appelée.
+  alors la lecture KAN-41 (simulée) est demandée une fois puis l'analyse s'exécute sur
+  l'extraction obtenue ; étant donné un CV déjà lu, alors aucune lecture n'est demandée.
 
 **Cas sans analyse possible**
 
@@ -542,6 +549,28 @@ une réponse fixe ; aucun appel réseau) :
   `dir="rtl"`, les gabarits nouveaux ou modifiés n'utilisent aucune classe directionnelle figée
   (`ml-`, `mr-`, `pl-`, `pr-`, `left-`, `right-`, `text-left`, `text-right`), et les nouveaux
   libellés figurent dans le catalogue `ar`.
+
+### I. Précisions d'implémentation (2026-12-15)
+
+- Code : `apps/adequation/` (`calcul.py` pur, `confidentialite.py` retrait et lexique,
+  `entree.py`, `analyse.py` interprétation de la réponse, `services.py`, `presenters.py`,
+  `views.py`, `tasks.py`) ; prompt `ai/prompts/adequation_cv.v1.md`, schéma
+  `ai.schemas.AdequationCV` (`extra="forbid"`, aucun champ de note ni de score).
+- Adresses : `/candidatures/<id>/adequation/`, `/candidatures/<id>/adequation/etat/`,
+  `/offres/<id>/adequation/` (espace de noms `recruitment`).
+- Prudence KAN-41 reprise : un diplôme ou une expérience du CV dont l'extrait n'a pas été
+  retrouvé à la lecture (`extraits_non_sources`) ne fonde aucune note ; durée d'expérience
+  inférieure au minimum **avec** des périodes non datées → « à vérifier » (les périodes
+  manquantes pourraient combler l'écart) plutôt qu'une note au prorata.
+- CV lu par la vision (scan, texte vide) : aucun extrait vérifiable → échec « CV illisible ».
+  Une lecture en échec n'est pas relancée automatiquement (bouton « Relire » de KAN-41).
+- Contrôle de conformité (règle 37) appliqué à la réponse **brute** de l'IA, avant les
+  vérifications d'extraits : une question fautive écarte l'analyse même sans source.
+- Un écart IA sur le niveau ou la durée d'expérience est ignoré (écarts déterministes seuls).
+- Empreinte de l'offre : décimaux en forme canonique (5 = 5.0).
+- Liste de l'offre : le tri et la colonne utilisent la dernière analyse **close** ; une
+  analyse active affiche « en cours ».
+- Rejeu d'un jeton de lancement sur l'offre refusé (identifiant de lot du jeton déjà utilisé).
 
 ## Cas limites et erreurs
 
@@ -643,7 +672,7 @@ Toutes tranchées le 2026-11-27 (PO : « avancer ») : la proposition par défau
   8 exigences de la fiche de poste, chacune avec citation exacte vérifiée. *Conséquence* : une
   part plus grande du score dépend de l'IA ; signalé par la mention « exigence déduite ».
 - [x] **Q7 — CV non encore lu** : refuser ou enchaîner la lecture KAN-41 ? **Proposition par
-  défaut** : enchaîner via `lancer_lecture`, sans jamais relire un CV déjà lu. *Conséquence* :
+  défaut** : enchaîner via la mise en file de la lecture KAN-41 (`mettre_en_file`), sans jamais relire un CV déjà lu. *Conséquence* :
   dépend de la livraison de l'interface KAN-41 ; à défaut, message « Le CV n'a pas encore été
   lu » et lancement refusé.
 - [x] **Q8 — Source des dates d'expérience** : CV ou données déclarées ? **Proposition par
