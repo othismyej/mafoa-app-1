@@ -132,7 +132,8 @@ Contrôle de rôle côté serveur sur chaque vue et chaque fragment HTMX.
      pourra en faire une anomalie à partir de ce statut (Q9, Q10).
 5. **Vision et pseudonymisation.** Une image ou un scan ne peut pas être pseudonymisé (le nom, la
    CIN, la photo y figurent). Quand `AI_PSEUDONYMIZE` est actif, la vision n'est permise que si
-   `AI_VISION_NON_PSEUDONYMISEE=true` (désactivé par défaut, Q1) ; sinon la lecture est ignorée
+   `AI_VISION_NON_PSEUDONYMISEE=true` (activé par défaut depuis la décision du PO du 2026-12-15,
+   Q1 ; à mettre à `false` tant que la validation CNDP n'est pas acquise) ; sinon la lecture est ignorée
    (`vision_non_autorisee`) et la fiche indique « Scan : lecture IA désactivée (pseudonymisation
    impossible) — vérification humaine ». L'appel vision est journalisé avec
    `pseudonymise = false` (règle 15).
@@ -276,10 +277,11 @@ Contrôle de rôle côté serveur sur chaque vue et chaque fragment HTMX.
     d'expérience » du profil n'est pas utilisée ici (conversion en années : KAN-44).
 22 ter. **Expérience déclarative (CV seul).** Une expérience établie sur le **seul CV** (aucune
     attestation de travail lue, pièce ou segment de dossier) est déclarative. Réglage
-    `ELIGIBILITE_EXPERIENCE_CV_SEUL` (décision du PO en attente, Q14) :
-    - `a_verifier` (**défaut**) : le critère expérience passe « à vérifier » avec la mention
+    `ELIGIBILITE_EXPERIENCE_CV_SEUL` (décision du PO du 2026-12-15, Q14) :
+    - `a_verifier` : le critère expérience passe « à vérifier » avec la mention
       « déclaratif (CV seul) » ;
-    - `eligible` : le verdict de la règle 22 / 22 bis est conservé, avec la même mention.
+    - `eligible` (**défaut**) : le verdict de la règle 22 / 22 bis est conservé, avec la même
+      mention.
     Le détail porte `declaratif_cv_seul = true` ; la fiche affiche la mention à côté du critère.
 23. **Jamais de non-éligibilité sur la seule base de l'IA.** Un critère n'est « non éligible » que
     si le déclaré l'est **et** que les pièces le confirment avec une confiance suffisante, ou que
@@ -436,8 +438,9 @@ Contrôle de rôle côté serveur sur chaque vue et chaque fragment HTMX.
   « à vérifier » (raison et mention sur la fiche).
 - **CA38** — Injection : le document demande une expérience inventée et l'IA renvoie une période
   absente du document → le critère expérience n'est jamais « éligible ».
-- **CA39** — Expérience établie sur le seul CV : « à vérifier » et mention « déclaratif (CV
-  seul) » (défaut) ; conservée avec la mention si `ELIGIBILITE_EXPERIENCE_CV_SEUL=eligible` ;
+- **CA39** — Expérience établie sur le seul CV : verdict conservé avec la mention « déclaratif
+  (CV seul) » (défaut, `eligible`) ; « à vérifier » avec la mention si
+  `ELIGIBILITE_EXPERIENCE_CV_SEUL=a_verifier` ;
   plus de mention dès qu'une attestation est lue ; valeur invalide du réglage refusée au
   démarrage.
 - **CA40** — Dossier combiné : découpage vide ou ne couvrant pas toutes les pages (hors pages
@@ -477,7 +480,8 @@ Contrôle de rôle côté serveur sur chaque vue et chaque fragment HTMX.
   CIN, téléphone ni email ; restauration côté serveur. La CIN est reconnue quelle que soit la
   casse ; la CIN, l'email, le téléphone et la date de naissance **connus du candidat** sont en
   outre masqués tels quels (`known_values`, sans tenir compte de la casse). Vision non
-  pseudonymisable : désactivée par défaut quand la pseudonymisation est active (règle 5, Q1).
+  pseudonymisable : autorisée par défaut depuis la décision du PO (règle 5, Q1) ; validation
+  CNDP requise avant toute donnée réelle, sinon `AI_VISION_NON_PSEUDONYMISEE=false`.
   Avec `AI_VISION_NON_PSEUDONYMISEE=true`, un dossier combiné contenant une seule page
   numérisée part **en entier, en clair**, en vision (documenté dans `.env.example`).
 - **Transfert hors du Maroc** : l'appel à l'API Claude reste soumis à la validation CNDP avant
