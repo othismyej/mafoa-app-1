@@ -3,8 +3,9 @@
 - **Ticket** : https://othmane-smyej.atlassian.net/browse/KAN-46 (absorbe https://othmane-smyej.atlassian.net/browse/KAN-44)
 - **Epic** : E7 — Intégration du site (à confirmer dans Jira)
 - **Statut** : validée le 2026-12-15 (PO : faire le nécessaire pour adapter l'application). Définition
-  des candidatures spontanées tranchée par le PO le 2026-12-15 (règle 54, Q1). Deux décisions PO
-  restent attendues, sans bloquer le développement (Q2 vision, Q3 CV seul).
+  des candidatures spontanées tranchée par le PO le 2026-12-15 (règle 54, Q1). Vision non
+  pseudonymisée (Q2) et expérience sur CV seul (Q3) tranchées par le PO le 2026-12-15 (réglages
+  appliqués par la PR #25, spécification KAN-41).
 
 ## Contexte
 
@@ -927,9 +928,10 @@ d'`Anomalie.type` ; marques d'absence et de hors périmètre ; nouveaux champs d
   garde-fou (règle 5) et CA3 / CA5.
 - Suppression de la contrainte « un poste par concours » : la garantie passe d'une contrainte de
   base à une anomalie ; couverte par CA29.
-- Verdicts plus souvent « à vérifier » (niveaux partiels, tranches, CV seul, DOC non lus, scans non
-  lus) : charge humaine accrue, assumée par le principe de prudence ; à mesurer sur données
-  réelles.
+- Verdicts plus souvent « à vérifier » (niveaux partiels, tranches, DOC non lus) : charge humaine
+  accrue, assumée par le principe de prudence ; à mesurer sur données réelles. Les scans et le CV
+  seul pèsent moins depuis les décisions PO Q2 et Q3 (vision non pseudonymisée et CV seul
+  « éligible » par défaut).
 - Libellés réels du site différents des fixtures (fonctions 40-52, snapshot traduit) : les valeurs
   non reconnues restent brutes et « à vérifier » ; table à vérifier à l'ouverture de l'accès.
 - Faux positifs de disparition (source partielle) : garde-fou de la règle 71.
@@ -940,14 +942,15 @@ d'`Anomalie.type` ; marques d'absence et de hors périmètre ; nouveaux champs d
 - [x] **Q1 — Définition d'une candidature spontanée** — **décision PO du 2026-12-15** : profil
   CVthèque (`CP-`) avec CV, qui n'a jamais postulé à un poste de concours ni à une offre
   (règle 54). Tranchée.
-- [ ] **Q2 — Vision non pseudonymisée (décision PO, KAN-41 Q1)** : les dossiers PDF de concours
-  sont souvent des scans ; avec `AI_PSEUDONYMIZE=true` et `AI_VISION_NON_PSEUDONYMISEE=false` (état
-  actuel), ils ne sont pas lus et l'expérience reste « à vérifier » pour la majorité des
-  concours, et les pièces obligatoires sur segments ne sont pas contrôlées. *Proposition* : garder
-  l'état actuel jusqu'à la validation CNDP. Ne bloque pas le développement.
-- [ ] **Q3 — Expérience sur CV seul (décision PO, KAN-41 Q14)** : pour une offre, la seule pièce
-  est le CV ; avec `ELIGIBILITE_EXPERIENCE_CV_SEUL=a_verifier`, le critère expérience des offres
-  sera **toujours** « à vérifier ». *Proposition* : garder `a_verifier`. Ne bloque pas.
+- [x] **Q2 — Vision non pseudonymisée (KAN-41 Q1)** — **décision PO du 2026-12-15** : vision non
+  pseudonymisée autorisée par défaut (`AI_VISION_NON_PSEUDONYMISEE=true`, PR #25). Les dossiers PDF
+  scannés de concours sont donc lus par défaut et les pièces obligatoires sur segments
+  (règle 50) sont contrôlées après lecture. La **validation CNDP reste requise avant toute
+  donnée réelle**. Tranchée.
+- [x] **Q3 — Expérience sur CV seul (KAN-41 Q14)** — **décision PO du 2026-12-15** :
+  `ELIGIBILITE_EXPERIENCE_CV_SEUL=eligible` par défaut (PR #25) : pour une offre, dont la seule
+  pièce est le CV, le verdict calculé sur l'expérience lue dans le CV est conservé, avec la
+  mention « déclaratif (CV seul) » (il n'est plus forcé à « à vérifier »). Tranchée.
 - [x] **Q4 — Identité d'un candidat** : *Proposition par défaut* : profil courant, snapshot le plus
   récent en repli (règle 38). Conséquence : une identité modifiée après le dépôt n'est pas
   historisée côté candidat (la modification de candidature l'est, règle 46).
