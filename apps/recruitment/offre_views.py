@@ -13,6 +13,7 @@ from django.shortcuts import get_object_or_404, render
 from django.views.decorators.http import require_GET
 
 from apps.accounts.permissions import DIRECTION_ROLES
+from apps.adequation import presenters as adequation_presenters
 from apps.audit.models import AuditAction
 from apps.audit.services import log, role_required_logged
 
@@ -71,7 +72,7 @@ def offre_detail(request, pk: int):
         request,
         offre,
         "recruitment/offre_detail.html",
-        {"offre": offre, "lot_actif": False},
+        {"offre": offre, "lot_actif": False, **adequation_presenters.lot_context(offre)},
     )
 
 

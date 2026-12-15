@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% load i18n %}
+{% block head_title %}{% translate "Analyse d’adéquation" %} — {{ offre.intitule }}{% endblock %}
+{% block content %}
+{% translate "Analyse d’adéquation" as courant %}
+{% include "components/breadcrumb.html" with offre=offre current=courant only %}
+<header class="mb-6">
+  <p class="page-eyebrow">{% include "recruitment/_entreprise.html" %}</p>
+  <h1 class="page-title">{{ offre.intitule }}</h1>
+</header>
+<section class="card border-t-4 border-t-ink-800" aria-labelledby="titre-confirmation" data-adequation-lot-confirmation>
+  <div class="card-header">
+    <h2 id="titre-confirmation" class="section-title flex items-center gap-2">{% include "components/icon.html" with name="scale" size="h-5 w-5 text-ink-500" %}{% translate "Analyser les candidatures sans analyse à jour" %}</h2>
+  </div>
+  <div class="card-body space-y-4 text-sm">
+    <p class="rounded-control border border-ink-200 bg-ink-50 px-4 py-3 font-medium text-ink-800" data-aide-decision>{% translate "Aide à la décision, pas une décision : ce score ne modifie pas le statut de la candidature. La décision reste humaine et motivée." %}</p>
+    {% if prep.ids %}
+    <p data-adequation-lot-n="{{ prep.ids|length }}">{% blocktranslate count n=prep.ids|length %}{{ n }} candidature avec CV, sans analyse à jour, sera analysée par l’IA (un appel par candidature).{% plural %}{{ n }} candidatures avec CV, sans analyse à jour, seront analysées par l’IA (un appel par candidature).{% endblocktranslate %}</p>
+    {% if prep.plafonne %}<p class="text-amber-800" data-adequation-lot-plafond>{% blocktranslate with p=plafond t=prep.total %}Plafond de {{ p }} analyses par lancement : seules les {{ p }} candidatures les plus anciennes sur {{ t }} seront lancées.{% endblocktranslate %}</p>{% endif %}
+    <p class="meta">{% translate "Aucun statut n’est modifié et aucune décision n’est prise. Cette confirmation est valable 10 minutes." %}</p>
+    <form method="post" action="{% url 'recruitment:adequation_lancer_offre' offre.pk %}" class="flex flex-wrap items-center gap-2">
+      {% csrf_token %}<input type="hidden" name="jeton" value="{{ jeton }}">
+      <button type="submit" class="btn-primary min-h-10" data-adequation-lot-confirmer>{% translate "Confirmer et lancer les analyses" %}</button>
+      <a href="{% url 'recruitment:offre_detail' offre.pk %}" class="btn-ghost min-h-10">{% translate "Annuler" %}</a>
+    </form>
+    {% else %}
+    <p data-adequation-lot-vide>{% translate "Aucune candidature à analyser : toutes les candidatures avec CV ont une analyse à jour ou en cours." %}</p>
+    <p><a href="{% url 'recruitment:offre_detail' offre.pk %}" class="btn-secondary btn-sm">{% translate "Revenir à l’offre" %}</a></p>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

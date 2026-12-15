@@ -36,6 +36,7 @@ INSTALLED_APPS = [
     "apps.recruitment",
     "apps.documents",
     "apps.evaluation",
+    "apps.adequation",
     "apps.exports",
     "integrations.site_source",
     "ai",
@@ -243,6 +244,13 @@ if ELIGIBILITE_EXPERIENCE_CV_SEUL not in ("a_verifier", "eligible"):
     raise ImproperlyConfigured(
         "ELIGIBILITE_EXPERIENCE_CV_SEUL doit valoir « a_verifier » ou « eligible »."
     )
+
+# Analyse d'adéquation CV / offre (KAN-43) : texte du CV envoyé (caractères), plafond d'un
+# lancement sur toute l'offre, délai au-delà duquel une analyse active est déclarée en échec.
+ADEQUATION_TEXTE_MAX = env.int("ADEQUATION_TEXTE_MAX", default=60_000)
+ADEQUATION_LOT_MAX = env.int("ADEQUATION_LOT_MAX", default=200)
+ADEQUATION_DELAI_MINUTES = env.int("ADEQUATION_DELAI_MINUTES", default=20)
+ADEQUATION_JETON_DUREE = 10 * 60
 
 LOGGING = {
     "version": 1,
