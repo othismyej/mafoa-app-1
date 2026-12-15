@@ -344,7 +344,9 @@ Contrôle côté serveur sur chaque vue, y compris les fragments HTMX et les req
     `region`, `sexe`, ni `ExtractionCV.nom_complet`, ni image ou photo (texte seulement), ni
     données d'autres candidatures.
 36. **Retrait des données sensibles, toujours appliqué** (même si `AI_PSEUDONYMIZE` est faux) :
-    avant envoi, une fonction déterministe testée remplace par `[DONNÉE RETIRÉE]` les lignes ou
+    avant envoi, une fonction déterministe testée, appliquée au texte du CV **et à chaque
+    chaîne des données structurées** (`donnees_cv` : intitulés, spécialités, établissements,
+    postes, employeurs, compétences…), remplace par `[DONNÉE RETIRÉE]` les
     segments du CV indiquant date ou lieu de naissance, âge, sexe / civilité, situation
     familiale, enfants, nationalité, religion, adresse postale, état de santé / handicap, et la
     mention d'une photo (motifs FR et AR minimaux, liste versionnée, Q14). Le retrait est **non

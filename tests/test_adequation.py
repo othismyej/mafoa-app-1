@@ -1726,3 +1726,27 @@ def test_c3_exigence_de_l_offre_dans_l_analyse(
     reponse.competences[0].justification = "Bonne santé."
     a = lancer(django_capture_on_commit_callbacks, c1, direction_user, confirmer=True)
     assert a.statut == "ecartee"
+
+
+def test_c4_donnees_structurees_nettoyees(
+    ia, c1, direction_user, django_capture_on_commit_callbacks
+):
+    p = c1.pieces.get()
+    donnees = cv_lu(
+        experiences=[
+            ExperienceLue(
+                poste="Assistante RH, 34 ans, mariée",
+                employeur="Cabinet Souss-Massa Conseil",
+                debut="2018-01-01",
+                fin="2021-12-31",
+                extrait="2018-01-01 → 2021-12-31 : Chargée RH",
+            )
+        ],
+        competences=["Paie", "Née le 12/05/1990", "Mère de famille"],
+    )
+    p.extractions.update(donnees=donnees.model_dump(mode="json"))
+    a = lancer(django_capture_on_commit_callbacks, c1, direction_user)
+    bloc = re.search(r"<donnees_cv>(.*?)</donnees_cv>", a.appel_ia.entree["user"], re.S).group(1)
+    for secret in ("34 ans", "mariée", "Souss-Massa", "12/05/1990", "Mère de famille"):
+        assert secret not in bloc, secret
+    assert "Assistante RH" in bloc and "Cabinet" in bloc and "Paie" in bloc

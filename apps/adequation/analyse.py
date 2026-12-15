@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
@@ -123,38 +124,48 @@ def extrait_suffisant(extrait: str) -> bool:
     return len(norm.split()) >= EXTRAIT_MIN_MOTS and len(norm) >= EXTRAIT_MIN_CARACTERES
 
 
-def donnees_cv(data: LectureCV | None) -> dict:
-    """Données structurées du CV envoyées (jamais le nom du titulaire ni les remarques)."""
+def donnees_cv(data: LectureCV | None, nettoyer: Callable[[str], str] | None = None) -> dict:
+    """Données structurées du CV envoyées (jamais le nom du titulaire ni les remarques).
+    ``nettoyer`` (retrait des données sensibles, règle 36) est appliqué à **chaque** chaîne."""
     if data is None:
         return {"formations": [], "experiences": [], "competences": []}
+
+    def n(value):
+        return nettoyer(value) if nettoyer and isinstance(value, str) else value
+
     return {
         "formations": [
             {
-                "intitule": f.intitule,
-                "niveau": f.niveau,
-                "specialite": f.specialite,
-                "etablissement": f.etablissement,
+                "intitule": n(f.intitule),
+                "niveau": n(f.niveau),
+                "specialite": n(f.specialite),
+                "etablissement": n(f.etablissement),
                 "annee_obtention": f.annee_obtention,
             }
             for f in data.formations
         ],
         "experiences": [
             {
-                "poste": x.poste,
-                "employeur": x.employeur,
-                "debut": x.debut,
-                "fin": x.fin,
+                "poste": n(x.poste),
+                "employeur": n(x.employeur),
+                "debut": n(x.debut),
+                "fin": n(x.fin),
                 "en_cours": x.en_cours,
             }
             for x in data.experiences
         ],
-        "competences": list(data.competences),
+        "competences": [n(c) for c in data.competences],
     }
 
 
-def consigne(exigences: dict, data: LectureCV | None, texte_cv: str) -> str:
+def consigne(
+    exigences: dict,
+    data: LectureCV | None,
+    texte_cv: str,
+    nettoyer: Callable[[str], str] | None = None,
+) -> str:
     offre = json.dumps(exigences, ensure_ascii=False, indent=1)
-    cv = json.dumps(donnees_cv(data), ensure_ascii=False, indent=1)
+    cv = json.dumps(donnees_cv(data, nettoyer), ensure_ascii=False, indent=1)
     return (
         "Analyse l'adéquation du CV ci-dessous avec l'offre d'emploi.\n"
         f"<offre>\n{neutraliser(offre)}\n</offre>\n"

@@ -381,11 +381,15 @@ def _analyser(analyse: AnalyseAdequation, client: AIClient) -> None:
         raise _Arret(Statut.ECHEC, "cv_illisible")
 
     candidat = candidature.candidat
-    texte_cv = retirer_donnees_sensibles(
-        texte_brut,
-        date_naissance=candidat.date_naissance,
-        valeurs=[candidat.region] if candidat.region else [],
-    )
+
+    def nettoyer(texte: str) -> str:
+        return retirer_donnees_sensibles(
+            texte,
+            date_naissance=candidat.date_naissance,
+            valeurs=[candidat.region] if candidat.region else [],
+        )
+
+    texte_cv = nettoyer(texte_brut)
     mentions = []
     if len(texte_cv) > settings.ADEQUATION_TEXTE_MAX:
         texte_cv = texte_cv[: settings.ADEQUATION_TEXTE_MAX]
@@ -416,7 +420,7 @@ def _analyser(analyse: AnalyseAdequation, client: AIClient) -> None:
             reponse, appel = client.structured(
                 task=TACHE_IA,
                 prompt=p,
-                user_text=consigne(exigences, cv.donnees, texte_cv),
+                user_text=consigne(exigences, cv.donnees, texte_cv, nettoyer),
                 schema=AdequationCV,
                 known_names=noms,
                 known_values=valeurs,
