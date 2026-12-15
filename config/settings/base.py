@@ -221,7 +221,9 @@ AI_TIMEOUT = env.float("AI_TIMEOUT", default=120.0)
 # Lecture des pièces par l'IA (KAN-41).
 # Un scan ou une image ne peut pas être pseudonymisé : la vision n'est permise, quand
 # AI_PSEUDONYMIZE est actif, que si ce réglage l'autorise explicitement (règle 5, Q1).
-AI_VISION_NON_PSEUDONYMISEE = env.bool("AI_VISION_NON_PSEUDONYMISEE", default=False)
+# Décision du PO (2026-12-15) : autorisée par défaut. Avant toute donnée réelle, la validation
+# CNDP du transfert hors du Maroc reste requise ; mettre false tant qu'elle n'est pas acquise.
+AI_VISION_NON_PSEUDONYMISEE = env.bool("AI_VISION_NON_PSEUDONYMISEE", default=True)
 AI_PIECE_MAX_BYTES = env.int("AI_PIECE_MAX_BYTES", default=10 * 1024 * 1024)
 AI_PDF_MAX_PAGES = env.int("AI_PDF_MAX_PAGES", default=20)
 AI_TEXTE_MIN_CARACTERES = env.int("AI_TEXTE_MIN_CARACTERES", default=80)
@@ -230,12 +232,12 @@ AI_CONFIANCE_MIN = env.float("AI_CONFIANCE_MIN", default=0.7)
 AI_LECTURE_APRES_SYNC = env.bool("AI_LECTURE_APRES_SYNC", default=True)
 # Au-delà, une lecture « en attente » est considérée comme perdue (worker arrêté).
 AI_LECTURE_ATTENTE_MAX_MINUTES = env.int("AI_LECTURE_ATTENTE_MAX_MINUTES", default=30)
-# Expérience établie sur le seul CV, sans attestation de travail (déclaratif) : « a_verifier »
-# (défaut : le critère passe « à vérifier ») ou « eligible » (verdict conservé, mention
-# « déclaratif (CV seul) »). Décision métier en attente du PO (KAN-41, Q14).
+# Expérience établie sur le seul CV, sans attestation de travail (déclaratif) : « eligible »
+# (défaut, décision du PO du 2026-12-15 : verdict conservé avec la mention « déclaratif (CV
+# seul) ») ou « a_verifier » (le critère passe « à vérifier ») (KAN-41, Q14).
 ELIGIBILITE_EXPERIENCE_CV_SEUL = env(
     "ELIGIBILITE_EXPERIENCE_CV_SEUL",
-    default="a_verifier",
+    default="eligible",
 )
 if ELIGIBILITE_EXPERIENCE_CV_SEUL not in ("a_verifier", "eligible"):
     raise ImproperlyConfigured(

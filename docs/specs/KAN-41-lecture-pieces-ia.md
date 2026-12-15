@@ -7,7 +7,7 @@
   (`docs/site/modeles-admin.md`, KAN-25) et la précision du PO sur les formats acceptés
   (règles 1 bis, 4 bis, 9 bis, 22 bis ; CA26 à CA31 ; Q9 à Q13). Amendée le 2026-12-06 après la
   relecture de conformité et la revue de la PR #21 (règles 4 bis, 6, 9 bis, 9 ter, 12, 15, 22 ter,
-  24 ; CA32 à CA41 ; Q14 en attente du PO).
+  24 ; CA32 à CA41). Décisions du PO du 2026-12-15 sur Q1 (vision autorisée) et Q14 (`eligible`).
 
 ## Contexte
 
@@ -508,7 +508,9 @@ Contrôle de rôle côté serveur sur chaque vue et chaque fragment HTMX.
 - [x] **Q1 — Vision et pseudonymisation** : un scan ne peut pas être pseudonymisé. *Proposition
   par défaut* : vision désactivée quand `AI_PSEUDONYMIZE=true`, sauf
   `AI_VISION_NON_PSEUDONYMISEE=true` (à décider avec la validation CNDP) ; les scans non lus sont
-  signalés « vérification humaine ».
+  signalés « vérification humaine ». **Décision du PO (2026-12-15)** : vision non pseudonymisée
+  autorisée par défaut (`AI_VISION_NON_PSEUDONYMISEE=true`). La validation CNDP du transfert hors
+  du Maroc reste un préalable à toute donnée réelle (`CLAUDE.md` §6) ; sans elle, mettre `false`.
 - [x] **Q2 — Règle de combinaison** : tout écart de verdict entre déclaré et pièces, ou toute
   confiance faible, donne « à vérifier » (y compris quand les pièces seraient plus favorables que
   le déclaré). *Proposition par défaut* retenue.
@@ -539,11 +541,11 @@ Contrôle de rôle côté serveur sur chaque vue et chaque fragment HTMX.
   confiance suffisante ; « non éligible » jamais sans vérification humaine.
 - [x] **Q13 — Tranche « niveau d'expérience » du profil** : *Proposition par défaut* : non
   utilisée par KAN-41 ; sa conversion en années et sa confrontation aux pièces relèvent de KAN-44.
-- [ ] **Q14 — Expérience sur le seul CV** (décision du PO attendue) : une expérience qui
-  n'apparaît que dans le CV, sans attestation de travail, est déclarative. *Proposition par
-  défaut* (implémentée) : `ELIGIBILITE_EXPERIENCE_CV_SEUL=a_verifier` — critère « à vérifier »
-  avec la mention « déclaratif (CV seul) » ; alternative `eligible` — verdict conservé avec la
-  mention (règle 22 ter).
+- [x] **Q14 — Expérience sur le seul CV** : une expérience qui n'apparaît que dans le CV, sans
+  attestation de travail, est déclarative. Options : `a_verifier` — critère « à vérifier » avec la
+  mention « déclaratif (CV seul) » ; `eligible` — verdict conservé avec la mention (règle 22 ter).
+  **Décision du PO (2026-12-15)** : `eligible` par défaut. L'IA ne décide toujours jamais seule
+  d'une non-éligibilité ; la mention reste affichée pour la décision humaine.
 - [x] **Q8 — Modèle** : *Proposition par défaut* : `AI_MODEL` (défaut `claude-opus-5-5`), effort
   `AI_EFFORT` (défaut `medium`), repli serveur en cas de refus (`AI_FALLBACKS=true`) ; un
   changement de modèle ne relance pas les lectures (« Relire » si besoin).
