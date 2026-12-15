@@ -265,8 +265,11 @@ mêlant pages texte et numérisées), appelle Claude avec le prompt versionné d
 d'éligibilité. Le champ « Documents » unique d'une candidature du site est un **dossier combiné**
 (`Piece.Type.DOSSIER`) : l'IA classe ses pages (CV, diplôme, attestation, autre) et chaque
 donnée cite sa page. Idempotence par empreinte SHA-256 + version de prompt ; « Relire » force.
-La vision n'est pas pseudonymisable : désactivée tant que `AI_PSEUDONYMIZE=true`, sauf
-`AI_VISION_NON_PSEUDONYMISEE=true`. Réglages : voir `.env.example`.
+La vision n'est pas pseudonymisable : elle envoie les scans en clair. Elle est autorisée par
+défaut (`AI_VISION_NON_PSEUDONYMISEE=true`, décision du PO) ; **avant toute donnée réelle, la
+validation CNDP du transfert est requise**, sinon mettre `false`. L'expérience établie sur le seul
+CV est retenue avec la mention « déclaratif (CV seul) » (`ELIGIBILITE_EXPERIENCE_CV_SEUL=eligible`).
+Réglages : voir `.env.example`.
 
 API pour les autres stories (`apps/documents/services.py`) : `extractions_de`, `documents_lus`,
 `profil_extrait`, `ecarts_declare_pieces`.
