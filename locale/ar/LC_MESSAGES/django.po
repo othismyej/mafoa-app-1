@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-06 14:41+0000\n"
+"POT-Creation-Date: 2026-12-15 22:49+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -48,11 +48,11 @@ msgstr ""
 msgid "Données déclarées"
 msgstr ""
 
-#: apps/adequation/presenters.py:25
+#: apps/adequation/presenters.py:26
 msgid "Évalué"
 msgstr ""
 
-#: apps/adequation/presenters.py:26 apps/adequation/presenters.py:35
+#: apps/adequation/presenters.py:27 apps/adequation/presenters.py:36
 #: apps/recruitment/filters.py:38 apps/recruitment/models.py:348
 #: templates/components/verdict.html:4
 #: templates/recruitment/_offres_tableau.html:8
@@ -60,77 +60,83 @@ msgstr ""
 msgid "À vérifier"
 msgstr ""
 
-#: apps/adequation/presenters.py:27
+#: apps/adequation/presenters.py:28
 msgid "Non applicable"
 msgstr ""
 
-#: apps/adequation/presenters.py:29 templates/adequation/_section.html:123
+#: apps/adequation/presenters.py:30 templates/adequation/_section.html:123
 msgid "Calcul déterministe"
 msgstr ""
 
-#: apps/adequation/presenters.py:29
+#: apps/adequation/presenters.py:30
 msgid "Proposition IA"
 msgstr ""
 
-#: apps/adequation/presenters.py:31
+#: apps/adequation/presenters.py:32
 msgid "Couverte"
 msgstr ""
 
-#: apps/adequation/presenters.py:32
+#: apps/adequation/presenters.py:33
 msgid "Partielle"
 msgstr ""
 
-#: apps/adequation/presenters.py:33
+#: apps/adequation/presenters.py:34
 msgid "Non trouvée"
 msgstr ""
 
-#: apps/adequation/presenters.py:34
+#: apps/adequation/presenters.py:35
 msgid "Attestée"
 msgstr ""
 
-#: apps/adequation/presenters.py:38 templates/recruitment/offre_detail.html:45
+#: apps/adequation/presenters.py:39 templates/recruitment/offre_detail.html:45
 msgid "Compétences attendues"
 msgstr ""
 
-#: apps/adequation/presenters.py:39
+#: apps/adequation/presenters.py:40
 msgid "Pertinence des expériences"
 msgstr ""
 
-#: apps/adequation/presenters.py:40
+#: apps/adequation/presenters.py:41
 msgid "Années d’expérience"
 msgstr ""
 
-#: apps/adequation/presenters.py:41
+#: apps/adequation/presenters.py:42
 #: templates/recruitment/_lecture_pieces.html:47
 msgid "Niveau d’études"
 msgstr ""
 
-#: apps/adequation/presenters.py:42
+#: apps/adequation/presenters.py:43
 msgid "Spécialité de formation"
 msgstr ""
 
-#: apps/adequation/presenters.py:43
+#: apps/adequation/presenters.py:44
 msgid "Langues"
 msgstr ""
 
-#: apps/adequation/presenters.py:44
+#: apps/adequation/presenters.py:45
 msgid "Connaissance du secteur"
 msgstr ""
 
-#: apps/adequation/presenters.py:47
+#: apps/adequation/presenters.py:48
 msgid "CV tronqué pour l’analyse."
 msgstr ""
 
-#: apps/adequation/presenters.py:48
+#: apps/adequation/presenters.py:49
 msgid "Lecture du CV peu fiable : vérifiez le CV dans la visionneuse."
 msgstr ""
 
-#: apps/adequation/presenters.py:49
+#: apps/adequation/presenters.py:50
 msgid "Moins de 3 questions d’entretien vérifiables ont été proposées."
 msgstr ""
 
-#: apps/adequation/presenters.py:50
+#: apps/adequation/presenters.py:51
 msgid "Score non calculable : l’offre ne précise aucune exigence."
+msgstr ""
+
+#: apps/adequation/presenters.py:53
+msgid ""
+"Contenu suspect dans le CV (instructions adressées à l’IA) : les critères "
+"évalués par l’IA sont à vérifier."
 msgstr ""
 
 #: apps/adequation/services.py:53
@@ -173,6 +179,12 @@ msgstr ""
 
 #: apps/adequation/services.py:75
 msgid "File de traitement indisponible : relancez l’analyse."
+msgstr ""
+
+#: apps/adequation/services.py:77
+msgid ""
+"L’analyse n’a pas abouti à la suite d’une erreur interne : vous pouvez la "
+"relancer."
 msgstr ""
 
 #: apps/adequation/views.py:100
