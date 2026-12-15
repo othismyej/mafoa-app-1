@@ -149,9 +149,8 @@ def identifiants_herites_non_migres() -> int:
     """Nombre d'objets dont le ``source_id`` non vide n'a pas le format du site (règle 5)."""
     n = 0
     for model, type_objet in TYPES_OBJETS.items():
-        for source_id in model.objects.exclude(source_id="").values_list("source_id", flat=True):
-            if not identifiants.valider_source_id(type_objet, source_id):
-                n += 1
+        motif = rf"^(?:{identifiants.FORMATS[type_objet].pattern})$"
+        n += model.objects.exclude(source_id="").exclude(source_id__regex=motif).count()
     return n
 
 
@@ -169,7 +168,13 @@ def _parent(report: SyncReport, type_objet: str, dto, parents: dict, parent_id: 
         return None
     obj = parents.get(parent_id)
     if obj is None:
-        raise SyncError(f"{type_objet} {dto.source_id} : {nom} {parent_id} inconnu de la source.")
+        # Un identifiant de parent non conforme n'est jamais recopié brut : son empreinte seule.
+        ref_parent = (
+            parent_id
+            if identifiants.valider_source_id(nom, parent_id)
+            else identifiants.empreinte_identifiant(parent_id)
+        )
+        raise SyncError(f"{type_objet} {dto.source_id} : {nom} {ref_parent} inconnu de la source.")
     return obj
 
 

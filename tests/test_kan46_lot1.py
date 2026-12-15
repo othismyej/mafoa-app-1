@@ -4,6 +4,7 @@ moteur 2.0.0, dates limites, étapes et publications.
 Spécification : ``docs/specs/KAN-46-alignement-site.md``. Données entièrement fictives.
 """
 
+import hashlib
 import json
 import re
 from dataclasses import replace
@@ -52,7 +53,7 @@ from integrations.site_source.identifiants import (
     identifiant_organisation_privee,
     valider_source_id,
 )
-from integrations.site_source.sync import SyncError, sync_from_source
+from integrations.site_source.sync import TYPES_OBJETS, SyncError, sync_from_source
 
 from .conftest import make_user
 
@@ -222,21 +223,44 @@ def test_ca3_ca4_migration_des_identifiants_puis_resynchronisation():
         avant = _inserer_anciennes_donnees(anciennes_apps, ancienne)
         assert any(v.startswith("A-") for v in avant["Candidature"].values())
 
-        executor = MigrationExecutor(connection)
-        executor.migrate(cibles)
-
-        # Décisions, vérifications et anomalies rattachées avant la resynchronisation.
+        # Décisions, vérifications, anomalies et journal créés AVANT la migration (tables hors
+        # ``recruitment``, inchangées par 0006 et 0007).
+        cible_pk = (
+            anciennes_apps.get_model("recruitment", "Candidature")
+            .objects.filter(type="concours")
+            .order_by("pk")
+            .values_list("pk", flat=True)
+            .first()
+        )
         dir1 = make_user("dir1@example.com", Role.DIRECTION)
-        cible = Candidature.objects.filter(type="concours").order_by("pk").first()
         decision = Decision.objects.create(
-            candidature=cible, auteur=dir1, decision="preselectionnee", motif="Motif fictif"
+            candidature_id=cible_pk, auteur=dir1, decision="preselectionnee", motif="Motif fictif"
         )
         verif = VerificationEligibilite.objects.create(
-            candidature=cible, resultat="eligible", moteur_version="t"
+            candidature_id=cible_pk, resultat="eligible", moteur_version="t"
         )
         anomalie = Anomalie.objects.create(
-            candidature=cible, type="autre", gravite="info", description="Fictive"
+            candidature_id=cible_pk, type="autre", gravite="info", description="Fictive"
         )
+        for action in (AuditAction.VIEW, AuditAction.SYNC):
+            JournalAudit.objects.create(
+                action=action,
+                actor=dir1,
+                actor_repr=dir1.email,
+                object_id=str(cible_pk),
+                object_repr=f"Candidature {avant['Candidature'][cible_pk]}",
+                metadata={"source_id": avant["Candidature"][cible_pk]},
+            )
+
+        def journal():
+            return list(JournalAudit.objects.order_by("pk").values())
+
+        journal_avant = journal()
+
+        executor = MigrationExecutor(connection)
+        executor.migrate(cibles)
+        assert journal() == journal_avant  # la migration n'écrit ni ne modifie aucune entrée
+        cible = Candidature.objects.get(pk=cible_pk)
 
         # Format du site, préfixe selon le type de la candidature.
         for c in Candidature.objects.all():
@@ -255,6 +279,7 @@ def test_ca3_ca4_migration_des_identifiants_puis_resynchronisation():
             assert obj.candidature_id == cible.pk
         cible.refresh_from_db()
         assert cible.source_id.startswith("CA-")
+        assert journal()[: len(journal_avant)] == journal_avant
 
         # CA4 : annulation → anciens identifiants restaurés à l'identique.
         executor = MigrationExecutor(connection)
@@ -263,6 +288,10 @@ def test_ca3_ca4_migration_des_identifiants_puis_resynchronisation():
         for nom, ids in avant.items():
             model = anciennes_apps.get_model("recruitment", nom)
             assert dict(model.objects.values_list("pk", "source_id")) == ids, nom
+        assert journal()[: len(journal_avant)] == journal_avant
+        for obj in (decision, verif, anomalie):
+            obj.refresh_from_db()
+            assert obj.candidature_id == cible_pk
     finally:
         executor = MigrationExecutor(connection)
         executor.migrate(cibles)
@@ -302,6 +331,69 @@ def test_ca6_dto_d_identifiant_invalide_refuse():
     meta = JournalAudit.objects.filter(action=AuditAction.SYNC).latest("id").metadata
     assert meta["refus_par_motif"] == {"identifiant_invalide": 1}
     assert meta["objets_refuses"] == 1 and "PC-abc" not in json.dumps(meta)
+
+
+def test_empreinte_hmac_a_cle_secrete(settings):
+    from integrations.site_source.identifiants import empreinte_identifiant
+
+    a = empreinte_identifiant("AB123456")
+    assert re.fullmatch(r"invalide:[0-9a-f]{12}", a)
+    assert a == empreinte_identifiant("AB123456")
+    assert a[9:] not in hashlib.sha256(b"AB123456").hexdigest()  # pas un SHA-256 sans sel
+    settings.SECRET_KEY = "autre-cle-de-test-fictive-" + "x" * 40
+    assert empreinte_identifiant("AB123456") != a
+
+
+class SourceParentInconnu(FixtureSource):
+    def __init__(self, *args, parent, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.parent = parent
+
+    def list_postes(self):
+        postes = super().list_postes()
+        postes[0] = replace(postes[0], concours_source_id=self.parent)
+        return postes
+
+
+@pytest.mark.django_db
+def test_parent_inconnu_jamais_recopie_brut():
+    brut = "AB123456 Fictif"  # identifiant non conforme, pourrait contenir une donnée
+    with pytest.raises(SyncError) as exc:
+        sync_from_source(SourceParentInconnu(seed=1234, nb_candidats=20, parent=brut))
+    assert brut not in str(exc.value) and "invalide:" in str(exc.value)
+    conforme = "CB-00000000-0000-4000-8000-0000000000ee"
+    with pytest.raises(SyncError, match=conforme):
+        sync_from_source(SourceParentInconnu(seed=1234, nb_candidats=20, parent=conforme))
+
+
+@pytest.mark.django_db
+def test_garde_fou_filtre_en_base():
+    from integrations.site_source.sync import identifiants_herites_non_migres
+
+    org = Organisation.objects.create(nom="Organisation fictive", type="public")
+    Concours.objects.create(organisation=org, intitule="Concours A", source_id="C-TEST")
+    Concours.objects.create(organisation=org, intitule="Concours B", source_id=NORD)
+    Concours.objects.create(organisation=org, intitule="Concours C", source_id=NORD + "x")
+    with CaptureQueriesContext(connection) as q:
+        assert identifiants_herites_non_migres() == 2
+    assert len(q) == len(TYPES_OBJETS)  # une requête par modèle, rien chargé en mémoire
+
+
+@pytest.mark.django_db
+def test_admin_identifiants_herites_lecture_seule_admin_seul(rf):
+    from django.contrib import admin as django_admin
+
+    from apps.recruitment.models import IdentifiantHerite
+
+    modele_admin = django_admin.site._registry[IdentifiantHerite]
+    for role, visible in ((Role.ADMIN, True), (Role.DIRECTION, False)):
+        request = rf.get("/admin/")
+        request.user = make_user(f"{role}@example.com", role)
+        assert modele_admin.has_view_permission(request) is visible
+        assert modele_admin.has_module_permission(request) is visible
+        assert not modele_admin.has_add_permission(request)
+        assert not modele_admin.has_change_permission(request)
+        assert not modele_admin.has_delete_permission(request)
 
 
 def test_ca7_organisation_privee():
@@ -377,6 +469,29 @@ def test_ca10_parse_niveau_prudent():
 
 
 @pytest.mark.parametrize(
+    ("libelle", "attendu"),
+    [
+        ("Diplôme de niveau Bac+5", N.BAC_5),
+        ("Master, niveau bac+5", N.BAC_5),
+        ("Titre de niveau Bac+2", N.BAC_2),
+        ("Licence professionnelle (niveau Bac+3)", N.BAC_3),
+    ],
+)
+def test_ca10_niveau_qualifiant_un_diplome_non_partiel(libelle, attendu):
+    lu = lire_niveau(libelle)
+    assert (lu.niveau, lu.partiel) == (attendu, False)
+
+
+@pytest.mark.parametrize(
+    ("libelle", "attendu"),
+    [("Niveau Bac+2 en gestion", N.BAC), ("NIVEAU BAC", N.INFRA_BAC), ("Niveau Bac +5", N.BAC_4)],
+)
+def test_ca10_libelle_commencant_par_niveau_partiel(libelle, attendu):
+    lu = lire_niveau(libelle)
+    assert (lu.niveau, lu.partiel) == (attendu, True)
+
+
+@pytest.mark.parametrize(
     ("code_candidat", "verdict"),
     [
         ("NIVEAU_BAC+2", Verdict.A_VERIFIER),
@@ -430,6 +545,24 @@ def test_ca14_ecart_diplome_et_niveau_du_profil():
         {"formation": [{"intitule": "Master"}], "niveau_declare": "Plus Bac+5"}
     )
     assert niveau(profil, criteres_niveau("Bac+5")).verdict == Verdict.ELIGIBLE
+
+
+def test_ca14_ecart_de_rang_partiel():
+    """Relecture conformité : l'écart se mesure en rangs (règle 11). « Baccalauréat » (Bac,
+    rang 0) et un profil « Niveau Bac+2 » (Bac partiel, rang 1) ont le même niveau diplômé
+    mais pas le même rang : « à vérifier », jamais « non éligible »."""
+    profil = profil_from_declared(
+        {"formation": [{"intitule": "Baccalauréat"}], "niveau_declare": "NIVEAU_BAC+2"}
+    )
+    r = niveau(profil, criteres_niveau("Bac+2"))
+    assert r.verdict == Verdict.A_VERIFIER
+    assert r.raison.startswith("Écart entre le diplôme déclaré et le niveau du profil")
+    assert "(diplôme)" in r.constate and "(profil)" in r.constate
+    # Même rang partiel des deux côtés : pas d'écart.
+    profil = profil_from_declared(
+        {"formation": [{"intitule": "Niveau Bac+2"}], "niveau_declare": "NIVEAU_BAC+2"}
+    )
+    assert niveau(profil, criteres_niveau("Bac+2")).raison.startswith("Niveau partiel")
 
 
 def test_ca15_tranches_d_offre():

@@ -44,6 +44,8 @@ FORMATS: dict[str, re.Pattern[str]] = {
 #: Motif de refus d'un DTO dont l'identifiant ne respecte pas le format de son type (règle 2).
 IDENTIFIANT_INVALIDE = "identifiant_invalide"
 
+_SEL_EMPREINTE = "integrations.site_source.identifiants.empreinte"
+
 
 def valider_source_id(type_objet: str, valeur: str | None) -> bool:
     """Vrai si ``valeur`` respecte le format du type d'objet (règle 1). Type inconnu : erreur."""
@@ -52,8 +54,15 @@ def valider_source_id(type_objet: str, valeur: str | None) -> bool:
 
 
 def empreinte_identifiant(valeur) -> str:
-    """Référence non nominative d'un identifiant refusé (il peut contenir n'importe quoi)."""
-    return "invalide:" + hashlib.sha256(str(valeur).encode()).hexdigest()[:12]
+    """Référence non nominative d'un identifiant refusé (il peut contenir n'importe quoi).
+
+    HMAC-SHA256 à clé dérivée de ``SECRET_KEY`` (``salted_hmac``) : une valeur courte ou
+    prévisible (CIN, téléphone) ne peut pas être retrouvée par dictionnaire depuis le journal.
+    """
+    from django.utils.crypto import salted_hmac
+
+    code = salted_hmac(_SEL_EMPREINTE, str(valeur), algorithm="sha256").hexdigest()
+    return "invalide:" + code[:12]
 
 
 def identifiant_organisation_privee(nom: str) -> str:

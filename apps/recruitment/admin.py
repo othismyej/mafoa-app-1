@@ -9,6 +9,7 @@ from .models import (
     Candidature,
     Concours,
     DetailsSpontanee,
+    IdentifiantHerite,
     OffreEmploi,
     Organisation,
     Piece,
@@ -245,3 +246,19 @@ class PublicationPosteAdmin(LectureSeuleAdmin):
     list_display = ("titre", "nature", "poste", "date_publication", "retiree_du_site_le")
     list_filter = ("nature",)
     search_fields = ("titre",)
+
+
+@admin.register(IdentifiantHerite)
+class IdentifiantHeriteAdmin(LectureSeuleAdmin):
+    """Correspondance des identifiants migrés (KAN-46, règle 4) : jamais purgée, consultable en
+    lecture seule par le rôle ``admin`` seul (rapprochement des anciennes entrées d'audit)."""
+
+    list_display = ("modele", "objet_id", "ancien", "nouveau")
+    list_filter = ("modele",)
+    search_fields = ("ancien", "nouveau")
+
+    def has_view_permission(self, request, obj=None):
+        return bool(getattr(request.user, "is_admin", False))
+
+    def has_module_permission(self, request):
+        return self.has_view_permission(request)

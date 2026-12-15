@@ -92,8 +92,10 @@ class NiveauLu:
 
 INCONNU = NiveauLu(None)
 
-# KAN-46, règle 9 : « niveau » devant un niveau = études non diplômées (jamais surclassées).
-_NIVEAU_PARTIEL = re.compile(r"\bniveau (?:bac ?\+ ?(\d)|baccalaureat|bac)\b")
+# KAN-46, règle 9 : un libellé qui **commence** par « niveau » (« Niveau Bac+2 », « niveau bac
+# en gestion ») = études non diplômées, jamais surclassées. « Diplôme de niveau Bac+5 »,
+# « Master, niveau bac+5 » ou « titre de niveau … » qualifient un diplôme obtenu : non partiels.
+_NIVEAU_PARTIEL = re.compile(r"^niveau (?:bac ?\+ ?(\d)|baccalaureat|bac)\b")
 _QUALIFICATION = re.compile(r"\bqualification\b")
 _SANS = re.compile(r"^sans( niveau| diplome)?$")
 _PLUS_BAC5 = re.compile(r"\bplus bac ?\+ ?5\b|\bbac ?\+ ?5 et plus\b")

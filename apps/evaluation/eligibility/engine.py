@@ -138,7 +138,7 @@ def check_niveau(profil: ProfilCandidat, criteres: CriteresPoste) -> ResultatCri
     def resultat(verdict: Verdict, raison: str, constate: str) -> ResultatCritere:
         return ResultatCritere("niveau_etudes", libelle, verdict, raison, attendu, constate)
 
-    if diplome is not None and declare is not None and diplome.niveau != declare.niveau:
+    if diplome is not None and declare is not None and diplome.rang != declare.rang:
         constate = (
             f"{_libelle_lu(diplome)} (diplôme) ; "
             f"{referentiels.constate_niveau_site(profil.niveau_declare)} (profil)"

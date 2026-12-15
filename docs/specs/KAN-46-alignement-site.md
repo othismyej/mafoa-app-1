@@ -137,6 +137,11 @@ indiqué entre crochets (voir « Découpage en lots »).
    plus dans la nouvelle source et seront marquées « absentes du site » à la synchronisation
    suivante (règle 67), jamais supprimées. Migration réversible (fonction inverse) ; aucune entrée
    d'audit (opération technique, comme KAN-39), mentionnée dans la note de version.
+   La correspondance ancien → nouvel identifiant est conservée dans la table `IdentifiantHerite`
+   (modèle, objet, ancien, nouveau) : elle sert à annuler la migration et à **rapprocher les
+   entrées du journal d'audit antérieures** (qui citent les anciens identifiants). Elle ne doit
+   **jamais être purgée** (ni par la purge de conservation, ni à la main) ; consultable en
+   lecture seule dans l'administration, par le rôle `admin` uniquement.
 5. **Garde-fou.** Avant tout import, la synchronisation vérifie qu'aucun objet en base n'a un
    `source_id` non vide hors des formats de la règle 1 (identifiants hérités non migrés). Sinon
    elle échoue (`SyncError` « N identifiants hérités non migrés »), sans rien écrire, pour ne
