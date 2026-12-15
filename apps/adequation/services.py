@@ -383,10 +383,12 @@ def _analyser(analyse: AnalyseAdequation, client: AIClient) -> None:
     candidat = candidature.candidat
 
     def nettoyer(texte: str) -> str:
+        """Retrait des données sensibles, plus la ville, la région et la date de naissance
+        connues du candidat (texte du CV et données structurées, règles 35 et 36)."""
         return retirer_donnees_sensibles(
             texte,
             date_naissance=candidat.date_naissance,
-            valeurs=[candidat.region] if candidat.region else [],
+            valeurs=[v for v in (candidat.ville, candidat.region) if v],
         )
 
     texte_cv = nettoyer(texte_brut)

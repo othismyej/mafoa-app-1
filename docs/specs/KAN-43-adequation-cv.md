@@ -362,7 +362,9 @@ Contrôle côté serveur sur chaque vue, y compris les fragments HTMX et les req
     (« 10 ans d'expérience », « 12 ans dans la banque », « Expérience : 12 ans »). Jamais toute
     la ligne sur un simple mot : « Marie » (prénom), « Master Santé publique », « ateliers pour
     enfants », « Droit de la nationalité » sont conservés (tests de faux positifs et de
-    lacunes). Puis, si
+    lacunes). Les valeurs connues du candidat — **ville**, région, date de naissance (formats
+    usuels) — sont aussi retirées partout où elles figurent (en-tête, lieu d'une expérience,
+    données structurées). Puis, si
     `AI_PSEUDONYMIZE` est vrai, la pseudonymisation existante (email, téléphone, CIN, noms connus :
     nom, prénom, « prénom nom », `nom_complet` de l'extraction) est appliquée par `AIClient`.
 37. **Contrôle automatique de la sortie** (déterministe, après validation Pydantic) : **tous**

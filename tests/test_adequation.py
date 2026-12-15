@@ -1750,3 +1750,27 @@ def test_c4_donnees_structurees_nettoyees(
     for secret in ("34 ans", "mariée", "Souss-Massa", "12/05/1990", "Mère de famille"):
         assert secret not in bloc, secret
     assert "Assistante RH" in bloc and "Cabinet" in bloc and "Paie" in bloc
+
+
+def test_p1_ville_du_candidat_jamais_envoyee(
+    ia, o1, direction_user, django_capture_on_commit_callbacks
+):
+    cand = candidat(ville="Taroudant", region="Souss-Massa")
+    c = candidature(o1, cand)
+    texte = "Taroudant\n" + CV_TEXTE + "\nMission ponctuelle à TAROUDANT"
+    donnees = cv_lu(
+        experiences=[
+            ExperienceLue(
+                poste="Chargée RH",
+                employeur="Société Fictive Sud, Taroudant",
+                debut="2018-01-01",
+                fin="2021-12-31",
+                extrait="2018-01-01 → 2021-12-31 : Chargée RH",
+            )
+        ]
+    )
+    extraction(piece_cv(c), texte=texte, data=donnees)
+    a = lancer(django_capture_on_commit_callbacks, c, direction_user)
+    entree_ia = a.appel_ia.entree["user"]
+    assert "taroudant" not in entree_ia.casefold()
+    assert "Société Fictive Sud" in entree_ia
