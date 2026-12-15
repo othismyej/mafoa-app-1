@@ -131,7 +131,9 @@ Contrôle côté serveur sur chaque vue, y compris les fragments HTMX et les req
    apostrophes interchangeables, **noms partiels distinctifs** (les premiers mots du nom
    jusqu'à au moins 2 mots significatifs, dont un non générique : « Atlas Fictif » ou
    « Atlas-Fictif » pour « Groupe Atlas Fictif Industrie SARL » ; jamais « Ressources
-   Humaines » seul), possessif anglais retiré avec le nom (« Atlas Fictif's ») et sigle
+   Humaines » seul), possessif anglais retiré avec le nom (« Atlas Fictif's »), article
+   absorbé (« la SMF » → « l'entreprise », « du SMF » → « de l'entreprise », jamais « la
+   l'entreprise ») et sigle
    (initiales d'au moins 3 mots significatifs, calculées **avant et après** le retrait du
    préfixe : « Société Marocaine de Fiction » → « SMF » ; ou mot en majuscules du nom ;
    comparé à la casse près, avec ou sans points).
@@ -471,8 +473,9 @@ Contrôle côté serveur sur chaque vue, y compris les fragments HTMX et les req
     spécialité discriminante est supprimée (jamais notée, jamais « absente de la réponse »).
     Un tel segment n'est **jamais** une exigence reconnue (`exigence_connue`, exigences
     déduites, langues) : un écart, une question ou un point fort qui s'y rattache est écarté.
-    La fiche candidature et la page de l'offre affichent alors « Exigence discriminatoire
-    détectée dans l'offre — non prise en compte par l'analyse. » ; l'analyse porte la mention
+    La fiche candidature et la page de l'offre affichent alors « Mention possiblement
+    discriminatoire détectée dans l'offre — non prise en compte par l'analyse ; vérifiez le
+    texte de l'offre. » (formulation prudente : le contrôle est lexical) ; l'analyse porte la mention
     `offre_discriminatoire` et l'entrée `ai_call` un booléen `offre_discriminatoire`, **sans
     jamais recopier le texte discriminant**. L'empreinte de l'offre (règle 8) reste calculée
     sur l'offre complète. S'il ne reste aucune exigence exploitable après retrait, aucun appel
@@ -655,8 +658,8 @@ une réponse fixe ; aucun appel réseau) :
   compétence « Profil féminin »), alors aucun de ces termes n'est envoyé à l'IA (segment
   remplacé par « [exigence non prise en compte] »), la compétence n'est ni envoyée ni notée,
   aucune exigence reconnue ni aucun écart ne porte sur ces termes, la fiche et la page de
-  l'offre affichent « Exigence discriminatoire détectée dans l'offre — non prise en compte par
-  l'analyse. » sans recopier le texte, et une sortie IA qui les reprend (« La candidate
+  l'offre affichent « Mention possiblement discriminatoire détectée dans l'offre — non prise en
+  compte par l'analyse ; vérifiez le texte de l'offre. » sans recopier le texte, et une sortie IA qui les reprend (« La candidate
   correspond au profil féminin souhaité ») écarte l'analyse. Une offre « santé publique » reste
   analysable (liste blanche) et une sortie « Bonne santé » écarte l'analyse.
 - **CA34** — Étant donné la fiche de C1 analysée et ses fragments, alors ni la valeur du sexe, ni

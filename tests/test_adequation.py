@@ -2081,7 +2081,7 @@ def test_b2_offre_discriminatoire_jamais_envoyee_ni_reconnue(
         assert not it.exigence_connue(exigence), exigence
     # Affichage : mention sur la fiche et la page de l'offre ; audit sans le texte.
     html = fiche(client, direction_user, c1)
-    mention = "Exigence discriminatoire détectée dans l’offre — non prise en compte par l’analyse."
+    mention = "Mention possiblement discriminatoire détectée dans l’offre — non prise en compte par l’analyse ; vérifiez le texte de l’offre."
     assert mention in html and "célibataire" not in html.casefold()
     page = client.get(reverse("recruitment:offre_detail", args=[o1.pk])).content.decode()
     assert mention in page
@@ -2142,7 +2142,7 @@ def test_b2_offre_sante_publique_analysable(
     assert a.statut == "terminee" and "offre_discriminatoire" not in a.mentions
     assert "santé publique" in a.appel_ia.entree["user"]
     html = fiche(client, direction_user, c1)
-    assert "Exigence discriminatoire détectée" not in html
+    assert "Mention possiblement discriminatoire détectée" not in html
     reponse.competences[0].justification = "Bonne santé."
     a = lancer(django_capture_on_commit_callbacks, c1, direction_user, confirmer=True)
     assert a.statut == "ecartee"
@@ -2223,11 +2223,19 @@ def test_c5_bis_sigle_avant_prefixe_noms_partiels_possessif():
     texte = "Atlas-Fictif recrute ; l'équipe d'Atlas Fictif's ; ATLAS  FICTIF ; AFI's ; GAFI."
     out = entree.sans_organisation(texte, o)
     assert "atlas" not in out.casefold() and "AFI" not in out and "'s" not in out
+    assert "d'l’entreprise" not in out and "de l’entreprise" in out
     assert out.count("l’entreprise") == 5
     o = offre("Société Marocaine de Fiction")
     assert entree.sans_organisation("Rejoindre SMF, S.M.F. Maroc", o) == (
         "Rejoindre l’entreprise, l’entreprise Maroc"
     )
+    for texte, attendu in (
+        ("La SMF recrute", "L’entreprise recrute"),
+        ("Rejoindre la SMF", "Rejoindre l’entreprise"),
+        ("Au sein du SMF", "Au sein de l’entreprise"),
+        ("Les équipes de la Société Marocaine de Fiction", "Les équipes de l’entreprise"),
+    ):
+        assert entree.sans_organisation(texte, o) == attendu
     o = offre("Groupe Ressources Humaines Maroc")
     assert entree.sans_organisation("Master Ressources humaines", o) == (
         "Master Ressources humaines"

@@ -13,7 +13,7 @@ rafraîchi toutes les 3 s et n'affiche que l'état (aucune donnée du dossier).
   <p class="rounded-control border border-ink-200 bg-ink-50 px-4 py-3 text-sm font-medium text-ink-800" data-aide-decision>{% translate "Aide à la décision, pas une décision : ce score ne modifie pas le statut de la candidature. La décision reste humaine et motivée." %}</p>
 
   {% if adq_offre_discriminatoire %}
-  <div class="alert alert-warning" role="note" data-adequation-offre-discriminatoire>{% include "components/icon.html" with name="alert" size="alert-icon" %}<p>{% translate "Exigence discriminatoire détectée dans l’offre — non prise en compte par l’analyse." %}</p></div>
+  <div class="alert alert-warning" role="note" data-adequation-offre-discriminatoire>{% include "components/icon.html" with name="alert" size="alert-icon" %}<p>{% translate "Mention possiblement discriminatoire détectée dans l’offre — non prise en compte par l’analyse ; vérifiez le texte de l’offre." %}</p></div>
   {% endif %}
   {% if adq_message %}{% include "components/alert.html" with message=adq_message tone=adq_message_ton %}{% endif %}
   {% if not adq_ia %}

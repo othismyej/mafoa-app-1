@@ -238,17 +238,39 @@ def sans_organisation(texte: str, offre: OffreEmploi) -> str:
         return texte
     for v in variantes:
         texte = re.sub(
-            rf"(?<!\w){_motif_souple(v)}{_POSSESSIF}(?!\w)",
-            "l’entreprise",
+            rf"{_ARTICLE}(?<!\w){_motif_souple(v)}{_POSSESSIF}(?!\w)",
+            _remplacer,
             texte,
             flags=re.IGNORECASE,
         )
     for sigle in sigles:
         pointe = r"\.?".join(re.escape(c) for c in sigle) + r"\.?"
         texte = re.sub(
-            rf"(?<!\w)(?:{re.escape(sigle)}|{pointe}){_POSSESSIF}(?!\w)", "l’entreprise", texte
+            rf"{_ARTICLE}(?<!\w)(?:{re.escape(sigle)}|{pointe}){_POSSESSIF}(?!\w)",
+            _remplacer,
+            texte,
         )
     return texte
+
+
+#: Article qui précède le nom, absorbé (« la SMF » → « l’entreprise », jamais « la
+#: l’entreprise » ; « du » → « de l’entreprise », « au » → « à l’entreprise »).
+_ARTICLE = r"(?:(?<!\w)(?P<art>(?i:la|le|les|l['’]|d['’]|du|au|aux|the))\s*(?<=\s|['’]))?"
+_SUBSTITUTS = {
+    "du": "de l’entreprise",
+    "d'": "de l’entreprise",
+    "d’": "de l’entreprise",
+    "au": "à l’entreprise",
+    "aux": "à l’entreprise",
+}
+
+
+def _remplacer(m: re.Match[str]) -> str:
+    article = m.group("art") or ""
+    out = _SUBSTITUTS.get(article.casefold(), "l’entreprise")
+    if article[:1].isupper():
+        out = out[0].upper() + out[1:]
+    return out
 
 
 def exigences_sans_organisation(exigences: dict, offre: OffreEmploi) -> dict:

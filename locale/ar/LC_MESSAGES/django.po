@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-15 23:23+0000\n"
+"POT-Creation-Date: 2026-12-15 23:28+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -1303,8 +1303,8 @@ msgstr ""
 #: templates/adequation/_section.html:16
 #: templates/recruitment/offre_detail.html:66
 msgid ""
-"Exigence discriminatoire détectée dans l’offre — non prise en compte par "
-"l’analyse."
+"Mention possiblement discriminatoire détectée dans l’offre — non prise en "
+"compte par l’analyse ; vérifiez le texte de l’offre."
 msgstr ""
 
 #: templates/adequation/_section.html:27
