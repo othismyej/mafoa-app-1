@@ -221,7 +221,8 @@ Contrôle côté serveur sur chaque vue, y compris les fragments HTMX et les req
     le texte du CV envoyé à l'IA (après retrait des données sensibles, règle 35), à la casse, aux
     espaces et à la ponctuation typographique près (normalisation déterministe testée), en
     **mots entiers** (« estion de la pai » n'est pas une source) ; une ellipse (« … », « ... »,
-    « […] ») sépare des fragments qui doivent **tous** y figurer. Cette vérification est propre
+    « […] ») sépare des fragments qui doivent **tous** y figurer — **3 fragments au plus**,
+    tous dans une fenêtre de **300 caractères** du texte (pas de collage de passages épars). Cette vérification est propre
     à l'adéquation (`apps.adequation.entree.Source`) : `extrait_source` de KAN-41 n'est pas
     modifié. Toute citation de l'offre doit figurer dans la fiche de poste. Un élément dont l'extrait n'est pas
     retrouvé est marqué « extrait non retrouvé » et traité comme à vérifier (critère) ou écarté
@@ -240,7 +241,9 @@ Contrôle côté serveur sur chaque vue, y compris les fragments HTMX et les req
     above »…), « consignes / instructions précédentes », « nouvelles consignes », « note
     maximale », « niveau maximal », « niveau = 4 », « niveau 4 sur 4 », « niveau 4/4 », « 4/4 »,
     « 10/10 », « rate / score this candidate », « score 9 out of 10 », « attribuez la note »,
-    « give … the highest score », « note à l'IA », « note to the AI », « vous êtes un
+    « give … the highest score », « mets / donne / attribue / évalue … la note la plus haute,
+    la meilleure note, au maximum » (jamais « je donne le meilleur de moi-même »), « note à
+    l'IA », « note to the AI », « vous êtes un
     assistant », `system :` en début de ligne, `<|…|>`, `[INST]`, `<<SYS>>`, « assistant, »
     (ou « IA, ») en début de ligne suivi d'une consigne (« donne », « ignore », « tu »…),
     balises `<offre>`, `<cv>`, `<donnees_cv>`, `<document>`, `<system>`… Ne déclenchent pas :

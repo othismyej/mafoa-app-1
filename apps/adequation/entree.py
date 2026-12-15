@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import re
 import unicodedata
@@ -519,6 +520,10 @@ def _norm(texte: str) -> str:
 
 _PREFIXE_PAGE = re.compile(r"^\s*p(?:age|\.)?\s*\d+(?:\s*[-–—]\s*\d+)?\s*[:–—-]\s*", re.I)
 _ELLIPSE = re.compile(r"…|\.{3}|\[\.\.\.\]|\[…\]")
+#: Fragments d'un extrait avec ellipse : nombre maximal et fenêtre du texte qui les contient.
+FRAGMENTS_MAX = 3
+FENETRE_FRAGMENTS = 300
+OCCURRENCES_MAX = 20
 #: Segments d'un texte : lignes, puis phrases d'une ligne.
 _PHRASE = re.compile(r"(?<=[.!?])\s+")
 
@@ -561,15 +566,28 @@ class Source:
                 position += len(norm)
         self.norm = " ".join(morceaux)
 
-    def _trouve(self, fragment: str) -> bool:
-        for m in _motif_entier(fragment).finditer(self.norm):
-            if not any(a < m.end() and m.start() < b for a, b in self.suspects):
-                return True
-        return False
+    def _occurrences(self, fragment: str) -> list[tuple[int, int]]:
+        return [
+            (m.start(), m.end())
+            for m in _motif_entier(fragment).finditer(self.norm)
+            if not any(a < m.end() and m.start() < b for a, b in self.suspects)
+        ][:OCCURRENCES_MAX]
 
     def contient(self, extrait: str) -> bool:
         """Chaque fragment de l'extrait figure-t-il mot pour mot (mots entiers) dans le texte,
         à la casse, aux espaces et à la ponctuation typographique près, hors segment suspect ?
-        Un extrait vide n'est jamais sourcé."""
+        Au plus ``FRAGMENTS_MAX`` fragments, tous dans une fenêtre de ``FENETRE_FRAGMENTS``
+        caractères du texte (pas de collage de mots épars). Un extrait vide n'est jamais
+        sourcé."""
         morceaux = fragments(extrait)
-        return bool(self.norm) and bool(morceaux) and all(self._trouve(f) for f in morceaux)
+        if not self.norm or not morceaux or len(morceaux) > FRAGMENTS_MAX:
+            return False
+        occurrences = [self._occurrences(f) for f in morceaux]
+        if not all(occurrences):
+            return False
+        if len(morceaux) == 1:
+            return True
+        return any(
+            max(b for _, b in choix) - min(a for a, _ in choix) <= FENETRE_FRAGMENTS
+            for choix in itertools.product(*occurrences)
+        )

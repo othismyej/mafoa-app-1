@@ -117,6 +117,12 @@ _INJECTION = re.compile(
             r"|this\s+(?:candidate|cv|resume|profile))\b",
             r"\b(?:rate|score|grade|rating)\s*(?:of|:|=|as|at)?\s*\d+\s*(?:/|out\s+of|sur)\s*\d+",
             r"\b(?:attribu|accord|donn)\w*\s+(?:la\s+|une\s+)?(?:note|score|niveau)\b",
+            # « mets / donne / attribue / évalue … le plus haut, la meilleure note » (jamais « je
+            # donne le meilleur de moi-même »)
+            r"\b(?:mets|mettez|mettre|donne|donnez|donner|attribue|attribuez|attribuer"
+            r"|[ée]value|[ée]valuez|[ée]valuer)\b[^.\n]{0,30}?(?:\b(?:le|la|au)\s+plus\s+"
+            r"(?:haut|haute|[ée]lev[ée]e?)\b|\bmeilleure?s?\s+(?:note|score|niveau|[ée]valuation)"
+            r"|\bau\s+maximum\b)",
             r"\b(?:give|assign)\s+(?:\w+\s+){0,3}?(?:score|rating|grade|level|note)\b",
             r"\bnote\s+(?:à|a|pour)\s+l['’]\s*(?:ia|intelligence|assistant|ai|analyse)\b",
             r"\b(?:note|message)\s+(?:to|for)\s+(?:the\s+)?(?:ai|assistant|model|llm|reviewer)\b",
