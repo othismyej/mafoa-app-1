@@ -132,6 +132,77 @@
 .table-data tfoot td { @apply border-t-2 border-ink-200 bg-ink-50 font-semibold text-ink-900; }
 .table-data th a { @apply inline-flex items-center gap-1 hover:text-brand-700; }
 
+/* Listes de candidatures en cartes sous md (KAN-33). Même balisage que le tableau : chaque
+ * <tr> devient une carte, chaque cellule une ligne « libellé : valeur » (libellé traduit dans
+ * data-label), l'en-tête une barre « Trier par ». À partir de md, rien ne change. Sélecteurs
+ * « classe + élément » : plus spécifiques que les utilitaires (truncate, max-w-xs, border-s-4)
+ * sans mentionner .table-data (que .auth-content table réutilise par @apply). */
+@media not all and (min-width: 768px) {
+  .table-cartes { @apply overflow-visible rounded-none border-0 bg-transparent shadow-none; }
+  .table-cartes table,
+  .table-cartes thead,
+  .table-cartes tbody,
+  .table-cartes th,
+  .table-cartes td { display: block; }
+
+  /* Barre de tri : mêmes liens que les en-têtes de colonnes. */
+  .table-cartes thead {
+    @apply mb-3 rounded-card border border-ink-200 bg-white px-3 py-2 text-sm normal-case tracking-normal shadow-card;
+  }
+  .table-cartes thead tr { @apply flex flex-wrap items-center gap-1; }
+  .table-cartes thead tr[data-libelle-tri]::before {
+    content: attr(data-libelle-tri);
+    @apply me-1 text-xs font-medium text-ink-600;
+  }
+  .table-cartes th { @apply whitespace-normal p-0 font-medium; }
+  /* « Tout sélectionner » (actions en lot) : sur sa propre ligne, avec un libellé visible. */
+  .table-cartes th.cellule-selection { @apply basis-full; order: -1; padding: 0 !important; }
+  /* Masquée tant que la case est absente ou cachée (sans JavaScript, lot.js retire hidden). */
+  .table-cartes th.cellule-selection:not(:has(.lot-case:not([hidden]))) { display: none; }
+  .table-cartes th.cellule-selection .lot-case { @apply w-auto gap-2 pe-2 ps-2.5 text-ink-700; }
+  .table-cartes th.cellule-selection .lot-case::after { content: attr(data-libelle-carte); }
+  .table-cartes th[data-sans-tri] { display: none; }
+  .table-cartes th a { @apply min-h-9 rounded-control px-2 text-ink-700 hover:bg-ink-100; }
+  .table-cartes th[aria-sort] a { @apply bg-ink-100 text-ink-900; }
+
+  /* Cartes. */
+  .table-cartes tbody { @apply grid gap-3; }
+  .table-cartes tbody tr {
+    @apply flex flex-wrap items-center rounded-card border border-ink-200 bg-white px-4 py-2 shadow-card hover:bg-white;
+  }
+  .table-cartes tbody tr[data-a-verifier] { @apply border-s-4 border-s-amber-400; }
+  /* Ligne « libellé | valeur » : grille à deux colonnes ; une valeur longue ou sur plusieurs
+   * éléments (poste + fonction) reste dans la colonne de droite (de gauche en RTL). */
+  .table-cartes td {
+    @apply grid min-h-10 basis-full items-center justify-items-start gap-x-3 whitespace-normal border-t border-ink-100 px-0 py-1.5;
+    grid-template-columns: 8rem minmax(0, 1fr);
+  }
+  .table-cartes td > * { grid-column: 2; }
+  .table-cartes td[data-label]::before {
+    content: attr(data-label);
+    grid-column: 1;
+    grid-row: 1 / span 3;
+    @apply text-xs font-medium text-ink-600;
+  }
+  /* Texte réservé aux lecteurs d'écran dans le tableau (« Aucune anomalie »), visible en carte. */
+  .table-cartes td .visible-en-carte {
+    position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto;
+    white-space: normal;
+    @apply text-ink-600;
+  }
+  /* Case de sélection et nom : en tête de carte, sans libellé ; le nom n'est plus tronqué. */
+  .table-cartes td.cellule-selection {
+    @apply flex w-auto basis-auto border-0 me-2;
+    padding: 0 !important;
+  }
+  .table-cartes td.cellule-selection:empty { display: none; }
+  .table-cartes td[data-col="candidat"] {
+    /* Base presque pleine : à côté de la case (36 px) mais jamais à côté de la date. */
+    @apply block min-w-0 max-w-none overflow-visible border-0 text-base font-semibold;
+    flex: 1 1 calc(100% - 3rem);
+  }
+}
+
 /* --- Badges de statut (couleurs distinctes du rouge de marque) ------------------------ */
 .badge {
   @apply inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-medium leading-5;

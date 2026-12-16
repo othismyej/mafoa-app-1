@@ -11,6 +11,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.cache import patch_vary_headers
 from django.utils.translation import gettext_lazy as _
+from django.utils.translation import pgettext_lazy
 from django.views.decorators.http import require_GET, require_POST
 from django.views.defaults import permission_denied
 
@@ -156,7 +157,8 @@ SORT_HEADERS = [
     ("anomalies", _("Anomalies")),
 ]
 SORT_HEADERS_OFFRE = [*SORT_HEADERS, ("adequation", _("Adéquation"))]
-SORT_HEADERS_POSTE = [*SORT_HEADERS, ("note", _("Note"))]
+# Contexte : sans lui, le catalogue français de Django traduit « Note » en « Remarque ».
+SORT_HEADERS_POSTE = [*SORT_HEADERS, ("note", pgettext_lazy("note sur grille", "Note"))]
 
 
 HISTORIQUE_VERIFICATIONS = 20

@@ -96,15 +96,15 @@ def lu(c: Candidature) -> Candidature:
 def lignes(html: str) -> dict[int, str]:
     """Texte de la cellule « Note » de chaque ligne, par identifiant de candidature."""
     out = {}
-    for pk, corps in re.findall(r'<tr data-candidature-id="(\d+)">(.*?)</tr>', html, re.S):
-        m = re.search(r'<td data-col="note"[^>]*>(.*?)</td>', corps, re.S)
+    for pk, corps in re.findall(r'<tr[^>]*data-candidature-id="(\d+)"[^>]*>(.*?)</tr>', html, re.S):
+        m = re.search(r'<td[^>]*data-col="note"[^>]*>(.*?)</td>', corps, re.S)
         if m:
             out[int(pk)] = " ".join(re.sub(r"<[^>]+>", " ", m.group(1)).split())
     return out
 
 
 def ordre(html: str) -> list[int]:
-    return [int(pk) for pk in re.findall(r'<tr data-candidature-id="(\d+)">', html)]
+    return [int(pk) for pk in re.findall(r'<tr[^>]*data-candidature-id="(\d+)"[^>]*>', html)]
 
 
 def get_liste(client, poste, params=None) -> str:
