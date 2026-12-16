@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% load i18n %}
+{% comment %}Initialisation en lot des grilles de postes depuis le modèle (KAN-47, règle 15) :
+récapitulatif sans écriture, puis confirmation.{% endcomment %}
+{% block head_title %}{% translate "Initialiser les grilles des postes" %} — {{ concours.intitule }}{% endblock %}
+{% block content %}
+{% include "components/breadcrumb.html" with concours=concours current=_("Initialiser les grilles") only %}
+<section class="card border-t-4 border-t-ink-800" aria-labelledby="titre-init-lot" data-init-lot>
+  <div class="card-header"><h1 id="titre-init-lot" class="section-title text-lg">{% translate "Récapitulatif avant initialisation" %}</h1></div>
+  <div class="card-body space-y-4 text-sm">
+    {% if erreur %}<div data-grille-erreur="{{ erreur.code }}">{% include "components/alert.html" with message=erreur.message tone="warning" role="alert" %}</div>{% endif %}
+    {% if termine %}<p class="flex items-start gap-2 rounded-control bg-ink-50 px-4 py-3 text-ink-700" data-lecture-seule="concours_termine">{% include "components/icon.html" with name="lock" size="mt-0.5 h-4 w-4 text-ink-500" %}<span>{% translate "Le concours est terminé : les grilles sont en lecture seule." %}</span></p>
+    {% elif not modele %}<p class="text-ink-700">{% translate "Ce concours n’a pas de modèle de grille : créez-le d’abord." %}</p>
+    {% elif not postes %}<p class="text-ink-700">{% translate "Tous les postes ont déjà une grille : aucune initialisation n’est nécessaire." %}</p>
+    {% else %}
+    <p class="text-ink-800">{% blocktranslate count n=postes|length with v=modele.version %}Le poste suivant, sans grille, recevra une copie du modèle du concours (version {{ v }}) en brouillon :{% plural %}Les {{ n }} postes suivants, sans grille, recevront une copie du modèle du concours (version {{ v }}) en brouillon :{% endblocktranslate %}</p>
+    <form method="post" action="{% url 'recruitment:grilles_initialiser' concours.pk %}" class="space-y-4">
+      {% csrf_token %}
+      <ul class="list-disc space-y-1 ps-6" data-postes-recap>{% for p in postes %}<li data-poste="{{ p.pk }}"><input type="hidden" name="postes" value="{{ p.pk }}">{% if p.reference %}{{ p.reference }} — {% endif %}{{ p.intitule }}</li>{% endfor %}</ul>
+      <p class="hint">{% translate "Aucun poste qui a déjà une grille n’est modifié. Les grilles créées restent des brouillons : chacune doit être vérifiée puis activée." %}</p>
+      <input type="hidden" name="confirmer" value="1">
+      <div class="flex flex-wrap gap-3">
+        <button type="submit" class="btn-primary" data-action="confirmer">{% translate "Confirmer l’initialisation" %}</button>
+        <a class="btn-secondary" href="{% url 'recruitment:concours_detail' concours.pk %}">{% translate "Annuler" %}</a>
+      </div>
+    </form>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

@@ -23,6 +23,7 @@ from apps.documents.presenters import lecture_context
 from apps.evaluation import decisions as decision_rules
 from apps.evaluation.anomalies import presentation as presentation_anomalies
 from apps.evaluation.decisions import ConfirmationRequise, DecisionError
+from apps.evaluation.grilles import etat_grilles_concours
 from apps.evaluation.models import Anomalie, Decision, VerificationEligibilite
 from apps.evaluation.services import record_decision
 from integrations.site_source.base import CleNonAutorisee, get_source, lire_piece
@@ -47,8 +48,17 @@ def concours_detail(request, pk: int):
     """Fiche d'un concours : postes et répartition des candidatures (spec KAN-9)."""
     concours = get_object_or_404(Concours.objects.select_related("organisation"), pk=pk)
     stats = concours_stats(concours)
+    grilles = etat_grilles_concours(concours, [p.poste for p in stats.postes])
     log(AuditAction.VIEW, obj=concours, request=request)
-    return render(request, "recruitment/concours_detail.html", {"stats": stats})
+    return render(
+        request,
+        "recruitment/concours_detail.html",
+        {
+            "stats": stats,
+            "grilles": grilles,
+            "grilles_lecture_seule": concours.statut == Concours.Statut.TERMINE,
+        },
+    )
 
 
 @require_GET

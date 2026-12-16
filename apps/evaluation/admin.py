@@ -13,16 +13,41 @@ from .models import (
 )
 
 
-class CritereInline(admin.TabularInline):
+class LectureSeuleMixin:
+    """Consultation seule (KAN-47, règle 52) : l'éditeur de grille et la fiche candidature sont
+    les seuls points d'écriture, par la couche de services journalisée."""
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+class CritereInline(LectureSeuleMixin, admin.TabularInline):
     model = Critere
-    fields = ("ordre", "libelle", "ponderation", "bareme_max", "consignes_ia")
-    extra = 1
+    fields = (
+        "ordre",
+        "code",
+        "libelle",
+        "ponderation",
+        "bareme_max",
+        "echelle",
+        "sources_attendues",
+        "consignes_ia",
+    )
+    readonly_fields = fields
+    extra = 0
 
 
 @admin.register(GrilleEvaluation)
-class GrilleEvaluationAdmin(admin.ModelAdmin):
-    list_display = ("nom", "version", "concours", "poste_concours", "offre", "active")
-    list_filter = ("active",)
+class GrilleEvaluationAdmin(ConsultationLoggingAdminMixin, LectureSeuleMixin, admin.ModelAdmin):
+    list_display = ("nom", "version", "statut", "concours", "poste_concours", "figee_le")
+    list_filter = ("statut",)
+    raw_id_fields = ("concours", "poste_concours", "modele_source")
     inlines = [CritereInline]
 
 
@@ -40,14 +65,14 @@ class VerificationEligibiliteAdmin(ConsultationLoggingAdminMixin, admin.ModelAdm
         return False
 
 
-class ScoreCritereInline(admin.TabularInline):
+class ScoreCritereInline(LectureSeuleMixin, admin.TabularInline):
     model = ScoreCritere
     extra = 0
     raw_id_fields = ("piece",)
 
 
 @admin.register(Score)
-class ScoreAdmin(ConsultationLoggingAdminMixin, admin.ModelAdmin):
+class ScoreAdmin(ConsultationLoggingAdminMixin, LectureSeuleMixin, admin.ModelAdmin):
     list_display = ("candidature", "grille", "note_globale", "origine", "created_at")
     list_filter = ("origine",)
     raw_id_fields = ("candidature",)

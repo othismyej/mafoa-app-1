@@ -1,0 +1,84 @@
+"""KAN-47, lot 1 : reprise des données des grilles et des critères (voir 0009)."""
+
+from django.db import migrations, models
+
+
+def verifier_donnees(apps, schema_editor):
+    Grille = apps.get_model("evaluation", "GrilleEvaluation")
+    Critere = apps.get_model("evaluation", "Critere")
+    problemes = []
+    if Grille.objects.filter(offre__isnull=False).exists():
+        problemes.append("grille rattachée à une offre d'emploi (Q7 : interdit)")
+    if Grille.objects.filter(poste_concours__isnull=True, concours__isnull=True).exists():
+        problemes.append("grille rattachée ni à un concours ni à un poste")
+    modeles = (
+        Grille.objects.filter(poste_concours__isnull=True, concours__isnull=False)
+        .values("concours")
+        .annotate(n=models.Count("id"))
+        .filter(n__gt=1)
+    )
+    if modeles.exists():
+        problemes.append("plusieurs grilles sans poste pour un même concours")
+    actives = (
+        Grille.objects.filter(active=True, poste_concours__isnull=False)
+        .values("poste_concours")
+        .annotate(n=models.Count("id"))
+        .filter(n__gt=1)
+    )
+    if actives.exists():
+        problemes.append("plusieurs grilles actives pour un même poste")
+    versions = (
+        Grille.objects.filter(poste_concours__isnull=False)
+        .values("poste_concours", "version")
+        .annotate(n=models.Count("id"))
+        .filter(n__gt=1)
+    )
+    if versions.exists():
+        problemes.append("deux grilles de même version pour un même poste")
+    if Critere.objects.filter(ponderation__lte=0).exists():
+        problemes.append("critère de pondération nulle")
+    if problemes:
+        raise RuntimeError(
+            "Migration KAN-47 impossible sans intervention humaine : " + " ; ".join(problemes)
+        )
+
+
+def statut_depuis_active(apps, schema_editor):
+    Grille = apps.get_model("evaluation", "GrilleEvaluation")
+    Score = apps.get_model("evaluation", "Score")
+    # Grille rattachée au concours seul : c'est le modèle du concours (règle 5).
+    Grille.objects.filter(poste_concours__isnull=True).update(statut="modele")
+    postes = Grille.objects.filter(poste_concours__isnull=False)
+    postes.filter(active=True).update(statut="active")
+    postes.filter(active=False).update(statut="archivee")
+    # Règle 19 : une version déjà référencée par un score est figée.
+    for grille_id in Score.objects.values_list("grille_id", flat=True).order_by().distinct():
+        premier = Score.objects.filter(grille_id=grille_id).order_by("created_at").first()
+        Grille.objects.filter(pk=grille_id).update(figee_le=premier.created_at)
+
+
+def active_depuis_statut(apps, schema_editor):
+    Grille = apps.get_model("evaluation", "GrilleEvaluation")
+    Grille.objects.update(active=False)
+    Grille.objects.filter(statut__in=["active", "modele"]).update(active=True)
+
+
+def attribuer_codes(apps, schema_editor):
+    Critere = apps.get_model("evaluation", "Critere")
+    grilles = Critere.objects.values_list("grille_id", flat=True).order_by().distinct()
+    for grille_id in grilles:
+        criteres = Critere.objects.filter(grille_id=grille_id).order_by("ordre", "id")
+        for n, critere in enumerate(criteres, start=1):
+            Critere.objects.filter(pk=critere.pk).update(code=f"k{n}")
+
+
+class Migration(migrations.Migration):
+    dependencies = [
+        ("evaluation", "0009_kan47_grilles_versionnees"),
+    ]
+
+    operations = [
+        migrations.RunPython(verifier_donnees, migrations.RunPython.noop),
+        migrations.RunPython(statut_depuis_active, active_depuis_statut),
+        migrations.RunPython(attribuer_codes, migrations.RunPython.noop),
+    ]
