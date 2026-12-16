@@ -68,6 +68,7 @@ MOTIFS = {
     "ia_indisponible": _("IA momentanément indisponible"),
     "erreur_ia": _("Erreur lors de l’appel à l’IA"),
     "introuvable": _("Fichier introuvable à la source"),
+    "cle_non_autorisee": _("Emplacement du fichier non autorisé à la lecture"),
     "source_indisponible": _("Source des pièces momentanément indisponible"),
     "vide": _("Le fichier reçu est vide"),
     "trop_volumineuse": _("Pièce trop volumineuse pour la lecture IA : vérification humaine"),
@@ -348,15 +349,20 @@ def _noms_connus(piece: Piece) -> tuple[list[str], dict[str, list[str]]]:
 
 
 def _lire_contenu(piece: Piece) -> bytes:
-    from integrations.site_source.base import get_source
+    from integrations.site_source.base import CleNonAutorisee, get_source, lire_piece
 
     max_bytes = settings.AI_PIECE_MAX_BYTES
     if piece.taille is not None and piece.taille > max_bytes:
         raise _ignoree("trop_volumineuse")
     try:
-        content = get_source().read_piece(
-            piece.storage_key, max_bytes=max_bytes, timeout=settings.PIECE_SOURCE_TIMEOUT
+        content = lire_piece(
+            get_source(),
+            piece.storage_key,
+            max_bytes=max_bytes,
+            timeout=settings.PIECE_SOURCE_TIMEOUT,
         )
+    except CleNonAutorisee as exc:
+        raise _echec("cle_non_autorisee") from exc
     except FileNotFoundError as exc:
         raise _echec("introuvable") from exc
     except Exception as exc:  # noqa: BLE001 — toute erreur de la source

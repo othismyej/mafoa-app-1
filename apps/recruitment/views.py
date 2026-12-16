@@ -25,7 +25,7 @@ from apps.evaluation.anomalies import presentation as presentation_anomalies
 from apps.evaluation.decisions import ConfirmationRequise, DecisionError
 from apps.evaluation.models import Anomalie, Decision, VerificationEligibilite
 from apps.evaluation.services import record_decision
-from integrations.site_source.base import get_source
+from integrations.site_source.base import CleNonAutorisee, get_source, lire_piece
 
 from . import pieces as pieces_service
 from . import presenters
@@ -476,6 +476,10 @@ MESSAGES_PIECE = {
         "Une anomalie a été enregistrée. Vous pouvez le télécharger pour l’examiner."
     ),
     "piece_inconnue": _("Pièce introuvable."),
+    "cle_non_autorisee": _(
+        "Lecture refusée : l’emplacement de ce fichier n’est pas autorisé (seuls les dossiers "
+        "de candidature et les CV sont lus)."
+    ),
 }
 
 STATUTS_PIECE = {
@@ -486,6 +490,7 @@ STATUTS_PIECE = {
     "type_non_affichable": 415,
     "empreinte_differente": 409,
     "piece_inconnue": 404,
+    "cle_non_autorisee": 403,
 }
 
 
@@ -583,9 +588,14 @@ def piece_contenu(request, pk: int, piece_pk: int):
         return trop_volumineuse(piece.taille)
 
     try:
-        content = get_source().read_piece(
-            piece.storage_key, max_bytes=max_bytes, timeout=settings.PIECE_SOURCE_TIMEOUT
+        content = lire_piece(
+            get_source(),
+            piece.storage_key,
+            max_bytes=max_bytes,
+            timeout=settings.PIECE_SOURCE_TIMEOUT,
         )
+    except CleNonAutorisee:
+        return refus("cle_non_autorisee")
     except FileNotFoundError:
         return refus("introuvable")
     except Exception as exc:  # noqa: BLE001 — toute erreur de la source : 503, jamais 500

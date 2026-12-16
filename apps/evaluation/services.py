@@ -310,6 +310,12 @@ def record_decision(
 
         revision = decisions.est_revision(c.statut, decision, derniere is not None, c.type)
         alertes = decisions.avertissements(c, decision)
+        if lot_id is not None and confirmer_avertissements:
+            # En lot, seuls les avertissements montrés à la préparation ont été confirmés : un
+            # avertissement apparu depuis (ex. candidature devenue absente du site) ne l'est pas.
+            nouveaux = [a for a in alertes if a not in avertissements_lot]
+            if nouveaux:
+                raise decisions.ConfirmationRequise(avertissements=nouveaux)
         if (revision and not confirmer_revision) or (alertes and not confirmer_avertissements):
             raise decisions.ConfirmationRequise(
                 revision=revision,

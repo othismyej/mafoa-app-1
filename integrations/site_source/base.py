@@ -20,10 +20,21 @@ from .dto import (
 )
 
 
+class CleNonAutorisee(PermissionError):
+    """Clé d'objet hors de la liste blanche de lecture (KAN-46, règle 78)."""
+
+
 class SiteSource(ABC):
     """Source de données du site. Toutes les implémentations sont en lecture seule."""
 
     name: str = "abstract"
+
+    def cle_autorisee(self, storage_key: str | None) -> bool:
+        """Vrai si la clé désigne un fichier que l'application peut lire (règle 78) : par
+        défaut, liste blanche des préfixes Spaces (dossiers de candidature et CV)."""
+        from .stockage import cle_objet_autorisee
+
+        return cle_objet_autorisee(storage_key)
 
     @abstractmethod
     def list_organisations(self) -> Iterable[OrganisationDTO]: ...
@@ -84,6 +95,21 @@ class UnavailableSource(SiteSource):
     list_organisations = list_concours = list_postes = list_offres = _unavailable
     list_candidats = list_candidatures = list_pieces = read_piece = _unavailable
     list_referentiels = list_publications = list_identifiants = _unavailable
+
+
+def lire_piece(
+    source: SiteSource,
+    storage_key: str,
+    *,
+    max_bytes: int | None = None,
+    timeout: float | None = None,
+) -> bytes:
+    """Chemin commun de lecture d'une pièce (synchronisation, visionneuse, lecture IA) : la clé
+    est contrôlée par ``source.cle_autorisee`` avant toute lecture (règle 78). Jamais la clé
+    dans le message : un chemin du site peut contenir la CIN."""
+    if not source.cle_autorisee(storage_key):
+        raise CleNonAutorisee("Clé d'objet non autorisée à la lecture.")
+    return source.read_piece(storage_key, max_bytes=max_bytes, timeout=timeout)
 
 
 def get_source(name: str | None = None) -> SiteSource:

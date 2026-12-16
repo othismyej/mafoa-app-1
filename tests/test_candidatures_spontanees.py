@@ -461,6 +461,10 @@ class MiniSource(SiteSource):
 
     name = "mini"
 
+    def cle_autorisee(self, storage_key):
+        """Clés fictives ``mini://`` (la liste blanche Spaces est testée dans le lot 3)."""
+        return isinstance(storage_key, str) and storage_key.startswith("mini://")
+
     def __init__(self, candidatures, pieces=()):
         self._candidatures = list(candidatures)
         self._pieces = list(pieces)

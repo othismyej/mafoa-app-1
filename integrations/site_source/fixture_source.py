@@ -585,6 +585,9 @@ def _fonction_site(valeur: str, libelle: str = "") -> tuple[str, int | None]:
     return libelle, FONCTIONS_SITE.get(libelle)
 
 
+SCHEMA_FIXTURE = "fixture://"
+
+
 class FixtureSource(SiteSource):
     name = "fixture"
 
@@ -1517,6 +1520,16 @@ class FixtureSource(SiteSource):
         )
 
     # --- Pièces PDF ------------------------------------------------------
+    def cle_autorisee(self, storage_key: str | None) -> bool:
+        """Clés fictives ``fixture://…`` (générées en mémoire), mêmes refus de forme que la
+        liste blanche Spaces (``..``, ``\\``, ``//`` après le schéma, espaces)."""
+        if not isinstance(storage_key, str) or not storage_key.startswith(SCHEMA_FIXTURE):
+            return False
+        chemin = storage_key[len(SCHEMA_FIXTURE) :]
+        return bool(chemin) and not (
+            ".." in chemin or "\\" in chemin or "//" in chemin or chemin != chemin.strip()
+        )
+
     def read_piece(
         self, storage_key: str, *, max_bytes: int | None = None, timeout: float | None = None
     ) -> bytes:

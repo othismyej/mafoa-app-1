@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-16 00:54+0000\n"
+"POT-Creation-Date: 2026-12-16 01:18+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -371,72 +371,76 @@ msgid "Fichier introuvable à la source"
 msgstr ""
 
 #: apps/documents/lecture.py:71
-msgid "Source des pièces momentanément indisponible"
+msgid "Emplacement du fichier non autorisé à la lecture"
 msgstr ""
 
 #: apps/documents/lecture.py:72
-msgid "Le fichier reçu est vide"
+msgid "Source des pièces momentanément indisponible"
 msgstr ""
 
 #: apps/documents/lecture.py:73
-msgid "Pièce trop volumineuse pour la lecture IA : vérification humaine"
+msgid "Le fichier reçu est vide"
 msgstr ""
 
 #: apps/documents/lecture.py:74
-msgid "Image de plus de 5 Mo : vérification humaine"
+msgid "Pièce trop volumineuse pour la lecture IA : vérification humaine"
 msgstr ""
 
 #: apps/documents/lecture.py:75
-msgid "PDF trop long pour la lecture IA : vérification humaine"
+msgid "Image de plus de 5 Mo : vérification humaine"
 msgstr ""
 
 #: apps/documents/lecture.py:76
-msgid "Texte trop long pour la lecture IA : vérification humaine"
+msgid "PDF trop long pour la lecture IA : vérification humaine"
 msgstr ""
 
 #: apps/documents/lecture.py:77
+msgid "Texte trop long pour la lecture IA : vérification humaine"
+msgstr ""
+
+#: apps/documents/lecture.py:78
 msgid "Format non lu automatiquement : à traiter par un humain"
 msgstr ""
 
-#: apps/documents/lecture.py:79
+#: apps/documents/lecture.py:80
 msgid ""
 "Document Word illisible (endommagé ou trop volumineux une fois décompressé)"
 msgstr ""
 
-#: apps/documents/lecture.py:81
+#: apps/documents/lecture.py:82
 msgid "Image illisible"
 msgstr ""
 
-#: apps/documents/lecture.py:83
+#: apps/documents/lecture.py:84
 msgid ""
 "Image aux dimensions excessives (plus de 8000 × 8000 pixels) : vérification "
 "humaine"
 msgstr ""
 
-#: apps/documents/lecture.py:85
+#: apps/documents/lecture.py:86
 msgid "PDF illisible (protégé ou endommagé)"
 msgstr ""
 
-#: apps/documents/lecture.py:87
+#: apps/documents/lecture.py:88
 msgid ""
 "Scan : lecture IA désactivée (pseudonymisation impossible) — vérification "
 "humaine"
 msgstr ""
 
-#: apps/documents/lecture.py:90
+#: apps/documents/lecture.py:91
 msgid ""
 "Contenu modifié à la source (empreinte différente) : anomalie enregistrée"
 msgstr ""
 
-#: apps/documents/lecture.py:92
+#: apps/documents/lecture.py:93
 msgid "File de traitement indisponible"
 msgstr ""
 
-#: apps/documents/lecture.py:93
+#: apps/documents/lecture.py:94
 msgid "Lecture interrompue (délai dépassé)"
 msgstr ""
 
-#: apps/documents/lecture.py:229
+#: apps/documents/lecture.py:230
 msgid "Lecture des pièces non disponible pour une candidature spontanée."
 msgstr ""
 
@@ -924,47 +928,51 @@ msgstr ""
 msgid "Non évaluées"
 msgstr ""
 
-#: apps/exports/candidatures.py:227
-msgid "Présente"
-msgstr ""
-
 #: apps/exports/candidatures.py:229
-msgid "Absente du site"
+msgid "Non vérifiée"
 msgstr ""
 
 #: apps/exports/candidatures.py:230
+msgid "Présente"
+msgstr ""
+
+#: apps/exports/candidatures.py:232
+msgid "Absente du site"
+msgstr ""
+
+#: apps/exports/candidatures.py:233
 #, python-format
 msgid "%(motif)s (depuis le %(date)s)"
 msgstr ""
 
-#: apps/exports/candidatures.py:243 apps/recruitment/filters.py:39
+#: apps/exports/candidatures.py:246 apps/recruitment/filters.py:39
 #: templates/components/verdict.html:4
 msgid "Non évaluée"
 msgstr ""
 
-#: apps/exports/candidatures.py:253
+#: apps/exports/candidatures.py:256
 #: templates/recruitment/candidature_detail.html:88
 msgid "Aucune formation déclarée"
 msgstr ""
 
-#: apps/exports/candidatures.py:259
+#: apps/exports/candidatures.py:262
 msgid "Non renseignées"
 msgstr ""
 
-#: apps/exports/candidatures.py:262
+#: apps/exports/candidatures.py:265
 msgid "Sans intitulé"
 msgstr ""
 
-#: apps/exports/candidatures.py:264
+#: apps/exports/candidatures.py:267
 #: templates/recruitment/candidature_detail.html:102
 msgid "Aucune expérience déclarée"
 msgstr ""
 
-#: apps/exports/candidatures.py:304
+#: apps/exports/candidatures.py:307
 msgid "Aucune décision humaine"
 msgstr ""
 
-#: apps/exports/candidatures.py:460 templates/dashboard/index.html:76
+#: apps/exports/candidatures.py:463 templates/dashboard/index.html:76
 #: templates/recruitment/concours_detail.html:69
 msgid "Total"
 msgstr ""
@@ -1005,7 +1013,7 @@ msgstr ""
 msgid "Non éligible"
 msgstr ""
 
-#: apps/recruitment/filters.py:43 apps/recruitment/filters.py:50
+#: apps/recruitment/filters.py:43 apps/recruitment/filters.py:51
 #: apps/recruitment/spontanees.py:64
 msgid "Toutes"
 msgstr ""
@@ -1018,12 +1026,16 @@ msgstr ""
 msgid "Sans anomalie non résolue"
 msgstr ""
 
-#: apps/recruitment/filters.py:51
+#: apps/recruitment/filters.py:52
 msgid "Présentes sur le site"
 msgstr ""
 
-#: apps/recruitment/filters.py:52 apps/recruitment/lot_presenters.py:73
+#: apps/recruitment/filters.py:53 apps/recruitment/lot_presenters.py:73
 msgid "Absentes du site"
+msgstr ""
+
+#: apps/recruitment/filters.py:54
+msgid "Présence non vérifiée"
 msgstr ""
 
 #: apps/recruitment/lecture_views.py:53
@@ -1259,11 +1271,11 @@ msgstr ""
 msgid "CV retiré du site"
 msgstr ""
 
-#: apps/recruitment/models.py:1014
+#: apps/recruitment/models.py:1020
 msgid "Résultats"
 msgstr ""
 
-#: apps/recruitment/models.py:1015
+#: apps/recruitment/models.py:1021
 msgid "Actualité"
 msgstr ""
 
@@ -1384,7 +1396,13 @@ msgstr ""
 msgid "Pièce introuvable."
 msgstr ""
 
-#: apps/recruitment/views.py:577
+#: apps/recruitment/views.py:480
+msgid ""
+"Lecture refusée : l’emplacement de ce fichier n’est pas autorisé (seuls les "
+"dossiers de candidature et les CV sont lus)."
+msgstr ""
+
+#: apps/recruitment/views.py:582
 #, python-format
 msgid ""
 "Pièce trop volumineuse pour la visionneuse (taille : %(taille)s Mo ; "

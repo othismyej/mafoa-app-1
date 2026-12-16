@@ -16,6 +16,7 @@ from unittest import mock
 import pytest
 from django.conf import settings
 from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.test import override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -42,9 +43,10 @@ from integrations.site_source.dto import (
 from integrations.site_source.fixture_source import FixtureSource
 from integrations.site_source.router import SiteRouter
 from integrations.site_source.stockage import cle_objet_autorisee
-from integrations.site_source.sync import sync_from_source
+from integrations.site_source.sync import SyncError, sync_from_source
 
 from .conftest import make_user
+from .test_actions_en_lot import ref  # noqa: F401  (fixture des lots KAN-15)
 from .test_candidatures_spontanees import by_attr
 from .test_poste_candidatures import parse, row_ids
 
@@ -470,7 +472,7 @@ def test_ca61_reapparition_leve_la_marque(dir1):
     )
 
 
-def test_ca62_garde_fou_suspend_puis_forcage_trace():
+def test_ca62_garde_fou_suspend_puis_forcage_trace(dir1):
     candidats, candidatures = volume(100)
     sync_from_source(SourceMemoire(candidats, candidatures), compute_hashes=False)
     reste = SourceMemoire(candidats, candidatures[:70])
@@ -487,20 +489,56 @@ def test_ca62_garde_fou_suspend_puis_forcage_trace():
     vide = SourceMemoire([], [], IdentifiantsSource())
     assert sync_from_source(vide, compute_hashes=False).disparitions == "suspendues"
     assert not Candidature.objects.filter(absente_du_site_le__isnull=False).exists()
-    # Forçage humain, tracé dans l'audit.
-    report = sync_from_source(reste, compute_hashes=False, forcer_disparitions=True)
+    # Forçage sans auteur : refusé, rien n'est marqué.
+    with pytest.raises(SyncError, match="admin ou direction"):
+        sync_from_source(reste, compute_hashes=False, forcer_disparitions=True)
+    assert not Candidature.objects.filter(absente_du_site_le__isnull=False).exists()
+    # Forçage humain, tracé dans l'audit avec son auteur et son motif.
+    report = sync_from_source(
+        reste,
+        compute_hashes=False,
+        forcer_disparitions=True,
+        actor=dir1,
+        motif_forcage="Retraits confirmés par le site.",
+    )
     assert report.disparitions == "forcees"
     assert Candidature.objects.filter(absente_du_site_le__isnull=False).count() == 30
-    meta = JournalAudit.objects.filter(action=AuditAction.SYNC).latest("id").metadata
-    assert meta["forcer_disparitions"] is True and meta["disparitions"] == "forcees"
+    entree = JournalAudit.objects.filter(action=AuditAction.SYNC).latest("id")
+    assert entree.actor_id == dir1.pk
+    assert entree.metadata["forcer_disparitions"] is True
+    assert entree.metadata["disparitions"] == "forcees"
+    assert entree.metadata["motif_forcage"] == "Retraits confirmés par le site."
+    marque = JournalAudit.objects.filter(metadata__operation="absence_site").latest("id")
+    assert marque.actor_id == dir1.pk
 
 
-def test_ca62_commande_forcer_disparitions(capsys):
-    call_command("sync_site", "--forcer-disparitions")
+def test_ca62_commande_forcer_disparitions(capsys, dir1):
+    call_command(
+        "sync_site", "--forcer-disparitions", "--acteur", "DIR1@mafoa.test", "--motif", "Vu."
+    )
     out = capsys.readouterr().out
     assert "Garde-fou des disparitions forcé (tracé)." in out
-    meta = JournalAudit.objects.filter(action=AuditAction.SYNC).latest("id").metadata
-    assert meta["forcer_disparitions"] is True
+    entree = JournalAudit.objects.filter(action=AuditAction.SYNC).latest("id")
+    assert entree.actor_id == dir1.pk
+    assert entree.metadata["forcer_disparitions"] is True
+    assert entree.metadata["motif_forcage"] == "Vu."
+
+
+def test_ca62_commande_forcer_sans_acteur_valide_refusee(dir1, cons1):
+    inactif = make_user("inactif@mafoa.test", Role.DIRECTION)
+    inactif.is_active = False
+    inactif.save()
+    for args in (
+        (),
+        ("--acteur", "inconnu@mafoa.test"),
+        ("--acteur", cons1.email),
+        ("--acteur", inactif.email),
+    ):
+        with pytest.raises(CommandError):
+            call_command("sync_site", "--forcer-disparitions", *args)
+    with pytest.raises(CommandError, match="--forcer-disparitions"):
+        call_command("sync_site", "--acteur", dir1.email)
+    assert not JournalAudit.objects.filter(action=AuditAction.SYNC).exists()
 
 
 @pytest.mark.parametrize("valeur", [0, 101, -5, "20", True, None])
@@ -727,3 +765,235 @@ def test_ca64_lot_signale_les_candidatures_absentes():
     ]
     assert lots.avertissements_candidature(S.PRESELECTIONNEE, None, "eligible") == []
     assert lots.CODES_ECHEC["hors_perimetre"] == lots.ECHEC_TRANSITION
+
+
+# --------------------------------------------------------------------------------------
+# Relecture de conformité (PR #28)
+# --------------------------------------------------------------------------------------
+
+
+def _spontanees(n):
+    candidats = [CandidatDTO(f"U-{i}", f"Fictif Profil{i}") for i in range(1, n + 1)]
+    candidatures = [
+        CandidatureDTO(f"CP-{i}", f"U-{i}", DATE, {}, type="spontanee") for i in range(1, n + 1)
+    ]
+    return candidats, candidatures
+
+
+def _ids_sans_cp(candidats, candidatures, garder=()):
+    """Identifiants d'une source qui omet des ``CP-`` du périmètre mais renvoie les profils."""
+    return IdentifiantsSource(
+        candidatures=frozenset(garder),
+        profils=frozenset(a.source_id for a in candidatures),
+        comptes=frozenset(c.source_id for c in candidats),
+    )
+
+
+def test_garde_fou_cv_retire_source_qui_omet_les_cp(dir1):
+    candidats, candidatures = _spontanees(12)
+    sync_from_source(SourceMemoire(candidats, candidatures), compute_hashes=False)
+    omet = SourceMemoire(candidats, candidatures, _ids_sans_cp(candidats, candidatures))
+    report = sync_from_source(omet, compute_hashes=False)
+    detail = report.disparitions_detail["spontanees_cv_retire"]
+    assert (detail["etat"], detail["importes"], detail["a_marquer"]) == ("suspendues", 12, 12)
+    assert report.disparitions == "suspendues"
+    assert report.spontanees["sorties_cv_retire"] == 0
+    assert not Candidature.objects.filter(hors_perimetre_le__isnull=False).exists()
+    # Proportion : 3 sur 12 (25 %) suspendu ; 2 sur 12 (17 %) appliqué.
+    garder = [a.source_id for a in candidatures[3:]]
+    trois = SourceMemoire(candidats, candidatures, _ids_sans_cp(candidats, candidatures, garder))
+    assert sync_from_source(trois, compute_hashes=False).disparitions == "suspendues"
+    assert not Candidature.objects.filter(hors_perimetre_le__isnull=False).exists()
+    garder = [a.source_id for a in candidatures[2:]]
+    deux = SourceMemoire(candidats, candidatures, _ids_sans_cp(candidats, candidatures, garder))
+    report = sync_from_source(deux, compute_hashes=False)
+    assert report.disparitions_detail["spontanees_cv_retire"]["etat"] == "appliquees"
+    assert Candidature.objects.filter(motif_hors_perimetre="cv_retire").count() == 2
+    # Forçage humain : toutes sortent, l'auteur est tracé.
+    report = sync_from_source(omet, compute_hashes=False, forcer_disparitions=True, actor=dir1)
+    assert report.disparitions_detail["spontanees_cv_retire"]["etat"] == "forcees"
+    assert Candidature.objects.filter(motif_hors_perimetre="cv_retire").count() == 12
+    sortie = JournalAudit.objects.filter(metadata__operation="sortie_perimetre").latest("id")
+    assert sortie.actor_id == dir1.pk
+
+
+def test_requete_en_lecture():
+    from integrations.site_source.router import requete_en_lecture
+
+    for sql in (
+        "SELECT 1",
+        '  select "a"."id" FROM "mafoa_ro"."profils" "a" WHERE "a"."nom" = \'UPDATE x\'',
+        "WITH t AS (SELECT 1 AS x) SELECT x FROM t",
+        "(SELECT 1) UNION (SELECT 2);",
+        "SELECT 1 -- DELETE\n",
+    ):
+        assert requete_en_lecture(sql), sql
+    for sql in (
+        "UPDATE t SET a = 1",
+        "INSERT INTO t VALUES (1)",
+        "DELETE FROM t",
+        "WITH d AS (DELETE FROM t RETURNING *) SELECT * FROM d",
+        "SELECT * INTO copie FROM t",
+        "SELECT * FROM t FOR UPDATE",
+        "SELECT 1; DROP TABLE t",
+        "SET ROLE postgres",
+        "TRUNCATE t",
+        "",
+        None,
+    ):
+        assert not requete_en_lecture(sql), sql
+
+
+def test_garde_lecture_seule_installee_sur_l_alias_site():
+    from django.db import connection
+    from django.db.backends.signals import connection_created
+
+    from integrations.site_source.router import refuser_hors_lecture
+
+    site = SimpleNamespace(alias="site", execute_wrappers=[])
+    autre = SimpleNamespace(alias="default", execute_wrappers=[])
+    connection_created.send(sender=None, connection=site)
+    connection_created.send(sender=None, connection=site)
+    connection_created.send(sender=None, connection=autre)
+    assert site.execute_wrappers == [refuser_hors_lecture]
+    assert autre.execute_wrappers == []
+    # Sur une vraie connexion : lecture acceptée, écriture refusée avant la base.
+    with connection.execute_wrapper(refuser_hors_lecture), connection.cursor() as cursor:
+        cursor.execute("SELECT 1")
+        assert cursor.fetchone() == (1,)
+        with pytest.raises(PermissionError, match="lecture seule"):
+            cursor.execute("UPDATE recruitment_candidature SET statut = statut")
+
+
+def test_lecture_des_pieces_derriere_la_liste_blanche(client, dir1):
+    from apps.documents import lecture
+    from integrations.site_source.base import CleNonAutorisee, lire_piece
+
+    spaces = SourceMemoire([], [])
+    with pytest.raises(CleNonAutorisee):
+        lire_piece(spaces, "media/profile_pictures/fictive.jpg")
+    with pytest.raises(FileNotFoundError):
+        lire_piece(spaces, "media/cv/fictif.pdf")  # autorisée : la source est appelée
+    fixture = FixtureSource()
+    assert fixture.cle_autorisee("fixture://media/x.pdf")
+    for cle in ("media/cv/x.pdf", "fixture://", "fixture://../x", "fixture://a//b"):
+        assert not fixture.cle_autorisee(cle)
+    # Visionneuse et lecture IA : même chemin commun.
+    sync()
+    piece = Piece.objects.filter(candidature__type="concours").order_by("pk").first()
+    Piece.objects.filter(pk=piece.pk).update(storage_key="media/profile_pictures/fictive.jpg")
+    piece.refresh_from_db()
+    with mock.patch.object(FixtureSource, "read_piece") as lu:
+        client.force_login(dir1)
+        url = reverse("recruitment:piece_contenu", args=[piece.candidature_id, piece.pk])
+        response = client.get(url)
+        assert response.status_code == 403
+        with pytest.raises(lecture._Arret) as exc:
+            lecture._lire_contenu(piece)
+        assert exc.value.code == "cle_non_autorisee"
+        assert not lu.called
+    entree = JournalAudit.objects.filter(metadata__piece_id=piece.pk).latest("id")
+    assert entree.metadata["resultat"] == "cle_non_autorisee"
+    assert "profile_pictures" not in json.dumps(entree.metadata)
+
+
+def test_synchro_ignore_une_piece_hors_liste_blanche():
+    class AvecPhoto(SourceMemoire):
+        def list_pieces(self, since=None):
+            from integrations.site_source.dto import PieceDTO
+
+            return [
+                PieceDTO(
+                    "JA-1-cv-0123456789ab", "JA-1", "cv", "photo.jpg",
+                    "media/profile_pictures/fictive.jpg", "image/jpeg", DATE,
+                )
+            ]  # fmt: skip
+
+    candidats, candidatures = volume(1)
+    report = sync_from_source(AvecPhoto(candidats, candidatures), compute_hashes=True)
+    assert report.pieces_ignorees == ["JA-1-cv-0123456789ab"]
+    assert not Piece.objects.exists()
+
+
+# --- Lots : seuls les avertissements montrés à la préparation sont confirmés -----------
+
+
+def _lot(client, user, poste, cands, action="convoquee"):
+    from .test_actions_en_lot import jeton, recap
+
+    return jeton(recap(client, user, poste, action, cands))
+
+
+def _absente(c):
+    Candidature.objects.filter(pk=c.pk).update(
+        absente_du_site_le=timezone.now(), motif_absence="supprimee"
+    )
+
+
+def test_lot_nouvel_avertissement_apres_preparation_non_confirme(client, direction_user, ref):  # noqa: F811 (fixture importée)
+    from .test_actions_en_lot import executer
+
+    # G : signalée à la préparation pour une anomalie haute (incluse par l'utilisateur).
+    token = _lot(client, direction_user, ref.p1, [ref.G])
+    _absente(ref.G)  # devenue absente du site après la préparation
+    executer(client, ref.p1, token, "convoquee", choix={"anomalie_haute": "inclure"})
+    assert not Decision.objects.filter(candidature=ref.G, lot_id__isnull=False).exists()
+    fin = JournalAudit.objects.filter(metadata__etape="termine").latest("id")
+    assert ref.G.pk in fin.metadata["echecs_ids"]["nouvel_avertissement"]
+
+
+def test_record_decision_en_lot_refuse_un_avertissement_non_montre(direction_user, ref):  # noqa: F811 (fixture importée)
+    _absente(ref.G)
+    ref.G.refresh_from_db()
+    with pytest.raises(ConfirmationRequise) as exc:
+        record_decision(
+            ref.G, direction_user, S.CONVOQUEE, MOTIF,
+            confirmer_avertissements=True, lot_id="lot-fictif",
+            avertissements_lot=["anomalie_haute"],
+        )  # fmt: skip
+    assert exc.value.avertissements == ["candidature_absente_du_site"]
+    assert not ref.G.decisions.filter(lot_id__isnull=False).exists()
+
+
+def test_lot_candidature_absente_exclure_puis_inclure(client, direction_user, ref):  # noqa: F811 (fixture importée)
+    from .test_actions_en_lot import executer, recap
+
+    _absente(ref.B)
+    response = recap(client, direction_user, ref.p1, "convoquee", [ref.B, ref.H])
+    assert "Absentes du site" in response.content.decode()
+    from .test_actions_en_lot import jeton
+
+    choix = {"candidature_absente_du_site": "exclure"}
+    executer(client, ref.p1, jeton(response), "convoquee", choix=choix)
+    assert not Decision.objects.filter(candidature=ref.B, lot_id__isnull=False).exists()
+    assert Decision.objects.filter(candidature=ref.H, lot_id__isnull=False).exists()
+    # Nouveau lot : la candidature absente est incluse, avertissement confirmé et tracé.
+    token = _lot(client, direction_user, ref.p1, [ref.B])
+    executer(client, ref.p1, token, "convoquee", choix={"candidature_absente_du_site": "inclure"})
+    decision = Decision.objects.get(candidature=ref.B, lot_id__isnull=False)
+    entree = JournalAudit.objects.filter(
+        action=AuditAction.DECISION, object_id=str(decision.candidature_id)
+    ).latest("id")
+    assert "candidature_absente_du_site" in entree.metadata["avertissements_confirmes"]
+
+
+def test_document_database_source_coherent():
+    """Toute vue ``mafoa_ro`` citée est créée au §4 ; privilèges et vérification documentés."""
+    import re
+
+    doc = (settings.BASE_DIR / "docs" / "site" / "database-source.md").read_text(encoding="utf-8")
+    citees = set(re.findall(r"mafoa_ro\.([a-z_]+)", doc))
+    creees = set(re.findall(r"CREATE (?:VIEW|FUNCTION) mafoa_ro\.([a-z_]+)", doc))
+    assert citees - creees <= {"biais"}  # vue future, vague 2
+    for attendu in (
+        "REVOKE CREATE ON SCHEMA public FROM PUBLIC",
+        "REVOKE TEMPORARY ON DATABASE",
+        "ALTER ROLE mafoa_lecture SET default_transaction_read_only = on",
+        "has_table_privilege",
+        "jsonb_build_object",
+        "WHERE q.a_postule OR",
+        "KAN-45",
+        "À valider par le PO et le DPO",
+    ):
+        assert attendu in doc, attendu
+    assert "profile_snapshot - " not in doc  # plus de liste d'exclusion

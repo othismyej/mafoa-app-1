@@ -33,7 +33,7 @@ from apps.recruitment.models import (
 )
 
 from . import correspondance, identifiants, spontanees
-from .base import SiteSource
+from .base import SiteSource, lire_piece
 from .identifiants import IDENTIFIANT_INVALIDE
 
 #: Motif de refus d'un objet dont le parent (concours, poste, offre, candidat) a été refusé.
@@ -123,6 +123,7 @@ class SyncReport:
     disparitions: str = ETAT_NON_VERIFIEES
     disparitions_detail: dict[str, dict] = field(default_factory=dict)
     forcer_disparitions: bool = False
+    motif_forcage: str = ""
     #: Identifiants (``source_id``) des candidatures marquées absentes ou réapparues.
     absences_detail: list[dict] = field(default_factory=list)
     #: Identifiants bruts refusés (jamais journalisés : un identifiant invalide peut contenir
@@ -160,6 +161,7 @@ class SyncReport:
             "disparitions": self.disparitions,
             "disparitions_detail": self.disparitions_detail,
             "forcer_disparitions": self.forcer_disparitions,
+            "motif_forcage": self.motif_forcage,
             "absences_detail": self.absences_detail[:MAX_IDS_AUDIT],
         }
 
@@ -454,6 +456,7 @@ def sync_from_source(
     compute_hashes: bool = True,
     since=None,
     forcer_disparitions: bool = False,
+    motif_forcage: str = "",
 ) -> SyncReport:
     """Synchronise l'application avec la source.
 
@@ -461,8 +464,14 @@ def sync_from_source(
     marque d'absence n'est alors posée ni levée (règle 66). Sans ``since`` : synchronisation
     complète, suivie de la comparaison des identifiants (règles 65 à 71).
     ``forcer_disparitions`` : décision humaine de passer outre le garde-fou (règle 71), tracée
-    dans l'audit ``sync``.
+    dans l'audit ``sync`` ; elle exige un ``actor`` actif de rôle admin ou direction (refus
+    sinon) et accepte un ``motif_forcage`` facultatif, journalisé.
     """
+    if forcer_disparitions and not getattr(actor, "is_direction", False):
+        raise SyncError(
+            "Forçage du garde-fou des disparitions refusé : un utilisateur actif de rôle "
+            "admin ou direction doit en être l'auteur."
+        )
     # Garde-fou (règle 5) : jamais d'import à côté d'objets aux identifiants hérités.
     herites = identifiants_herites_non_migres()
     if herites:
@@ -473,7 +482,10 @@ def sync_from_source(
         )
     seuil = disparitions_max_pourcent()
     now = timezone.now()
-    report = SyncReport(forcer_disparitions=bool(forcer_disparitions))
+    report = SyncReport(
+        forcer_disparitions=bool(forcer_disparitions),
+        motif_forcage=(motif_forcage or "").strip() if forcer_disparitions else "",
+    )
     refs = _sync_referentiels(source, report, now)
 
     orgs = {}
@@ -600,6 +612,11 @@ def _sync_pieces(
             # Pièce d'une candidature refusée (règle 12) : non importée, comptée.
             report.pieces_ignorees.append(f.source_id)
             continue
+        if not source.cle_autorisee(f.storage_key):
+            # Règle 78 : clé hors de la liste blanche (photo, fichier temporaire…) : non
+            # importée ni lue, comptée ; la clé n'est jamais journalisée.
+            report.pieces_ignorees.append(f.source_id)
+            continue
         candidature = candidatures[f.candidature_source_id]
         values = {
             "candidature": candidature,
@@ -614,7 +631,7 @@ def _sync_pieces(
             # Lecture à la demande : seule l'empreinte est conservée, pas le fichier. La clé de
             # stockage (qui peut contenir la CIN) n'apparaît jamais dans le message d'erreur.
             try:
-                content = source.read_piece(f.storage_key)
+                content = lire_piece(source, f.storage_key)
             except Exception as exc:  # noqa: BLE001 — erreur de la source, quelle qu'elle soit
                 raise SyncError(
                     f"Pièce {f.source_id} : lecture impossible ({type(exc).__name__})."
@@ -1076,6 +1093,7 @@ def _sync_disparitions(source, report: SyncReport, now, actor, *, seuil: int, fo
         return
     etats = {
         "candidatures": _disparitions_candidatures(ids, report, now, actor, seuil, forcer),
+        "spontanees_cv_retire": _sorties_cv_retire(ids, report, now, actor, seuil, forcer),
         "candidats": _disparitions_candidats(ids, report, now, actor, seuil, forcer),
         "pieces": _disparitions_pieces(ids, report, now, actor, seuil, forcer),
     }
@@ -1097,21 +1115,13 @@ def _disparitions_candidatures(ids, report, now, actor, seuil, forcer) -> str:
     candidatures = list(
         Candidature.objects.exclude(source_id="").select_related("candidat").order_by("pk")
     )
-    a_marquer, a_lever, cv_retires = [], [], []
+    a_marquer, a_lever = [], []
     for c in candidatures:
         motif = _motif_absence_attendu(c, ids)
         if motif and motif != c.motif_absence:
             a_marquer.append((c, motif))
         elif not motif and c.absente_du_site_le is not None:
             a_lever.append(c)
-        if (
-            not motif
-            and c.type == SPONTANEE
-            and c.hors_perimetre_le is None
-            and c.source_id not in ids.candidatures
-            and c.source_id in ids.profils
-        ):
-            cv_retires.append(c)  # profil présent hors du périmètre : CV retiré (règle 57)
     nouvelles = sum(1 for c, _m in a_marquer if c.absente_du_site_le is None)
     etat = _garde_fou(len(candidatures), len(ids.candidatures), nouvelles, seuil, forcer)
     detail = _detail(report, "candidatures", len(candidatures), nouvelles, etat)
@@ -1135,8 +1145,47 @@ def _disparitions_candidatures(ids, report, now, actor, seuil, forcer) -> str:
         _journaliser_marque(c, "reapparition_site", avant, apres, actor, candidature_id=c.pk)
         report.absences_detail.append({"source_id": c.source_id, "motif": "reapparue"})
         detail["levees"] += 1
+    return etat
+
+
+#: En dessous de cet effectif de spontanées dans le périmètre, seule la règle de l'ensemble
+#: vide s'applique au contrôle des sorties « CV retiré » (une proportion n'a pas de sens sur
+#: quelques dossiers : 1 sur 3 dépasserait déjà le seuil).
+EFFECTIF_MIN_PROPORTION_SPONTANEES = 10
+
+
+def _sorties_cv_retire(ids, report, now, actor, seuil, forcer) -> str:
+    """Sorties « CV retiré » (règle 57) soumises à leur propre garde-fou (règle 71).
+
+    Une source qui omettrait les ``CP-`` de ``candidatures`` tout en renvoyant les profils
+    sortirait toutes les spontanées du périmètre : contrôle propre aux spontanées, sur leur
+    effectif dans le périmètre, au même seuil ; ensemble vide (aucun ``CP-`` présent) toujours
+    suspendu ; ``forcer`` (décision humaine) passe outre.
+    """
+    perimetre = list(
+        Candidature.objects.filter(type=SPONTANEE, hors_perimetre_le__isnull=True)
+        .exclude(source_id="")
+        .select_related("candidat")
+        .order_by("pk")
+    )
+    cv_retires = [
+        c
+        for c in perimetre
+        if not _motif_absence_attendu(c, ids)
+        and c.source_id not in ids.candidatures
+        and c.source_id in ids.profils
+    ]
+    presents = sum(1 for i in ids.candidatures if i.startswith("CP-"))
+    if len(perimetre) < EFFECTIF_MIN_PROPORTION_SPONTANEES and presents and cv_retires:
+        etat = ETAT_APPLIQUEES
+    else:
+        etat = _garde_fou(len(perimetre), presents, len(cv_retires), seuil, forcer)
+    detail = _detail(report, "spontanees_cv_retire", len(perimetre), len(cv_retires), etat)
+    if etat == ETAT_SUSPENDUES:
+        return etat
     for c in cv_retires:
         _marquer_hors_perimetre(c, MOTIF_CV_RETIRE, report, now, actor)
+        detail["marques"] += 1
     return etat
 
 

@@ -935,6 +935,21 @@ Choix faits à l'implémentation, dans l'esprit des propositions par défaut :
   candidature spontanée » avec lien (règle 56), la section « Autres candidatures » restant propre
   à la fiche spontanée (KAN-39 CA42).
 
+Corrections après relecture de conformité (PR #28) :
+
+- **Forçage** : `sync_site --forcer-disparitions` exige `--acteur <e-mail>` (utilisateur actif
+  admin ou direction, refus sinon) ; `--motif` facultatif ; l'auteur est l'`actor` de l'entrée
+  `sync` et des marques, le motif est dans ses métadonnées (`motif_forcage`).
+- **Sorties « CV retiré »** soumises au garde-fou : contrôle propre aux spontanées
+  (`spontanees_cv_retire`), sur leur effectif dans le périmètre, même seuil ; aucun `CP-`
+  présent alors que des spontanées sont importées : toujours suspendu. En dessous de 10
+  spontanées, seule la règle de l'ensemble vide s'applique (une proportion n'a pas de sens sur
+  quelques dossiers).
+- **Lots** : seuls les avertissements montrés à la préparation sont confirmés ; un avertissement
+  apparu depuis (ex. candidature devenue absente) fait échouer la décision (`nouvel_avertissement`).
+- **Base du site** : `execute_wrapper` sur l'alias `site` (SELECT et WITH … SELECT seulement) ;
+  liste blanche des clés Spaces branchée dans le chemin commun `base.lire_piece`.
+
 ## Impacts sur les stories livrées
 
 | Story | Impact | Lot |

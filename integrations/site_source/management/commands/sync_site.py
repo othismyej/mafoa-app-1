@@ -1,9 +1,10 @@
-from django.core.management.base import BaseCommand
+from django.contrib.auth import get_user_model
+from django.core.management.base import BaseCommand, CommandError
 
 from apps.evaluation.services import run_eligibility
 from apps.recruitment.models import Candidature
 from integrations.site_source.base import get_source
-from integrations.site_source.sync import sync_from_source
+from integrations.site_source.sync import SyncError, sync_from_source
 
 
 class Command(BaseCommand):
@@ -17,8 +18,21 @@ class Command(BaseCommand):
             help=(
                 "Pose les marques d'absence même si le garde-fou les suspend (plus de "
                 "SYNC_DISPARITIONS_MAX_POURCENT %% d'objets d'un type absents, ou ensemble vide). "
-                "Décision humaine, tracée dans le journal d'audit."
+                "Décision humaine, tracée dans le journal d'audit : exige --acteur."
             ),
+        )
+        parser.add_argument(
+            "--acteur",
+            default="",
+            help=(
+                "E-mail de l'utilisateur (actif, rôle admin ou direction) auteur du forçage ; "
+                "obligatoire avec --forcer-disparitions."
+            ),
+        )
+        parser.add_argument(
+            "--motif",
+            default="",
+            help="Motif du forçage (facultatif), journalisé avec la synchronisation.",
         )
         parser.add_argument(
             "--evaluate",
@@ -30,8 +44,17 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
+        forcer = options["forcer_disparitions"]
+        acteur = self._acteur(options["acteur"]) if forcer else None
+        if not forcer and (options["acteur"] or options["motif"]):
+            raise CommandError("--acteur et --motif ne s'utilisent qu'avec --forcer-disparitions.")
         source = get_source(options["source"])
-        report = sync_from_source(source, forcer_disparitions=options["forcer_disparitions"])
+        try:
+            report = sync_from_source(
+                source, actor=acteur, forcer_disparitions=forcer, motif_forcage=options["motif"]
+            )
+        except SyncError as exc:
+            raise CommandError(str(exc)) from exc
         self.stdout.write(self.style.SUCCESS(f"Synchronisation « {source.name} » terminée."))
         for label, counts in (("Créés", report.created), ("Mis à jour", report.updated)):
             if counts:
@@ -81,6 +104,23 @@ class Command(BaseCommand):
             self.stdout.write(
                 f"  Candidatures spontanées ignorées (aucun critère d'éligibilité) : {ignorees}"
             )
+
+    @staticmethod
+    def _acteur(email: str):
+        """Auteur du forçage (règle 71) : utilisateur actif de rôle admin ou direction."""
+        email = (email or "").strip()
+        if not email:
+            raise CommandError(
+                "--forcer-disparitions exige --acteur <e-mail> (utilisateur actif, rôle admin "
+                "ou direction) : le forçage est une décision humaine tracée."
+            )
+        user = get_user_model().objects.filter(email__iexact=email).first()
+        if user is None or not user.is_direction:
+            raise CommandError(
+                "Forçage refusé : aucun utilisateur actif de rôle admin ou direction ne "
+                "correspond à cet e-mail."
+            )
+        return user
 
     def _ecrire_disparitions(self, report) -> None:
         """Résumé des marques d'absence et du garde-fou (KAN-46, règles 65 à 71)."""
