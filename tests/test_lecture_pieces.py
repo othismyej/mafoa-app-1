@@ -795,7 +795,9 @@ def test_ca14_empreinte_modifiee_relue(ia, monkeypatch, django_capture_on_commit
     with override_settings(ANTHROPIC_API_KEY=""):
         sync_from_source(fixture)
     piece = Piece.objects.filter(type=Piece.Type.CV).first()
-    Piece.objects.filter(pk=piece.pk).update(sha256="f" * 64)  # ancienne empreinte différente
+    # Empreinte encore inconnue : renseignée par la synchronisation et la pièce lue. (Une
+    # empreinte enregistrée différente n'est plus écrasée ni relue : anomalie, KAN-35.)
+    Piece.objects.filter(pk=piece.pk).update(sha256="")
     with django_capture_on_commit_callbacks(execute=True):
         report = sync_from_source(fixture)
     assert report.pieces_nouvelles_ou_modifiees == [piece.pk]

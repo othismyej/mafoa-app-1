@@ -81,3 +81,46 @@ modèle demandé et `repli = faux` (le modèle qui a refusé en dernier et le pa
   `refus_categorie`, `modele` servi, `modele_demande`, `repli` ; aucune explication stockée.
 - **CA4** — Une erreur autre qu'un refus laisse `refus = faux`.
 - **CA5** — Migration réversible des deux champs.
+
+## KAN-35 — Changement d'empreinte SHA-256 d'une pièce à la synchronisation
+
+### Contexte
+
+**Déjà fait** : le type d'anomalie `empreinte_differente` existe (KAN-12, migration
+`evaluation.0003`) ; la visionneuse (KAN-12) et la lecture IA (KAN-41) comparent le contenu lu
+à `Piece.sha256` sans jamais la modifier et créent l'anomalie via
+`apps.recruitment.pieces.signaler_empreinte_differente` (au plus une par empreinte constatée).
+Depuis KAN-46, un CV **remplacé** sur le site arrive sous un **nouvel** identifiant de pièce
+(`<candidature>-cv-<n>`) et l'ancienne version est marquée `remplacee_le` : ce cas est normal
+et hors de ce ticket. **Manquant** : la synchronisation (`_sync_pieces`, avec calcul des
+empreintes) écrasait silencieusement `sha256` et `taille` quand le contenu d'une **même**
+pièce (même `source_id`) changeait, et relançait sa lecture IA.
+
+### Règles
+
+1. Une pièce déjà connue avec une empreinte enregistrée garde son empreinte **initiale** et sa
+   taille initiale si la synchronisation lit un contenu différent (comparaison insensible à la
+   casse). Une empreinte vide (pièce importée sans calcul) est simplement renseignée.
+2. L'anomalie `empreinte_differente` (gravité haute, sans donnée nominative) est créée par le
+   même service que la visionneuse : une seule par empreinte constatée, quelle que soit la
+   voie qui l'a constatée (synchronisation, visionneuse, lecture IA).
+3. Le journal d'audit reçoit, à la création de l'anomalie, une entrée `update` sur la pièce
+   avec `before = {"sha256": <initiale>}` et `after = {"sha256": <constatée>}` — empreintes
+   seules (ni nom de fichier, ni clé de stockage), acteur « synchronisation (<source>) ».
+   Une synchronisation suivante qui constate la même empreinte n'ajoute rien.
+4. La pièce n'est **pas** relue par l'IA (la lecture échouerait sur le contrôle d'empreinte) ;
+   le rapport de synchronisation compte les pièces concernées (`empreintes_differentes`).
+5. Les autres champs de la pièce (type, nom générique, dates) restent mis à jour ; aucune
+   décision ni statut de candidature n'est modifié (humain dans la boucle).
+
+### Critères d'acceptation
+
+- **CA1** — Même `source_id`, contenu modifié : `sha256` et `taille` inchangés, une anomalie
+  `empreinte_differente` (haute) rattachée à la pièce, une entrée d'audit `update`
+  avant/après limitée aux empreintes ; la pièce n'est pas dans
+  `pieces_nouvelles_ou_modifiees`.
+- **CA2** — Une deuxième synchronisation identique ne crée ni anomalie ni entrée d'audit.
+- **CA3** — Pièce sans empreinte : l'empreinte est renseignée, aucune anomalie.
+- **CA4** — CV remplacé (nouvel identifiant `-cv-<n>`) : aucune anomalie d'empreinte, ancienne
+  version marquée `remplacee_le` (comportement KAN-46 inchangé).
+- **CA5** — Synchronisation sans calcul d'empreintes : rien n'est comparé ni modifié.
