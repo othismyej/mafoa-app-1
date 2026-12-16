@@ -212,6 +212,9 @@ LOT_JETON_DUREE = 30 * 60
 # Visionneuse des pièces (KAN-12) : taille maximale lue en mémoire et délai de lecture (s).
 PIECE_VIEWER_MAX_BYTES = env.int("PIECE_VIEWER_MAX_BYTES", default=20 * 1024 * 1024)
 PIECE_SOURCE_TIMEOUT = env.float("PIECE_SOURCE_TIMEOUT", default=10.0)
+# Synchronisation (KAN-36) : taille maximale lue pour calculer l'empreinte d'une pièce ; au-delà,
+# la pièce est importée sans empreinte (``PieceTooLarge``) et la synchronisation continue.
+PIECE_SYNC_MAX_BYTES = env.int("PIECE_SYNC_MAX_BYTES", default=50 * 1024 * 1024)
 
 # Candidatures spontanées (KAN-39, loi 09-08) : durée de conservation en mois, à compter de la
 # date de candidature (ou de la dernière mise à jour à la source). Purge effective : KAN-31.

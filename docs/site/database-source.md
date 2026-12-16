@@ -136,7 +136,8 @@ Toutes les tables ci-dessous sont lues **à travers les vues `mafoa_ro`** (§4),
 | | |
 |---|---|
 | Source | Spaces (S3), clé `media/<nom en base>` ; client `boto3` avec une clé **en lecture seule** limitée au bucket |
-| Contrôles | `cle_objet_autorisee(cle)` avant tout appel ; taille bornée (`max_bytes`), délai (`timeout`) ; `FileNotFoundError` si l'objet n'existe pas ; jamais de clé d'objet dans un journal (identifiant interne de la pièce seulement) |
+| Contrôles | `cle_objet_autorisee(cle)` avant tout appel ; taille bornée (`max_bytes`, voir ci-dessous), délai (`timeout`, `TimeoutError`) ; `FileNotFoundError` si l'objet n'existe pas ; jamais de clé d'objet dans un journal ni dans un message d'exception (identifiant interne de la pièce seulement) |
+| Taille (KAN-36) | avec `max_bytes` : `head_object` d'abord, `PieceTooLarge(ContentLength)` si `ContentLength > max_bytes`, **sans** télécharger ; sinon `get_object` lu par `Body.read(max_bytes + 1)` (jamais `read()` sans borne) et `PieceTooLarge(None)` si plus de `max_bytes` octets arrivent (objet modifié entre les deux appels). Jamais un contenu de plus de `max_bytes` octets renvoyé. Traitement par les appelants : visionneuse 422 « Pièce trop volumineuse », lecture IA ignorée `trop_volumineuse`, synchronisation : pièce importée sans empreinte (`PIECE_SYNC_MAX_BYTES`, 50 Mo), comptée `pieces_trop_volumineuses` |
 
 ## 3. Correspondance des retraits (règle 67)
 

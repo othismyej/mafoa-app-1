@@ -124,3 +124,51 @@ pièce (même `source_id`) changeait, et relançait sa lecture IA.
 - **CA4** — CV remplacé (nouvel identifiant `-cv-<n>`) : aucune anomalie d'empreinte, ancienne
   version marquée `remplacee_le` (comportement KAN-46 inchangé).
 - **CA5** — Synchronisation sans calcul d'empreintes : rien n'est comparé ni modifié.
+
+## KAN-36 — Pièce trop volumineuse : `PieceTooLarge`
+
+### Contexte
+
+**Déjà fait (KAN-12, KAN-41)** : `SiteSource.read_piece` reçoit `max_bytes` et `timeout` ; la
+visionneuse (`PIECE_VIEWER_MAX_BYTES`, 20 Mo) et la lecture IA (`AI_PIECE_MAX_BYTES`, 10 Mo)
+refusent une pièce dont la taille enregistrée ou le contenu lu dépasse le maximum (422
+« Pièce trop volumineuse » ; lecture « ignorée » `trop_volumineuse`). **Manquant** : le contrat
+laissait le choix à la source entre lever une erreur quelconque ou renvoyer plus de
+`max_bytes` octets (donc tout charger en mémoire) ; aucune exception dédiée — une erreur levée
+par une source tombait en « source indisponible » (503) ; `FixtureSource` ignorait `max_bytes` ;
+la synchronisation lisait chaque pièce sans borne et une pièce énorme faisait échouer ou
+gonfler la synchronisation.
+
+### Règles
+
+1. `integrations/site_source/base.py` définit `PieceTooLarge(size)` : `size` = taille connue
+   (octets) ou `None` si la source sait seulement qu'elle dépasse ; message sans clé d'objet.
+2. Contrat de `read_piece` : avec `max_bytes`, la source **ne charge pas plus** que
+   `max_bytes + 1` octets et lève `PieceTooLarge` au-delà (taille annoncée par le stockage
+   vérifiée avant de lire quand elle est connue). `FixtureSource` l'applique.
+3. Visionneuse : `PieceTooLarge` → 422 « Pièce trop volumineuse pour la visionneuse »
+   (taille affichée si connue), consultation journalisée `trop_volumineuse`.
+4. Lecture IA : `PieceTooLarge` → lecture ignorée `trop_volumineuse` (comme une taille
+   enregistrée trop grande), jamais un échec « source indisponible ».
+5. Synchronisation (avec empreintes) : lecture bornée par `PIECE_SYNC_MAX_BYTES` (50 Mo par
+   défaut) ; une pièce trop volumineuse est importée **sans empreinte** (taille renseignée si
+   connue), comptée dans le rapport (`pieces_trop_volumineuses`) ; la synchronisation continue.
+6. Visionneuse, optionnel retenu : une demande de contenu pour une candidature inexistante
+   alors que la pièce existe est tracée en `access_denied` (`refus = candidature_inexistante`),
+   toujours 404, sans lecture de la source.
+7. Contrat documenté pour `DatabaseSource` dans `docs/site/database-source.md`.
+
+### Critères d'acceptation
+
+- **CA1** — `FixtureSource.read_piece(cle, max_bytes=n)` lève `PieceTooLarge` (taille exacte)
+  si le contenu dépasse `n`, renvoie le contenu sinon (y compris pour une pièce identique à
+  une autre).
+- **CA2** — Vue de contenu : source qui lève `PieceTooLarge(…)` → 422, message de taille,
+  journal `view` `resultat = trop_volumineuse` ; avec `size = None`, message sans taille.
+- **CA3** — Lecture IA : `PieceTooLarge` → extraction `ignoree` / `trop_volumineuse`.
+- **CA4** — Synchronisation : pièce au-delà de `PIECE_SYNC_MAX_BYTES` importée sans empreinte,
+  comptée, synchronisation réussie ; aucune anomalie d'empreinte.
+- **CA5** — Contenu demandé sous une candidature inexistante : 404, `access_denied`
+  `candidature_inexistante`, source non appelée ; candidature et pièce inexistantes : 404
+  sans journal.
+- **CA6** — Permissions de la vue inchangées (tests existants KAN-12 verts).

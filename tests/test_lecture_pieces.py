@@ -655,6 +655,19 @@ def test_ca10_erreurs_source(ia, src, cand, valeur, code, django_capture_on_comm
     assert (e.statut, e.code) == (Extraction.Statut.ECHEC, code) and ia.calls == []
 
 
+@pytest.mark.parametrize("taille", [123_456_789, None])
+def test_kan36_piece_too_large_ignoree(ia, src, cand, taille, django_capture_on_commit_callbacks):
+    """KAN-36 : ``PieceTooLarge`` levée par la source → lecture ignorée ``trop_volumineuse``
+    (et non « source indisponible »), aucun appel IA."""
+    from integrations.site_source.base import PieceTooLarge
+
+    p = add_piece(src, cand, Piece.Type.CV, PieceTooLarge(taille))
+    lire([p], capture=django_capture_on_commit_callbacks)
+    e = Extraction.objects.get(piece=p)
+    assert (e.statut, e.code) == (Extraction.Statut.IGNOREE, "trop_volumineuse")
+    assert ia.calls == []
+
+
 def test_ca10_empreinte_differente(ia, src, cand, django_capture_on_commit_callbacks):
     p = add_piece(src, cand, Piece.Type.DIPLOME, DIPLOME_PDF, sha256="0" * 64)
     lire([p], capture=django_capture_on_commit_callbacks)
