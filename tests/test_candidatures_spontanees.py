@@ -1189,10 +1189,10 @@ def test_ca42_pas_de_bloc_eligibilite(client, dir1, ref):
     html = get(client, dir1, fiche(ref.S1)).content.decode()
     assert 'id="titre-eligibilite"' not in html
     assert "Éligibilité non encore vérifiée" not in html
-    assert "data-ecart" not in html and "Score sur grille" not in html
+    assert "data-ecart" not in html and "Note sur grille" not in html
     assert "Candidature sans poste ni offre : aucune vérification d’éligibilité." in html
     html_c1 = client.get(fiche(ref.C1)).content.decode()
-    assert 'id="titre-eligibilite"' in html_c1 and "Score sur grille" in html_c1
+    assert 'id="titre-eligibilite"' in html_c1 and "Note sur grille" in html_c1
     assert "data-souhaits" not in html_c1 and "data-autres-candidatures" not in html_c1
 
 
@@ -1791,13 +1791,12 @@ def test_dto_incoherent_nouveau_refuse_sans_conflit():
     assert len(report.refusees) == 1 and report.conflits_type == []
 
 
-def test_type_immuable_seulement_par_l_application(ref):
-    """Limite connue : l'immuabilité du type (règle 14) est garantie par la synchronisation et
-    le service, pas par la base. Un ``update()`` cohérent (type et cible changés ensemble) passe
-    les contraintes ``CHECK``. Un déclencheur en base fera l'objet d'un ticket dédié ; ce test
-    devra alors être inversé."""
+def test_type_immuable_aussi_en_base(ref):
+    """L'immuabilité du type (règle 14) est aussi garantie par la base (KAN-40, règle 5) : un
+    ``update()`` cohérent (type et cible changés ensemble), qui passe les contraintes ``CHECK``,
+    est refusé par le déclencheur. Voir aussi ``tests/test_kan40_durcissements.py``."""
     s1 = ref.S1
-    n = Candidature.objects.filter(pk=s1.pk).update(type=T.OFFRE, offre=ref.o1)
-    assert n == 1
+    with pytest.raises(IntegrityError), transaction.atomic():
+        Candidature.objects.filter(pk=s1.pk).update(type=T.OFFRE, offre=ref.o1)
     c = Candidature.objects.get(pk=s1.pk)
-    assert (c.type, c.offre) == (T.OFFRE, ref.o1)
+    assert (c.type, c.offre) == (T.SPONTANEE, None)

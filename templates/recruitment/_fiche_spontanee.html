@@ -36,6 +36,8 @@
     <dt>{% translate "Consentement au vivier" %}</dt>
     <dd data-souhait="consentement">{% if details.consentement_vivier is True %}{% if details.consentement_le %}{% blocktranslate with d=details.consentement_le|date:"d/m/Y" %}Oui, le {{ d }}{% endblocktranslate %}{% else %}{% translate "Oui" %}{% endif %}{% elif details.consentement_vivier is False %}{% translate "Non" %}{% else %}{% translate "Non renseigné (non recueilli par le site)" %}{% endif %}</dd>
   </dl>
+  {# KAN-40, règles 12 et 13 : pays de recherche et lieu souhaité servent à la mobilité. #}
+  <p class="meta mt-2" data-aide-mobilite>{% translate "Pays de recherche et lieu souhaité : préférence de mobilité déclarée par le candidat, jamais un motif d’écartement." %}</p>
   <div class="mt-4 border-t border-ink-100 pt-4 text-sm">
     <p class="meta mb-1.5 font-medium uppercase tracking-wide">{% translate "À propos" %}</p>
     {% if details.message %}

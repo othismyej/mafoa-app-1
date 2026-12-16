@@ -4,6 +4,7 @@ from apps.audit.admin_mixins import ConsultationLoggingAdminMixin
 
 from .models import (
     Anomalie,
+    CorrectionNote,
     Critere,
     Decision,
     GrilleEvaluation,
@@ -57,11 +58,15 @@ class VerificationEligibiliteAdmin(ConsultationLoggingAdminMixin, admin.ModelAdm
     list_filter = ("resultat",)
     raw_id_fields = ("candidature",)
 
-    # Produites uniquement par le moteur d'éligibilité, jamais saisies à la main.
+    # Produites uniquement par le moteur d'éligibilité, jamais saisies à la main ni supprimées :
+    # le verdict fonde le statut et reste la trace d'un éventuel recours (KAN-40, règle 1).
     def has_add_permission(self, request):
         return False
 
     def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
         return False
 
 
@@ -73,10 +78,26 @@ class ScoreCritereInline(LectureSeuleMixin, admin.TabularInline):
 
 @admin.register(Score)
 class ScoreAdmin(ConsultationLoggingAdminMixin, LectureSeuleMixin, admin.ModelAdmin):
-    list_display = ("candidature", "grille", "note_globale", "origine", "created_at")
-    list_filter = ("origine",)
-    raw_id_fields = ("candidature",)
+    list_display = (
+        "candidature",
+        "grille",
+        "statut",
+        "note_globale",
+        "note_retenue",
+        "origine",
+        "created_at",
+    )
+    list_filter = ("statut", "origine")
+    raw_id_fields = ("candidature", "grille", "appel_ia", "auteur")
     inlines = [ScoreCritereInline]
+
+
+@admin.register(CorrectionNote)
+class CorrectionNoteAdmin(ConsultationLoggingAdminMixin, LectureSeuleMixin, admin.ModelAdmin):
+    """Corrections humaines (KAN-47, règles 38 et 52) : en ajout seul, consultation seule."""
+
+    list_display = ("score_critere", "auteur", "etat_avant", "etat_apres", "created_at")
+    raw_id_fields = ("score_critere", "auteur")
 
 
 @admin.register(Anomalie)

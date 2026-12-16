@@ -92,6 +92,7 @@ MOTIFS = {
     ),
     "file_indisponible": _("File de traitement indisponible"),
     "lecture_interrompue": _("Lecture interrompue (délai dépassé)"),
+    "spontanee": _("Lecture des pièces non disponible pour une candidature spontanée."),
 }
 
 
@@ -226,9 +227,7 @@ def mettre_en_file(
 def lancer_pour_candidature(candidature: Candidature, *, force: bool, user) -> RapportMiseEnFile:
     """Bouton « Lire les pièces » / « Relire » de la fiche (règle 17)."""
     if candidature.est_spontanee:
-        raise LectureIndisponible(
-            "spontanee", _("Lecture des pièces non disponible pour une candidature spontanée.")
-        )
+        raise LectureIndisponible("spontanee", MOTIFS["spontanee"])
     # Pièces courantes seulement (KAN-46, règle 49) : une version remplacée n'est pas relue.
     pieces = list(candidature.pieces.filter(type__in=TYPES_LUS).courantes().order_by("type", "id"))
     return mettre_en_file(pieces, force=force, user=user)
@@ -288,7 +287,9 @@ class TextePdf:
     @property
     def balise(self) -> str:
         """Texte avec un repère par page, pour que l'IA cite la page source."""
-        return "\n".join(f"=== Page {i} ===\n{t.strip()}" for i, t in enumerate(self.pages, 1))
+        return "\n".join(
+            f"=== Page {i} ===\n{retirer_reperes(t).strip()}" for i, t in enumerate(self.pages, 1)
+        )
 
     @property
     def pages_sans_texte(self) -> list[int]:
@@ -323,7 +324,11 @@ def texte_pdf(content: bytes) -> TextePdf:
 
 def _noms_connus(piece: Piece) -> tuple[list[str], dict[str, list[str]]]:
     """Noms et date de naissance du candidat, masqués avant envoi (pseudonymisation)."""
-    cand = piece.candidature.candidat
+    return noms_connus_candidat(piece.candidature.candidat)
+
+
+def noms_connus_candidat(cand) -> tuple[list[str], dict[str, list[str]]]:
+    """Noms et identifiants connus d'un candidat, pour la pseudonymisation (KAN-41, KAN-47)."""
     # KAN-46, règle 40 : nom et prénom s'ils sont fiables, sinon le nom complet saisi ; puis
     # chacun des mots (plus de 2 lettres) du nom complet, du nom et du prénom. Un mot de 2
     # lettres ou moins (« El », « Ba ») n'est masqué qu'à l'intérieur du nom complet (ou du nom),
@@ -392,9 +397,22 @@ CONSIGNE_TEXTE = (
 #: Balise de délimitation (ouvrante ou fermante, toute casse, espaces, attributs, forme
 #: échappée HTML) : neutralisée dans le texte de la pièce pour qu'un document ne puisse pas
 #: « fermer » le bloc et glisser des consignes (injection de prompt).
+#: Sans borne de longueur ni d'arrêt en fin de ligne (« </document\n> », attributs longs) ; une
+#: balise jamais refermée est neutralisée sur son ouverture seule. L'analyse s'arrête au
+#: chevron suivant : coût linéaire, même sur un texte hostile.
 _BALISE_DOCUMENT = re.compile(
-    r"(?:<|&lt;|＜|‹)\s*(/?)\s*document\b[^>\n]{0,200}?(?:>|&gt;|＞|›)", re.IGNORECASE
+    r"(?:<|&lt;|＜|‹)\s*(/?)\s*document\b(?:[^<>＜＞‹›]*?(?:>|&gt;|＞|›))?", re.IGNORECASE
 )
+#: Repère de page forgé dans le contenu d'une page (« === Page 3 === », variantes) : neutralisé
+#: avant l'ajout des vrais repères, pour qu'un document ne puisse pas déplacer une citation.
+REPERE_PAGE = re.compile(
+    r"^[ \t]*[=＝]{2,}[ \t]*page[ \t]*\d+[ \t]*[=＝]{2,}[ \t]*$", re.IGNORECASE | re.MULTILINE
+)
+REPERE_RETIRE = "[repère de page retiré]"
+
+
+def retirer_reperes(texte: str) -> str:
+    return REPERE_PAGE.sub(REPERE_RETIRE, texte or "")
 
 
 def neutraliser_balises(texte: str) -> str:
@@ -784,6 +802,10 @@ def executer_lecture(extraction_id: int, *, client: AIClient | None = None) -> E
     piece = extraction.piece
     resultat: Extraction | None = extraction
     try:
+        if piece.candidature.est_spontanee:
+            # Défense en profondeur (KAN-40, règle 9 ; KAN-41, Q3) : aucune pièce d'une
+            # spontanée n'est envoyée à l'IA, quel que soit le chemin de mise en file.
+            raise _ignoree("spontanee")
         if piece.type not in SCHEMAS:
             raise _ignoree("format_non_lu", "type de pièce non lu")
         prompt = prompt_pour(piece.type)
@@ -862,6 +884,8 @@ def executer_lecture(extraction_id: int, *, client: AIClient | None = None) -> E
         logger.warning("Extraction #%s close pendant la lecture : résultat ignoré", extraction.pk)
         return None
     _journaliser(extraction, piece)
+    if extraction.code == "spontanee":  # rien n'a été lu : ni éligibilité ni détection
+        return extraction
     _reevaluer_si_termine(piece.candidature_id)
     _signaler_detection(extraction, piece)
     _reprendre_adequation(piece.candidature_id)
@@ -869,10 +893,13 @@ def executer_lecture(extraction_id: int, *, client: AIClient | None = None) -> E
 
 
 def _reprendre_adequation(candidature_id: int) -> None:
-    """Reprend les analyses d'adéquation qui attendaient la lecture du CV (KAN-43, règle 6)."""
+    """Reprend les analyses d'adéquation qui attendaient la lecture du CV (KAN-43, règle 6)
+    et les notations sur grille qui attendaient la lecture du dossier (KAN-47, règle 27)."""
     from apps.adequation.services import reprendre_apres_lecture
+    from apps.evaluation.notation import reprendre_apres_lecture as reprendre_notations
 
     reprendre_apres_lecture(candidature_id)
+    reprendre_notations(candidature_id)
 
 
 def _signaler_detection(extraction: Extraction, piece: Piece) -> None:

@@ -77,6 +77,7 @@ MOTIFS = {
     "erreur_interne": _(
         "L’analyse n’a pas abouti à la suite d’une erreur interne : vous pouvez la relancer."
     ),
+    "hors_offre": REFUS["hors_offre"][0],
     **MOTIFS_LECTURE,
 }
 
@@ -402,6 +403,10 @@ def _analyser(analyse: AnalyseAdequation, client: AIClient) -> None:
 
     candidature = analyse.candidature
     offre = analyse.offre
+    if candidature.type != Candidature.Type.OFFRE or candidature.offre_id != analyse.offre_id:
+        # Défense en profondeur (KAN-40, règle 9) : revérifié à l'exécution, quel que soit le
+        # chemin de création ; aucun appel IA pour une spontanée ou un concours.
+        raise _Arret(Statut.ECHEC, "hors_offre")
     cv = entree.cv_de(candidature, avec_texte=True)
     analyse.empreinte_offre = entree.empreinte_offre(offre)
     if cv.piece is not None:
