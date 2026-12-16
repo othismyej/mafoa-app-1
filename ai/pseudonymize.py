@@ -7,6 +7,7 @@ correspondance reste côté serveur et permet de ré-identifier la réponse.
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass, field
 
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
@@ -14,6 +15,19 @@ EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 PHONE_RE = re.compile(r"(?:\+212|00212|0)\s?[5-7](?:[\s.-]?\d{2}){4}")
 # CIN marocaine : 1 ou 2 lettres (toute casse) suivies de 3 à 6 chiffres.
 CIN_RE = re.compile(r"\b[A-Z]{1,2}\d{3,6}\b", re.IGNORECASE)
+
+
+def _plier(texte: str) -> tuple[str, list[int]]:
+    """Texte sans accents (NFKD, marques combinantes retirées) et, pour chaque caractère du
+    texte plié, l'indice du caractère d'origine dont il provient."""
+    plie: list[str] = []
+    origine: list[int] = []
+    for i, car in enumerate(texte):
+        for c in unicodedata.normalize("NFKD", car):
+            if not unicodedata.combining(c):
+                plie.append(c)
+                origine.append(i)
+    return "".join(plie), origine
 
 
 @dataclass
@@ -48,9 +62,33 @@ class Pseudonymizer:
         # Les noms en dernier : sinon ils casseraient la détection des emails.
         names = sorted({n for n in (known_names or []) if n and len(n) > 1}, key=len, reverse=True)
         for name in names:
-            pattern = re.compile(rf"\b{re.escape(name)}\b", re.IGNORECASE)
-            text = pattern.sub(lambda m: self._token("NOM", m.group(0)), text)
+            text = self._masquer_nom(text, name)
         return text
+
+    def _masquer_nom(self, text: str, name: str) -> str:
+        """Remplace ``name`` sans tenir compte de la casse ni des accents (« Saadi » masque
+        « SAÂDI ») : recherche sur les formes pliées, remplacement sur le texte d'origine. Les
+        jetons sont attribués dans l'ordre d'apparition, comme avec ``re.sub``."""
+        nom_plie, _ = _plier(name)
+        if not nom_plie.strip():
+            return text
+        plie, origine = _plier(text)
+        pattern = re.compile(rf"\b{re.escape(nom_plie)}\b", re.IGNORECASE)
+        morceaux: list[str] = []
+        curseur = 0
+        for m in pattern.finditer(plie):
+            if m.start() == m.end():
+                continue
+            debut, fin = origine[m.start()], origine[m.end() - 1] + 1
+            if debut < curseur:
+                continue
+            morceaux.append(text[curseur:debut])
+            morceaux.append(self._token("NOM", text[debut:fin]))
+            curseur = fin
+        if not morceaux:
+            return text
+        morceaux.append(text[curseur:])
+        return "".join(morceaux)
 
     def restore(self, text: str) -> str:
         for token, original in self.mapping.items():

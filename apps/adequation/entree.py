@@ -497,6 +497,7 @@ def pieces_cv(candidature_ids: list[int], *, avec_texte: bool = False) -> dict[i
     out: dict[int, list[Piece]] = {pk: [] for pk in candidature_ids}
     for piece in (
         Piece.objects.filter(candidature_id__in=candidature_ids, type__in=TYPES_CV)
+        .courantes()  # KAN-46, règle 52 : une version remplacée du CV n'est jamais analysée
         .order_by("id")
         .prefetch_related(Prefetch("extractions", queryset=extractions))
     ):

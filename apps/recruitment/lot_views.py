@@ -124,7 +124,7 @@ def _noms(ids) -> dict[int, str]:
         c.pk: str(c.candidat)
         for c in Candidature.objects.filter(pk__in=list(ids))
         .select_related("candidat")
-        .only("id", "candidat__nom", "candidat__prenom")
+        .only("id", "candidat__nom_complet", "candidat__nom", "candidat__prenom")
     }
 
 

@@ -538,7 +538,7 @@ def _noms_connus_candidature(cv: entree.CVUtilise, candidat):
     titulaire = getattr(cv.donnees, "nom_titulaire", None)
     if titulaire and "[" not in titulaire:
         noms.append(titulaire)
-    noms.append(f"{candidat.prenom} {candidat.nom}")
+    noms.append(candidat.nom_affiche)  # nom complet ou « NOM Prénom » (KAN-46, règle 40)
     return noms, valeurs
 
 

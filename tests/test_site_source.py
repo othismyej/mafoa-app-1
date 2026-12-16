@@ -20,10 +20,11 @@ def test_volumes_attendus():
     assert len(s.list_postes()) == 10
     assert len(s.list_offres()) == 5
     # 50 candidats + 2 doublons, une candidature de concours ou d'offre chacun ; plus 4
-    # nouveaux candidats et 6 candidatures spontanées (KAN-39, comptes par type).
+    # nouveaux candidats et 6 candidatures spontanées (KAN-39, comptes par type) ; KAN-46 lot 2 :
+    # un compte sur deux postes d'un même concours et un compte sur deux offres (même CV).
     assert len(s.list_candidats()) == 56
     par_type = Counter(a.type for a in s.list_candidatures())
-    assert par_type["concours"] + par_type["offre"] == 52
+    assert par_type["concours"] + par_type["offre"] == 54
     assert par_type["spontanee"] == 6
 
 
@@ -49,12 +50,14 @@ def test_pieces_sont_des_pdf_lisibles():
     from pypdf import PdfReader
 
     s = FixtureSource()
+    # KAN-46, règles 47-48 : un dossier PDF par candidature de concours, un CV sinon.
     types = Counter(p.type for p in s.list_pieces())
-    assert {"cv", "diplome", "attestation_travail", "lettre"} <= set(types)
-    piece = next(p for p in s.list_pieces() if p.type == "diplome")
+    assert set(types) == {"cv", "dossier"}
+    piece = next(p for p in s.list_pieces() if p.type == "dossier")
     content = s.read_piece(piece.storage_key)
     assert content.startswith(b"%PDF")
-    assert "DIPLÔME" in PdfReader(BytesIO(content)).pages[0].extract_text()
+    pages = [page.extract_text() for page in PdfReader(BytesIO(content)).pages]
+    assert any("DIPLÔME" in texte for texte in pages)
 
 
 def test_cas_pieges_presents():

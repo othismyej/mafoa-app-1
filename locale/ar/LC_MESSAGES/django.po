@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-15 23:40+0000\n"
+"POT-Creation-Date: 2026-12-16 00:25+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -44,7 +44,7 @@ msgstr ""
 msgid "CV"
 msgstr ""
 
-#: apps/adequation/models.py:27 apps/evaluation/anomalies/presentation.py:126
+#: apps/adequation/models.py:27 apps/evaluation/anomalies/presentation.py:145
 msgid "Données déclarées"
 msgstr ""
 
@@ -53,7 +53,7 @@ msgid "Évalué"
 msgstr ""
 
 #: apps/adequation/presenters.py:29 apps/adequation/presenters.py:38
-#: apps/recruitment/filters.py:38 apps/recruitment/models.py:539
+#: apps/recruitment/filters.py:38 apps/recruitment/models.py:596
 #: templates/components/verdict.html:4
 #: templates/recruitment/_offres_tableau.html:8
 #: templates/recruitment/concours_detail.html:48
@@ -64,7 +64,7 @@ msgstr ""
 msgid "Non applicable"
 msgstr ""
 
-#: apps/adequation/presenters.py:32 templates/adequation/_section.html:132
+#: apps/adequation/presenters.py:32 templates/adequation/_section.html:135
 msgid "Calcul déterministe"
 msgstr ""
 
@@ -231,7 +231,7 @@ msgstr ""
 msgid "Candidat"
 msgstr ""
 
-#: apps/audit/filters.py:36 apps/recruitment/models.py:550
+#: apps/audit/filters.py:36 apps/recruitment/models.py:607
 #: templates/dashboard/index.html:37 templates/dashboard/index.html:42
 msgid "Concours"
 msgstr ""
@@ -240,7 +240,7 @@ msgstr ""
 msgid "Poste de concours"
 msgstr ""
 
-#: apps/audit/filters.py:38 apps/recruitment/models.py:551
+#: apps/audit/filters.py:38 apps/recruitment/models.py:608
 #: templates/recruitment/a_verifier.html:20
 msgid "Offre d’emploi"
 msgstr ""
@@ -493,127 +493,158 @@ msgstr ""
 msgid "Autre compte candidat dans le même concours"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:23
-msgid "Autre compte candidat à la même offre"
-msgstr ""
-
 #: apps/evaluation/anomalies/presentation.py:24
-msgid "Autre compte candidat de même CIN"
-msgstr ""
-
-#: apps/evaluation/anomalies/presentation.py:25
-msgid "Autre compte candidat rapproché"
+msgid "Même compte candidat à un autre poste du concours"
 msgstr ""
 
 #: apps/evaluation/anomalies/presentation.py:27
-msgid "Autre compte candidat rapproché par le téléphone seul"
+msgid "Dossier modifié sur le site après son dépôt"
+msgstr ""
+
+#: apps/evaluation/anomalies/presentation.py:29
+msgid "Autre compte candidat à la même offre"
 msgstr ""
 
 #: apps/evaluation/anomalies/presentation.py:30
-msgid "Valeur de rapprochement partagée par de nombreux comptes"
+msgid "Autre compte candidat de même CIN"
+msgstr ""
+
+#: apps/evaluation/anomalies/presentation.py:31
+msgid "Autre compte candidat rapproché"
 msgstr ""
 
 #: apps/evaluation/anomalies/presentation.py:33
-msgid "Fichier identique à celui d’un autre compte candidat"
+msgid "Autre compte candidat rapproché par le téléphone seul"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:35
-msgid "Fichier présent deux fois dans le dossier"
-msgstr ""
-
-#: apps/evaluation/anomalies/presentation.py:37
-msgid "Fichier partagé par de nombreux comptes candidats"
+#: apps/evaluation/anomalies/presentation.py:36
+msgid "Valeur de rapprochement partagée par de nombreux comptes"
 msgstr ""
 
 #: apps/evaluation/anomalies/presentation.py:39
-msgid "Fin d’expérience avant le début"
+msgid "Fichier identique à celui d’un autre compte candidat"
 msgstr ""
 
 #: apps/evaluation/anomalies/presentation.py:41
-msgid "Expérience commençant après la candidature"
+msgid "Fichier présent deux fois dans le dossier"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:44
-msgid "Diplôme obtenu après la candidature"
+#: apps/evaluation/anomalies/presentation.py:43
+msgid "Fichier partagé par de nombreux comptes candidats"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:46
-msgid "Date d’expérience absente ou illisible"
+#: apps/evaluation/anomalies/presentation.py:45
+msgid "Fin d’expérience avant le début"
 msgstr ""
 
 #: apps/evaluation/anomalies/presentation.py:47
-msgid "Expériences qui se chevauchent"
+msgid "Expérience commençant après la candidature"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:49
-msgid "Expérience antérieure au diplôme"
+#: apps/evaluation/anomalies/presentation.py:50
+msgid "Diplôme obtenu après la candidature"
 msgstr ""
 
 #: apps/evaluation/anomalies/presentation.py:52
+msgid "Date d’expérience absente ou illisible"
+msgstr ""
+
+#: apps/evaluation/anomalies/presentation.py:53
+msgid "Expériences qui se chevauchent"
+msgstr ""
+
+#: apps/evaluation/anomalies/presentation.py:55
+msgid "Expérience antérieure au diplôme"
+msgstr ""
+
+#: apps/evaluation/anomalies/presentation.py:58
 msgid "Titulaire de la pièce différent du candidat"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:54
+#: apps/evaluation/anomalies/presentation.py:60
 msgid "Niveau lu inférieur au niveau déclaré"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:56
+#: apps/evaluation/anomalies/presentation.py:62
 msgid "Spécialité lue différente de la déclaration"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:59
+#: apps/evaluation/anomalies/presentation.py:65
 msgid "Année d’obtention lue différente de la déclaration"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:61
+#: apps/evaluation/anomalies/presentation.py:67
 msgid "Période attestée différente de la déclaration"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:62
+#: apps/evaluation/anomalies/presentation.py:68
 msgid "Pièce non lue automatiquement — à vérifier"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:64
+#: apps/evaluation/anomalies/presentation.py:70
 msgid "Pages non lues automatiquement — à vérifier"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:67
+#: apps/evaluation/anomalies/presentation.py:73
 #, python-format
 msgid "Pièce obligatoire manquante — %(piece)s"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:69
+#: apps/evaluation/anomalies/presentation.py:75
+msgid "Dossier de candidature absent"
+msgstr ""
+
+#: apps/evaluation/anomalies/presentation.py:77
+#, python-format
+msgid ""
+"Pièce obligatoire non trouvée dans le dossier — %(piece)s (découpage "
+"automatique)"
+msgstr ""
+
+#: apps/evaluation/anomalies/presentation.py:80
 msgid "email"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:70
+#: apps/evaluation/anomalies/presentation.py:81
 msgid "téléphone"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:71
+#: apps/evaluation/anomalies/presentation.py:82
 msgid "identité"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:72 apps/exports/candidatures.py:70
-#: templates/recruitment/candidature_detail.html:193
+#: apps/evaluation/anomalies/presentation.py:83 apps/exports/candidatures.py:70
+#: templates/recruitment/candidature_detail.html:192
 msgid "CIN"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:129
+#: apps/evaluation/anomalies/presentation.py:148
 #, python-format
 msgid "Compte rapproché par : %(c)s"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:133
+#: apps/evaluation/anomalies/presentation.py:152
+msgid "Candidatures du même compte"
+msgstr ""
+
+#: apps/evaluation/anomalies/presentation.py:154
+msgid "Documents trouvés dans le dossier lu (découpage automatique)"
+msgstr ""
+
+#: apps/evaluation/anomalies/presentation.py:156
+msgid "Synchronisation avec le site"
+msgstr ""
+
+#: apps/evaluation/anomalies/presentation.py:158
 msgid "Lecture automatique des pièces"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:137
+#: apps/evaluation/anomalies/presentation.py:162
 #, python-format
 msgid "Extraction du %(d)s, modèle %(m)s, prompt %(p)s, confiance %(c)s"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:148
+#: apps/evaluation/anomalies/presentation.py:173
 #, python-format
 msgid "Pièce : %(t)s (%(f)s)"
 msgstr ""
@@ -697,16 +728,16 @@ msgid ""
 "éligibles en lot, vous attestez les avoir examinés."
 msgstr ""
 
-#: apps/evaluation/services.py:273
+#: apps/evaluation/services.py:283
 msgid "Une décision est toujours prise par un utilisateur identifié."
 msgstr ""
 
-#: apps/evaluation/services.py:288
+#: apps/evaluation/services.py:298
 msgid ""
 "Une autre décision a été enregistrée entre-temps. La fiche a été actualisée."
 msgstr ""
 
-#: apps/evaluation/services.py:293
+#: apps/evaluation/services.py:303
 msgid "Le concours est terminé : aucune décision n'est possible."
 msgstr ""
 
@@ -723,18 +754,13 @@ msgstr ""
 msgid "Date de candidature"
 msgstr ""
 
-#: apps/exports/candidatures.py:68
-#: templates/recruitment/candidature_detail.html:191
-msgid "Nom"
-msgstr ""
-
 #: apps/exports/candidatures.py:69
-#: templates/recruitment/candidature_detail.html:192
-msgid "Prénom"
+#: templates/recruitment/candidature_detail.html:191
+msgid "Nom et prénom"
 msgstr ""
 
 #: apps/exports/candidatures.py:71
-#: templates/recruitment/candidature_detail.html:194
+#: templates/recruitment/candidature_detail.html:193
 msgid "Date de naissance"
 msgstr ""
 
@@ -744,12 +770,12 @@ msgid "Email"
 msgstr ""
 
 #: apps/exports/candidatures.py:74
-#: templates/recruitment/candidature_detail.html:196
+#: templates/recruitment/candidature_detail.html:195
 msgid "Téléphone"
 msgstr ""
 
 #: apps/exports/candidatures.py:75 templates/recruitment/_offres_tableau.html:7
-#: templates/recruitment/candidature_detail.html:197
+#: templates/recruitment/candidature_detail.html:196
 #: templates/recruitment/offre_detail.html:16
 msgid "Ville"
 msgstr ""
@@ -800,49 +826,53 @@ msgid "Version du moteur"
 msgstr ""
 
 #: apps/exports/candidatures.py:89
+msgid "Présence sur le site"
+msgstr ""
+
+#: apps/exports/candidatures.py:92
 msgid "Niveau d'études"
 msgstr ""
 
-#: apps/exports/candidatures.py:90
+#: apps/exports/candidatures.py:93
 #: templates/recruitment/_lecture_donnees.html:9
 #: templates/recruitment/_lecture_pieces.html:47
 #: templates/recruitment/candidature_detail.html:78
 msgid "Spécialité"
 msgstr ""
 
-#: apps/exports/candidatures.py:91
+#: apps/exports/candidatures.py:94
 #: templates/recruitment/_lecture_pieces.html:47
 #: templates/recruitment/offre_detail.html:51
 msgid "Expérience"
 msgstr ""
 
-#: apps/exports/candidatures.py:102
+#: apps/exports/candidatures.py:105
 msgid "Autres critères (vérification humaine)"
 msgstr ""
 
-#: apps/exports/candidatures.py:103
+#: apps/exports/candidatures.py:106
 msgid "Anomalies non résolues (nombre)"
 msgstr ""
 
-#: apps/exports/candidatures.py:104
+#: apps/exports/candidatures.py:107
 msgid "Anomalies non résolues"
 msgstr ""
 
-#: apps/exports/candidatures.py:110 templates/adequation/_section.html:141
+#: apps/exports/candidatures.py:113 templates/adequation/_section.html:144
 #: templates/recruitment/concours_detail.html:41
 msgid "Référence"
 msgstr ""
 
-#: apps/exports/candidatures.py:111
+#: apps/exports/candidatures.py:114
 msgid "Intitulé du poste"
 msgstr ""
 
-#: apps/exports/candidatures.py:112 templates/recruitment/offre_detail.html:19
+#: apps/exports/candidatures.py:115 templates/recruitment/offre_detail.html:19
 #: templates/recruitment/poste_candidatures.html:14
 msgid "Postes à pourvoir"
 msgstr ""
 
-#: apps/exports/candidatures.py:113 templates/dashboard/index.html:42
+#: apps/exports/candidatures.py:116 templates/dashboard/index.html:42
 #: templates/recruitment/_offres_tableau.html:8
 #: templates/recruitment/concours_detail.html:24
 #: templates/recruitment/concours_detail.html:44
@@ -851,58 +881,62 @@ msgstr ""
 msgid "Date limite"
 msgstr ""
 
-#: apps/exports/candidatures.py:114
+#: apps/exports/candidatures.py:117
 #: templates/recruitment/_offres_tableau.html:8
 #: templates/recruitment/concours_detail.html:26
 #: templates/recruitment/concours_detail.html:45
 msgid "Candidatures"
 msgstr ""
 
-#: apps/exports/candidatures.py:115
+#: apps/exports/candidatures.py:118
 msgid "Éligibles (moteur)"
 msgstr ""
 
-#: apps/exports/candidatures.py:116
+#: apps/exports/candidatures.py:119
 msgid "Non éligibles (moteur)"
 msgstr ""
 
-#: apps/exports/candidatures.py:117
+#: apps/exports/candidatures.py:120
 msgid "À vérifier (moteur)"
 msgstr ""
 
-#: apps/exports/candidatures.py:118
+#: apps/exports/candidatures.py:121
 #: templates/recruitment/concours_detail.html:49
 msgid "Non évaluées"
 msgstr ""
 
-#: apps/exports/candidatures.py:232 apps/recruitment/filters.py:39
+#: apps/exports/candidatures.py:235 apps/recruitment/filters.py:39
 #: templates/components/verdict.html:4
 msgid "Non évaluée"
 msgstr ""
 
-#: apps/exports/candidatures.py:242
+#: apps/exports/candidatures.py:245
 #: templates/recruitment/candidature_detail.html:86
 msgid "Aucune formation déclarée"
 msgstr ""
 
-#: apps/exports/candidatures.py:248
+#: apps/exports/candidatures.py:251
 msgid "Non renseignées"
 msgstr ""
 
-#: apps/exports/candidatures.py:251
+#: apps/exports/candidatures.py:254
 msgid "Sans intitulé"
 msgstr ""
 
-#: apps/exports/candidatures.py:253
+#: apps/exports/candidatures.py:256
 #: templates/recruitment/candidature_detail.html:100
 msgid "Aucune expérience déclarée"
 msgstr ""
 
-#: apps/exports/candidatures.py:294
+#: apps/exports/candidatures.py:296
 msgid "Aucune décision humaine"
 msgstr ""
 
-#: apps/exports/candidatures.py:449 templates/dashboard/index.html:76
+#: apps/exports/candidatures.py:303
+msgid "Non vérifiée"
+msgstr ""
+
+#: apps/exports/candidatures.py:452 templates/dashboard/index.html:76
 #: templates/recruitment/concours_detail.html:69
 msgid "Total"
 msgstr ""
@@ -933,12 +967,12 @@ msgstr ""
 msgid "Anomalie rouverte."
 msgstr ""
 
-#: apps/recruitment/filters.py:36 apps/recruitment/models.py:537
+#: apps/recruitment/filters.py:36 apps/recruitment/models.py:594
 #: templates/components/verdict.html:4
 msgid "Éligible"
 msgstr ""
 
-#: apps/recruitment/filters.py:37 apps/recruitment/models.py:538
+#: apps/recruitment/filters.py:37 apps/recruitment/models.py:595
 #: templates/components/verdict.html:4
 msgid "Non éligible"
 msgstr ""
@@ -1123,45 +1157,45 @@ msgid ""
 "minutes."
 msgstr ""
 
-#: apps/recruitment/models.py:535
+#: apps/recruitment/models.py:592
 msgid "Reçue"
 msgstr ""
 
-#: apps/recruitment/models.py:536
+#: apps/recruitment/models.py:593
 msgid "En analyse"
 msgstr ""
 
-#: apps/recruitment/models.py:540
+#: apps/recruitment/models.py:597
 msgid "Présélectionnée"
 msgstr ""
 
-#: apps/recruitment/models.py:541
+#: apps/recruitment/models.py:598
 msgid "Convoquée"
 msgstr ""
 
-#: apps/recruitment/models.py:542
+#: apps/recruitment/models.py:599
 msgid "Retenue"
 msgstr ""
 
-#: apps/recruitment/models.py:543
+#: apps/recruitment/models.py:600
 msgid "Rejetée"
 msgstr ""
 
-#: apps/recruitment/models.py:545
+#: apps/recruitment/models.py:602
 msgid "Conservée au vivier"
 msgstr ""
 
-#: apps/recruitment/models.py:552
+#: apps/recruitment/models.py:609
 #: templates/recruitment/_fiche_spontanee.html:51
 #: templates/recruitment/candidature_detail.html:33
 msgid "Candidature spontanée"
 msgstr ""
 
-#: apps/recruitment/models.py:835
+#: apps/recruitment/models.py:935
 msgid "Résultats"
 msgstr ""
 
-#: apps/recruitment/models.py:836
+#: apps/recruitment/models.py:936
 msgid "Actualité"
 msgstr ""
 
@@ -1192,7 +1226,7 @@ msgstr ""
 
 #: apps/recruitment/spontanee_views.py:31
 #: templates/recruitment/_spontanees_filtres.html:61
-#: templates/recruitment/candidature_detail.html:204
+#: templates/recruitment/candidature_detail.html:203
 msgid "Pièces"
 msgstr ""
 
@@ -1237,42 +1271,42 @@ msgstr ""
 msgid "Adéquation"
 msgstr ""
 
-#: apps/recruitment/views.py:365 apps/recruitment/views.py:367
+#: apps/recruitment/views.py:367 apps/recruitment/views.py:369
 msgid "Décision enregistrée."
 msgstr ""
 
-#: apps/recruitment/views.py:412
+#: apps/recruitment/views.py:414
 msgid ""
 "La source des pièces est momentanément indisponible. Réessayez dans quelques "
 "instants."
 msgstr ""
 
-#: apps/recruitment/views.py:414
+#: apps/recruitment/views.py:416
 msgid "Fichier introuvable à la source."
 msgstr ""
 
-#: apps/recruitment/views.py:415
+#: apps/recruitment/views.py:417
 msgid "Le fichier reçu est vide."
 msgstr ""
 
-#: apps/recruitment/views.py:417
+#: apps/recruitment/views.py:419
 msgid ""
 "Aperçu impossible : le contenu ne correspond pas à un type affichable. "
 "Utilisez « Télécharger »."
 msgstr ""
 
-#: apps/recruitment/views.py:421
+#: apps/recruitment/views.py:423
 msgid ""
 "Le fichier a été modifié à la source depuis sa réception (empreinte "
 "différente). Une anomalie a été enregistrée. Vous pouvez le télécharger pour "
 "l’examiner."
 msgstr ""
 
-#: apps/recruitment/views.py:424
+#: apps/recruitment/views.py:426
 msgid "Pièce introuvable."
 msgstr ""
 
-#: apps/recruitment/views.py:523
+#: apps/recruitment/views.py:525
 #, python-format
 msgid ""
 "Pièce trop volumineuse pour la visionneuse (taille : %(taille)s Mo ; "
@@ -1293,7 +1327,8 @@ msgid "Send me a sign-in code"
 msgstr ""
 
 #: templates/adequation/_consulter.html:1
-#: templates/recruitment/candidature_detail.html:223
+#: templates/recruitment/candidature_detail.html:222
+#: templates/recruitment/candidature_detail.html:243
 msgid "Consulter"
 msgstr ""
 
@@ -1364,93 +1399,98 @@ msgid ""
 msgstr ""
 
 #: templates/adequation/_section.html:60
+#, python-format
+msgid "Analyse faite sur une version du CV remplacée sur le site le %(d)s."
+msgstr ""
+
+#: templates/adequation/_section.html:63
 msgid ""
 "Analyse faite avec une version antérieure (prompt, pondérations ou "
 "lexiques) : relancez-la pour un résultat à jour."
 msgstr ""
 
-#: templates/adequation/_section.html:64
+#: templates/adequation/_section.html:67
 #, python-format
 msgid "%(s)s / 100"
 msgstr ""
 
-#: templates/adequation/_section.html:66
+#: templates/adequation/_section.html:69
 #, python-format
 msgid "Score %(s)s sur 100"
 msgstr ""
 
-#: templates/adequation/_section.html:67
+#: templates/adequation/_section.html:70
 #, python-format
 msgid "calculé sur %(n)s %% des critères applicables"
 msgstr ""
 
-#: templates/adequation/_section.html:70
+#: templates/adequation/_section.html:73
 msgid "Score non calculable"
 msgstr ""
 
-#: templates/adequation/_section.html:73
+#: templates/adequation/_section.html:76
 msgid "Score partiel : plusieurs critères sont à vérifier"
 msgstr ""
 
-#: templates/adequation/_section.html:76
+#: templates/adequation/_section.html:79
 msgid "Critères d’adéquation"
 msgstr ""
 
-#: templates/adequation/_section.html:81
+#: templates/adequation/_section.html:84
 #, python-format
 msgid "pondération %(p)s"
 msgstr ""
 
-#: templates/adequation/_section.html:85
+#: templates/adequation/_section.html:88
 #, python-format
 msgid "contribution %(c)s pt"
 msgstr ""
 
-#: templates/adequation/_section.html:90
+#: templates/adequation/_section.html:93
 #: templates/recruitment/candidature_detail.html:146
 msgid "Attendu"
 msgstr ""
 
-#: templates/adequation/_section.html:91
+#: templates/adequation/_section.html:94
 #: templates/recruitment/candidature_detail.html:147
 msgid "Constaté"
 msgstr ""
 
-#: templates/adequation/_section.html:92
+#: templates/adequation/_section.html:95
 msgid "Justification"
 msgstr ""
 
-#: templates/adequation/_section.html:102
+#: templates/adequation/_section.html:105
 msgid "souhaitée"
 msgstr ""
 
-#: templates/adequation/_section.html:103
+#: templates/adequation/_section.html:106
 msgid "exigence déduite de la fiche de poste"
 msgstr ""
 
-#: templates/adequation/_section.html:108
+#: templates/adequation/_section.html:111
 #: templates/recruitment/offre_detail.html:28
 msgid "Fiche de poste"
 msgstr ""
 
-#: templates/adequation/_section.html:121
+#: templates/adequation/_section.html:124
 msgid "Points forts"
 msgstr ""
 
-#: templates/adequation/_section.html:124
-#: templates/adequation/_section.html:132
+#: templates/adequation/_section.html:127
+#: templates/adequation/_section.html:135
 msgid "Exigence"
 msgstr ""
 
-#: templates/adequation/_section.html:129
+#: templates/adequation/_section.html:132
 msgid "Écarts"
 msgstr ""
 
-#: templates/adequation/_section.html:138
+#: templates/adequation/_section.html:141
 msgid "Questions d’entretien"
 msgstr ""
 
-#: templates/adequation/_section.html:144
+#: templates/adequation/_section.html:147
 #, python-format
 msgid "%(n)s élément écarté faute de source vérifiable."
 msgid_plural "%(n)s éléments écartés faute de source vérifiable."
@@ -1461,23 +1501,23 @@ msgstr[3] ""
 msgstr[4] ""
 msgstr[5] ""
 
-#: templates/adequation/_section.html:147
+#: templates/adequation/_section.html:150
 #, python-format
 msgid ""
 "Analyse du %(date)s, lancée par %(qui)s · modèle %(modele)s · prompt "
 "v%(prompt)s · pondérations v%(pond)s · calcul v%(calc)s · lexiques v%(lex)s"
 msgstr ""
 
-#: templates/adequation/_section.html:148
+#: templates/adequation/_section.html:151
 #, python-format
 msgid "CV pièce n° %(n)s"
 msgstr ""
 
-#: templates/adequation/_section.html:149
+#: templates/adequation/_section.html:152
 msgid "dates d’expérience : données déclarées"
 msgstr ""
 
-#: templates/adequation/_section.html:155
+#: templates/adequation/_section.html:158
 #, python-format
 msgid "%(n)s analyse précédente"
 msgid_plural "%(n)s analyses précédentes"
@@ -1488,15 +1528,15 @@ msgstr[3] ""
 msgstr[4] ""
 msgstr[5] ""
 
-#: templates/adequation/_section.html:161
+#: templates/adequation/_section.html:164
 msgid "pondérations"
 msgstr ""
 
-#: templates/adequation/_section.html:161
+#: templates/adequation/_section.html:164
 msgid "calcul"
 msgstr ""
 
-#: templates/adequation/_section.html:164
+#: templates/adequation/_section.html:167
 msgid "Les analyses plus anciennes ne sont pas affichées."
 msgstr ""
 
@@ -2343,13 +2383,11 @@ msgstr ""
 #: templates/recruitment/candidature_detail.html:79
 #: templates/recruitment/candidature_detail.html:80
 #: templates/recruitment/candidature_detail.html:105
-#: templates/recruitment/candidature_detail.html:191
 #: templates/recruitment/candidature_detail.html:192
 #: templates/recruitment/candidature_detail.html:193
 #: templates/recruitment/candidature_detail.html:194
 #: templates/recruitment/candidature_detail.html:195
 #: templates/recruitment/candidature_detail.html:196
-#: templates/recruitment/candidature_detail.html:197
 msgid "Non renseigné"
 msgstr ""
 
@@ -2974,7 +3012,7 @@ msgid "Pièce %(n)s sur %(total)s"
 msgstr ""
 
 #: templates/recruitment/_visionneuse.html:8
-#: templates/recruitment/candidature_detail.html:215
+#: templates/recruitment/candidature_detail.html:214
 msgid "anomalie"
 msgstr ""
 
@@ -2983,7 +3021,7 @@ msgid "Taille inconnue"
 msgstr ""
 
 #: templates/recruitment/_visionneuse.html:11
-#: templates/recruitment/candidature_detail.html:219
+#: templates/recruitment/candidature_detail.html:218
 msgid "reçue le"
 msgstr ""
 
@@ -3193,19 +3231,33 @@ msgstr ""
 msgid "Identité et contacts"
 msgstr ""
 
-#: templates/recruitment/candidature_detail.html:195
+#: templates/recruitment/candidature_detail.html:194
 msgid "Email"
 msgstr ""
 
-#: templates/recruitment/candidature_detail.html:228
+#: templates/recruitment/candidature_detail.html:227
 msgid "Aucune pièce reçue"
 msgstr ""
 
-#: templates/recruitment/candidature_detail.html:239
+#: templates/recruitment/candidature_detail.html:232
+msgid "Versions antérieures"
+msgstr ""
+
+#: templates/recruitment/candidature_detail.html:240
+#, python-format
+msgid "Version remplacée sur le site le %(date)s"
+msgstr ""
+
+#: templates/recruitment/candidature_detail.html:240
+#, python-format
+msgid "Pièce retirée du site le %(date)s"
+msgstr ""
+
+#: templates/recruitment/candidature_detail.html:258
 msgid "Consultations de ce dossier"
 msgstr ""
 
-#: templates/recruitment/candidature_detail.html:243
+#: templates/recruitment/candidature_detail.html:262
 msgid "Voir qui a consulté ce dossier"
 msgstr ""
 

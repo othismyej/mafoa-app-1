@@ -155,6 +155,11 @@ class Anomalie(models.Model):
         ECART_DECLARATION = "ecart_declaration", "Écart entre déclaration et pièce"
         # KAN-42 × KAN-41 : lecture automatique non aboutie (format, taille, pages non lues).
         PIECE_NON_LUE = "piece_non_lue", "Pièce non lue automatiquement"
+        # KAN-46, règle 46 : dossier modifié sur le site (superutilisateur) après son dépôt.
+        DOSSIER_MODIFIE_SOURCE = (
+            "dossier_modifie_source",
+            "Dossier modifié sur le site après son dépôt",
+        )
         AUTRE = "autre", "Autre"
 
     class Gravite(models.TextChoices):

@@ -19,10 +19,10 @@
 <header class="card card-accent mb-6">
   <div class="card-body flex flex-wrap items-start justify-between gap-6 sm:p-6">
     <div class="flex min-w-0 items-start gap-4">
-      <span class="hidden h-14 w-14 shrink-0 items-center justify-center rounded-full bg-ink-800 font-display text-lg font-semibold uppercase text-white sm:flex" aria-hidden="true">{{ candidat.prenom|first }}{{ candidat.nom|first }}</span>
+      <span class="hidden h-14 w-14 shrink-0 items-center justify-center rounded-full bg-ink-800 font-display text-lg font-semibold uppercase text-white sm:flex" aria-hidden="true">{{ candidat.initiales }}</span>
       <div class="min-w-0">
         <p class="page-eyebrow">{% blocktranslate with pk=c.pk %}Fiche candidature n° {{ pk }}{% endblocktranslate %}</p>
-        <h1 class="page-title">{{ candidat.nom|upper }} {{ candidat.prenom }}</h1>
+        <h1 class="page-title">{{ candidat.nom_affiche }}</h1>
         <p class="mt-1 text-sm text-ink-600">
           {% if c.poste_concours %}
             {{ c.poste_concours.concours.intitule }} · {{ c.poste_concours.concours.organisation }} ·
@@ -188,8 +188,7 @@
     <h2 id="titre-identite" class="section-title flex items-center gap-2">{% include "components/icon.html" with name="user" size="h-5 w-5 text-ink-500" %}{% translate "Identité et contacts" %}</h2>
   </div>
   <dl class="card-body dl-grid">
-    <dt>{% translate "Nom" %}</dt><dd>{{ candidat.nom|default:_("Non renseigné") }}</dd>
-    <dt>{% translate "Prénom" %}</dt><dd>{{ candidat.prenom|default:_("Non renseigné") }}</dd>
+    <dt>{% translate "Nom et prénom" %}</dt><dd>{{ candidat.nom_affiche }}</dd>
     <dt>{% translate "CIN" %}</dt><dd>{{ candidat.cin|default:_("Non renseigné") }}</dd>
     <dt>{% translate "Date de naissance" %}</dt><dd class="tabular-nums">{{ candidat.date_naissance|date:"d/m/Y"|default:_("Non renseigné") }}</dd>
     <dt>{% translate "Email" %}</dt><dd class="break-all">{{ candidat.email|default:_("Non renseigné") }}</dd>
@@ -226,6 +225,26 @@
   </ul>
   {% else %}
   <p class="text-sm text-ink-600">{% translate "Aucune pièce reçue" %}</p>
+  {% endif %}
+  {% if pieces_anterieures %}
+  {# KAN-46, règles 48-49 : versions remplacées, conservées et consultables, jamais supprimées. #}
+  <div class="mt-4 border-t border-ink-100 pt-4" data-pieces-anterieures>
+    <h3 class="text-sm font-semibold text-ink-800">{% translate "Versions antérieures" %}</h3>
+    <ul class="mt-2 divide-y divide-ink-100 text-sm">
+      {% for p in pieces_anterieures %}
+      <li class="flex items-start gap-3 py-3 last:pb-0" data-piece="{{ p.pk }}" data-piece-anterieure>
+        <div class="min-w-0 flex-1">
+          <span class="font-medium text-ink-900">{{ p.get_type_display }}</span>
+          <div class="truncate text-ink-700" title="{{ p.nom_fichier }}">— {{ p.nom_fichier }}</div>
+          <div class="meta">
+            {% if p.remplacee_le %}{% blocktranslate with date=p.remplacee_le|date:"d/m/Y" %}Version remplacée sur le site le {{ date }}{% endblocktranslate %}{% else %}{% blocktranslate with date=p.absente_du_site_le|date:"d/m/Y" %}Pièce retirée du site le {{ date }}{% endblocktranslate %}{% endif %}
+          </div>
+        </div>
+        <a href="{% url 'recruitment:piece_contenu' c.pk p.pk %}" target="_blank" rel="noopener" hx-get="{% url 'recruitment:piece_visionneuse' c.pk p.pk %}" hx-target="#visionneuse" class="btn-secondary btn-sm min-h-10 shrink-0" data-consulter="{{ p.pk }}">{% translate "Consulter" %}<span class="sr-only"> : {{ p.get_type_display }}</span></a>
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
   {% endif %}
   {# Visionneuse (KAN-12) : vide tant qu'aucune pièce n'est consultée (aucun appel à la source). #}
   <div id="visionneuse" aria-live="polite" data-kan12></div>

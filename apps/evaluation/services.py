@@ -44,7 +44,14 @@ def _parse_date(value) -> date | None:
 
 
 def profil_from_declared(data: dict) -> ProfilCandidat:
-    """Convertit ``Candidature.donnees_declarees`` en profil pour le moteur."""
+    """Convertit ``Candidature.donnees_declarees`` en profil pour le moteur.
+
+    KAN-46, règle 11 : quand la candidature porte son propre diplôme (``source =
+    "candidature"``, concours), seul ce diplôme est évalué ; les formations du profil (snapshot)
+    ne peuvent jamais rehausser le niveau ou la spécialité retenus.
+    """
+    formations = [d for d in (data.get("formation") or []) if isinstance(d, dict)]
+    de_la_candidature = [d for d in formations if d.get("source") == "candidature"]
     diplomes = [
         Diplome(
             intitule=d.get("intitule", ""),
@@ -52,7 +59,7 @@ def profil_from_declared(data: dict) -> ProfilCandidat:
             specialite=d.get("specialite", ""),
             annee_obtention=d.get("annee_obtention"),
         )
-        for d in data.get("formation", [])
+        for d in (de_la_candidature or formations)
     ]
     raw_exp = data.get("experiences")
     experiences = (
@@ -62,6 +69,9 @@ def profil_from_declared(data: dict) -> ProfilCandidat:
             Periode(
                 debut=_parse_date(e.get("debut")),
                 fin=_parse_date(e.get("fin")),
+                # KAN-46, règle 45 : une fin illisible (« fin_brut ») n'est jamais lue comme
+                # « en cours » : période non comptée, critère « à vérifier ».
+                fin_inconnue=bool(e.get("fin_brut")),
                 employeur=e.get("employeur", ""),
                 intitule=e.get("poste", ""),
             )

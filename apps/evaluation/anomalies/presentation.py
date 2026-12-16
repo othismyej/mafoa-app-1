@@ -20,6 +20,12 @@ CODE_LIBELLES = {
     ("plusieurs_postes_concours", "autre_compte"): gettext_noop(
         "Autre compte candidat dans le même concours"
     ),
+    ("plusieurs_postes_concours", "meme_compte"): gettext_noop(
+        "Même compte candidat à un autre poste du concours"
+    ),
+    ("dossier_modifie_source", "modifie"): gettext_noop(
+        "Dossier modifié sur le site après son dépôt"
+    ),
     ("doublon_candidat", "meme_offre"): gettext_noop("Autre compte candidat à la même offre"),
     ("doublon_candidat", "meme_cin"): gettext_noop("Autre compte candidat de même CIN"),
     ("doublon_candidat", "autre_compte"): gettext_noop("Autre compte candidat rapproché"),
@@ -65,6 +71,11 @@ CODE_LIBELLES = {
     ),
 }
 PIECE_MANQUANTE = gettext_noop("Pièce obligatoire manquante — %(piece)s")
+#: KAN-46, règle 50 : dossier absent ; pièce non trouvée parmi les documents du dossier lu.
+PIECE_MANQUANTE_DOSSIER = gettext_noop("Dossier de candidature absent")
+PIECE_MANQUANTE_SEGMENTS = gettext_noop(
+    "Pièce obligatoire non trouvée dans le dossier — %(piece)s (découpage automatique)"
+)
 CRITERES = {
     "email": gettext_noop("email"),
     "telephone": gettext_noop("téléphone"),
@@ -90,7 +101,14 @@ def libelle_code(a: Anomalie) -> str:
     if not a.code:
         return ""
     if a.type == "piece_manquante":
-        return _(PIECE_MANQUANTE) % {"piece": _(TYPES_PIECE.get(a.code, a.code))}
+        if a.code == "dossier":
+            return _(PIECE_MANQUANTE_DOSSIER)
+        modele = (
+            PIECE_MANQUANTE_SEGMENTS
+            if (a.details or {}).get("source") == "segments"
+            else PIECE_MANQUANTE
+        )
+        return _(modele) % {"piece": _(TYPES_PIECE.get(a.code, a.code))}
     libelle = CODE_LIBELLES.get((a.type, a.code))
     return _(libelle) if libelle else ""
 
@@ -100,9 +118,10 @@ _MOT = re.compile(r"\w+")
 
 
 def masquer_nom(texte: str, candidat) -> str:
-    """Masque, dans un extrait cité, chaque mot du nom ou du prénom du candidat (casse et
-    accents ignorés) : l'extrait relu depuis l'extraction peut citer le titulaire."""
-    mots = set(normalize_text(f"{candidat.nom or ''} {candidat.prenom or ''}").split())
+    """Masque, dans un extrait cité, chaque mot du nom complet, du nom ou du prénom du candidat
+    (casse et accents ignorés, KAN-46 règle 40) : l'extrait relu depuis l'extraction peut citer
+    le titulaire."""
+    mots = set(normalize_text(" ".join(candidat.mots_du_nom)).split())
     if not mots:
         return texte
     return _MOT.sub(lambda m: MASQUE if normalize_text(m.group(0)) in mots else m.group(0), texte)
@@ -129,6 +148,12 @@ def _sources(a: Anomalie, extraites=None, candidat=None) -> tuple[list[str], str
             _("Compte rapproché par : %(c)s")
             % {"c": ", ".join(_(CRITERES.get(c, c)) for c in details["criteres"])}
         )
+    elif source == "meme_compte":
+        sources.append(_("Candidatures du même compte"))
+    elif source == "segments":
+        sources.append(_("Documents trouvés dans le dossier lu (découpage automatique)"))
+    elif source == "synchronisation":
+        sources.append(_("Synchronisation avec le site"))
     elif source == "lecture":
         sources.append(_("Lecture automatique des pièces"))
     elif source == "extraction":

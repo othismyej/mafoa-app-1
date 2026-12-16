@@ -65,8 +65,8 @@ def colonnes() -> list[Colonne]:
         Colonne(_("N° de dossier"), 11, INT),
         Colonne(_("Poste"), 30),
         Colonne(_("Date de candidature"), 17, DATETIME),
-        Colonne(_("Nom"), 18),
-        Colonne(_("Prénom"), 18),
+        # KAN-46, règle 41 : une seule colonne, comme dans les exports du site.
+        Colonne(_("Nom et prénom"), 30),
         Colonne(_("CIN"), 12),
         Colonne(_("Date de naissance"), 13, DATE),
         # Contexte : sans lui, le catalogue français de Django traduit « Email » en « Courriel ».
@@ -84,6 +84,9 @@ def colonnes() -> list[Colonne]:
         Colonne(_("Verdict du moteur (pas une décision)"), 18, TEXT, "verdict"),
         Colonne(_("Date du verdict"), 17, DATETIME),
         Colonne(_("Version du moteur"), 10),
+        # KAN-46, règle 68 : la détection des retraits arrive au lot 3 ; d'ici là, la présence
+        # n'est pas vérifiée (« Non vérifiée »).
+        Colonne(_("Présence sur le site"), 14),
     ]
     libelles = {
         "niveau_etudes": _("Niveau d'études"),
@@ -280,8 +283,7 @@ def ligne_candidature(c: Candidature, poste: PosteConcours, ctx: Contexte) -> li
         c.pk,
         str(poste),
         _local(c.date_candidature),
-        candidat.nom,
-        candidat.prenom,
+        candidat.nom_affiche,
         candidat.cin,
         candidat.date_naissance,
         candidat.email,
@@ -298,6 +300,7 @@ def ligne_candidature(c: Candidature, poste: PosteConcours, ctx: Contexte) -> li
         verdict_label(verif.resultat if verif else None),
         _local(verif.created_at) if verif else None,
         verif.moteur_version if verif else "",
+        _("Non vérifiée"),
     ]
     for key in CRITERES_EXPORTES:
         d = criteres.get(key)

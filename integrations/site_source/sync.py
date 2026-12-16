@@ -29,12 +29,16 @@ from apps.recruitment.models import (
     ReferentielSite,
 )
 
-from . import identifiants, spontanees
+from . import correspondance, identifiants, spontanees
 from .base import SiteSource
 from .identifiants import IDENTIFIANT_INVALIDE
 
 #: Motif de refus d'un objet dont le parent (concours, poste, offre, candidat) a été refusé.
 PARENT_REFUSE = "parent_refuse"
+#: Deux candidatures du même compte au même poste (KAN-46, règle 30) : la seconde est refusée.
+DOUBLON_POSTE = "doublon_poste"
+#: Acteur des entrées d'audit écrites par la synchronisation.
+ACTEUR_SYNC = "synchronisation"
 #: Type de référentiel inconnu de l'application.
 REFERENTIEL_INCONNU = "referentiel_inconnu"
 
@@ -87,6 +91,15 @@ class SyncReport:
     publications: dict[str, int] = field(
         default_factory=lambda: {"importees": 0, "non_publiees": 0, "retirees": 0}
     )
+    # KAN-46, lot 2 (règles 46, 48 et 74) : CV remplacés (pièces marquées), dossiers modifiés à
+    # la source (identifiants internes des candidatures), moteur relancé.
+    cv_remplaces: int = 0
+    cv_remplaces_detail: list[int] = field(default_factory=list)
+    #: Anciennes pièces séparées (``-ancien-``, migration du lot 1) retirées du site : le site
+    #: ne connaît que le dossier unique ou le CV versionné (règles 47, 48 et 67).
+    pieces_anciennes_retirees: int = 0
+    dossiers_modifies_source: list[int] = field(default_factory=list)
+    eligibilite_relancee: list[int] = field(default_factory=list)
     #: Identifiants bruts refusés (jamais journalisés : un identifiant invalide peut contenir
     #: n'importe quoi), pour écarter les objets qui en dépendent.
     refuses_bruts: set = field(default_factory=set, repr=False)
@@ -112,6 +125,12 @@ class SyncReport:
             "objets_refuses_detail": self.objets_refuses[:MAX_IDS_AUDIT],
             "referentiels": self.referentiels,
             "publications": self.publications,
+            "cv_remplaces": self.cv_remplaces,
+            "cv_remplaces_detail": self.cv_remplaces_detail[:MAX_IDS_AUDIT],
+            "pieces_anciennes_retirees": self.pieces_anciennes_retirees,
+            "dossiers_modifies_source": len(self.dossiers_modifies_source),
+            "dossiers_modifies_source_detail": self.dossiers_modifies_source[:MAX_IDS_AUDIT],
+            "eligibilite_relancee": len(self.eligibilite_relancee),
         }
 
     def refuser(self, objet: str, source_id, motif: str) -> None:
@@ -248,6 +267,7 @@ def _valeurs_poste(p, refs: dict) -> dict:
             for e in etapes
         ],
         "types_diplome_acceptes": list(p.types_diplome_acceptes),
+        "documents_demandes": p.documents_demandes,
         **_valeurs_referentiels(p, refs),
     }
 
@@ -457,37 +477,14 @@ def sync_from_source(source: SiteSource, *, actor=None, compute_hashes: bool = T
             continue
         data = asdict(c)
         data.pop("source_id")
-        candidats[c.source_id] = _upsert(Candidat, report, c.source_id, now, **data)
+        # Règle 38 : sexe et région ne sont plus alimentés (vidés à chaque synchronisation).
+        candidats[c.source_id] = _upsert(
+            Candidat, report, c.source_id, now, **data, sexe="", region=""
+        )
 
-    candidatures = _sync_candidatures(source, report, now, candidats, postes, offres)
-    refusees = report.refuses_bruts
-
-    anciennes_empreintes = dict(Piece.objects.values_list("source_id", "sha256"))
-    for f in source.list_pieces():
-        if not _valide(report, identifiants.PIECE, f):
-            continue
-        if f.candidature_source_id in refusees:
-            # Pièce d'une candidature refusée (règle 12) : non importée, comptée.
-            report.pieces_ignorees.append(f.source_id)
-            continue
-        values = {
-            "candidature": candidatures[f.candidature_source_id],
-            "type": f.type,
-            "nom_fichier": f.nom_fichier,
-            "storage_key": f.storage_key,
-            "content_type": f.content_type,
-            "recue_le": f.recue_le,
-        }
-        if compute_hashes:
-            # Lecture à la demande : seule l'empreinte est conservée, pas le fichier.
-            content = source.read_piece(f.storage_key)
-            values["sha256"] = hashlib.sha256(content).hexdigest()
-            values["taille"] = len(content)
-        piece = _upsert(Piece, report, f.source_id, now, **values)
-        if f.source_id not in anciennes_empreintes or (
-            compute_hashes and anciennes_empreintes[f.source_id] != values["sha256"]
-        ):
-            report.pieces_nouvelles_ou_modifiees.append(piece.pk)
+    candidatures = _sync_candidatures(source, report, now, candidats, postes, offres, actor)
+    _sync_pieces(source, report, now, candidatures, compute_hashes)
+    _relancer_eligibilite(report, candidatures)
 
     # Lecture IA des pièces nouvelles ou modifiées, mise en file après validation (KAN-41).
     from apps.documents.lecture import lancer_apres_synchronisation
@@ -512,6 +509,110 @@ def sync_from_source(source: SiteSource, *, actor=None, compute_hashes: bool = T
         },
     )
     return report
+
+
+def _sync_pieces(source, report: SyncReport, now, candidatures: dict, compute_hashes: bool):
+    """Pièces (KAN-46, règles 47 à 49).
+
+    - nom **générique** (« Dossier de candidature.pdf », « CV.pdf ») : le nom du fichier au site
+      peut contenir la CIN, il n'est ni conservé, ni affiché, ni journalisé ;
+    - CV versionné : quand la source renvoie une nouvelle version du CV d'une candidature, la
+      précédente est marquée ``remplacee_le`` (jamais supprimée) ;
+    - seules les pièces **courantes** nouvelles ou modifiées sont lues par l'IA (KAN-41).
+    """
+    refusees = report.refuses_bruts
+    anciennes_empreintes = dict(Piece.objects.values_list("source_id", "sha256"))
+    cv_courants: dict[int, set[str]] = {}
+    for f in source.list_pieces():
+        if not _valide(report, identifiants.PIECE, f):
+            continue
+        if f.candidature_source_id in refusees or f.candidature_source_id not in candidatures:
+            # Pièce d'une candidature refusée (règle 12) : non importée, comptée.
+            report.pieces_ignorees.append(f.source_id)
+            continue
+        candidature = candidatures[f.candidature_source_id]
+        values = {
+            "candidature": candidature,
+            "type": f.type,
+            "nom_fichier": correspondance.nom_affiche_piece(f.type, f.nom_fichier),
+            "storage_key": f.storage_key,
+            "content_type": f.content_type,
+            "recue_le": f.recue_le,
+            "remplacee_le": None,
+        }
+        if compute_hashes:
+            # Lecture à la demande : seule l'empreinte est conservée, pas le fichier. La clé de
+            # stockage (qui peut contenir la CIN) n'apparaît jamais dans le message d'erreur.
+            try:
+                content = source.read_piece(f.storage_key)
+            except Exception as exc:  # noqa: BLE001 — erreur de la source, quelle qu'elle soit
+                raise SyncError(
+                    f"Pièce {f.source_id} : lecture impossible ({type(exc).__name__})."
+                ) from None
+            values["sha256"] = hashlib.sha256(content).hexdigest()
+            values["taille"] = len(content)
+        piece = _upsert(Piece, report, f.source_id, now, **values)
+        if f.type == Piece.Type.CV and f.source_id.startswith(f"{f.candidature_source_id}-cv-"):
+            cv_courants.setdefault(candidature.pk, set()).add(f.source_id)
+        if f.source_id not in anciennes_empreintes or (
+            compute_hashes and anciennes_empreintes[f.source_id] != values["sha256"]
+        ):
+            report.pieces_nouvelles_ou_modifiees.append(piece.pk)
+    # Règle 48 : versions précédentes du CV des candidatures dont la source a renvoyé le CV.
+    for candidature_id, courants in cv_courants.items():
+        source_id = next(s for s in courants).rsplit("-cv-", 1)[0]
+        remplacees = Piece.objects.filter(
+            candidature_id=candidature_id,
+            type=Piece.Type.CV,
+            source_id__startswith=f"{source_id}-cv-",
+            remplacee_le__isnull=True,
+        ).exclude(source_id__in=courants)
+        ids = list(remplacees.values_list("pk", flat=True))
+        if ids:
+            Piece.objects.filter(pk__in=ids).update(remplacee_le=now, source_synced_at=now)
+            report.cv_remplaces += len(ids)
+            report.cv_remplaces_detail.extend(ids)
+    # Règle 67, limitée aux anciennes pièces séparées (``-ancien-``, migration du lot 1) : le
+    # site ne les connaît plus ; elles sont marquées absentes (jamais supprimées) et ne sont
+    # plus courantes (règle 49).
+    report.pieces_anciennes_retirees += Piece.objects.filter(
+        candidature__in=list(candidatures.values()),
+        source_id__contains="-ancien-",
+        absente_du_site_le__isnull=True,
+    ).update(absente_du_site_le=now, source_synced_at=now)
+
+
+def _relancer_eligibilite(report: SyncReport, candidatures: dict) -> None:
+    """Règle 46 : après une modification à la source, le moteur est relancé pour une
+    candidature déjà évaluée **sans** décision humaine ; jamais après une décision."""
+    from apps.evaluation.models import Decision, VerificationEligibilite
+    from apps.evaluation.services import run_eligibility
+
+    ids = report.dossiers_modifies_source
+    if not ids:
+        return
+    decidees = set(
+        Decision.objects.filter(candidature_id__in=ids).values_list("candidature_id", flat=True)
+    )
+    evaluees = set(
+        VerificationEligibilite.objects.filter(candidature_id__in=ids).values_list(
+            "candidature_id", flat=True
+        )
+    )
+    par_pk = {c.pk: c for c in candidatures.values()}
+    for pk in ids:
+        c = par_pk.get(pk)
+        if c is None or pk in decidees or pk not in evaluees or c.est_spontanee:
+            continue
+        run_eligibility(c)
+        report.eligibilite_relancee.append(pk)
+
+
+def _diff_donnees(avant: dict, apres: dict) -> tuple[dict, dict]:
+    """Avant / après des seules clés modifiées des données déclarées (jamais l'identité)."""
+    avant, apres = avant or {}, apres or {}
+    cles = sorted(k for k in set(avant) | set(apres) if avant.get(k) != apres.get(k))
+    return {k: avant.get(k) for k in cles}, {k: apres.get(k) for k in cles}
 
 
 def _programmer_detection(source, report: SyncReport, candidature_ids, actor) -> None:
@@ -544,7 +645,9 @@ def _programmer_detection(source, report: SyncReport, candidature_ids, actor) ->
     report.detection = {"detection": "programmee", "run_id": run_id}
 
 
-def _sync_candidatures(source, report, now, candidats, postes, offres) -> dict[str, Candidature]:
+def _sync_candidatures(
+    source, report, now, candidats, postes, offres, actor=None
+) -> dict[str, Candidature]:
     """Import des candidatures (KAN-39, règles 11 à 16).
 
     - le type est explicite (ou déduit d'une cible, jamais « spontanée » par défaut) ; un DTO
@@ -553,15 +656,35 @@ def _sync_candidatures(source, report, now, candidats, postes, offres) -> dict[s
     - une cible inconnue fait échouer la synchronisation (comportement inchangé, règle 13) ;
     - le type, la cible et le statut d'une candidature existante ne sont jamais modifiés : un
       changement à la source est compté comme conflit (règle 14) ;
-    - les souhaits d'une candidature spontanée sont créés ou mis à jour (règle 15).
+    - les souhaits d'une candidature spontanée sont créés ou mis à jour (règle 15) ;
+    - KAN-46 : données illisibles (règle 45) et second dépôt du même compte au même poste
+      (règle 30) refusés sans faire échouer la synchronisation ; plusieurs postes d'un même
+      concours toujours importés (règle 31) ; modification à la source tracée (règle 46).
     """
+    from apps.evaluation.models import Decision
+
     dtos = list(source.list_candidatures())
     ids = [a.source_id for a in dtos if a.source_id]
     existantes = {c.source_id: c for c in Candidature.objects.filter(source_id__in=ids)}
+    # Dépôts déjà en base par (candidat, poste) : une requête (règle 30).
+    deja_par_poste = {
+        (cand, poste): sid
+        for cand, poste, sid in Candidature.objects.filter(
+            poste_concours__in=list(postes.values())
+        ).values_list("candidat_id", "poste_concours_id", "source_id")
+    }
+    decidees = set(
+        Decision.objects.filter(candidature__source_id__in=ids).values_list(
+            "candidature__source_id", flat=True
+        )
+    )
     result: dict[str, Candidature] = {}
     for a in dtos:
         if not identifiants.valider_source_id(identifiants.CANDIDATURE, a.source_id):
             report.refuser_candidature(a.source_id, IDENTIFIANT_INVALIDE)
+            continue
+        if a.refus or a.donnees_declarees is None:
+            report.refuser_candidature(a.source_id, a.refus or correspondance.DONNEES_ILLISIBLES)
             continue
         parents = {a.candidat_source_id, a.poste_source_id, a.offre_source_id} - {None, ""}
         if parents & report.refuses_bruts:
@@ -601,9 +724,17 @@ def _sync_candidatures(source, report, now, candidats, postes, offres) -> dict[s
             raise SyncError(
                 f"Candidature {a.source_id} : candidat {a.candidat_source_id} inconnu de la source."
             )
+        if poste is not None:
+            autre = deja_par_poste.setdefault((candidat.pk, poste.pk), a.source_id)
+            if autre != a.source_id:
+                report.refuser_candidature(a.source_id, DOUBLON_POSTE)
+                continue
 
         obj = existantes.get(a.source_id)
         created = obj is None
+        empreinte = a.empreinte_source or correspondance.empreinte_donnees(a.donnees_declarees)
+        modifiee = not created and bool(obj.empreinte_source) and obj.empreinte_source != empreinte
+        avant_donnees = obj.donnees_declarees if modifiee else None
         if created:
             obj = Candidature(source_id=a.source_id, type=type_, poste_concours=poste, offre=offre)
         elif (obj.type, obj.poste_concours_id, obj.offre_id) != (
@@ -617,7 +748,13 @@ def _sync_candidatures(source, report, now, candidats, postes, offres) -> dict[s
         obj.candidat = candidat
         obj.date_candidature = a.date_candidature
         obj.donnees_declarees = a.donnees_declarees
+        obj.empreinte_source = empreinte
         obj.source_synced_at = now
+        if modifiee:
+            # Règle 46 : le site reste la source ; la modification est signalée (anomalie
+            # ``dossier_modifie_source``), jamais le statut ni une décision.
+            obj.modifiee_source_le = now
+            obj.modifiee_source_apres_decision = a.source_id in decidees
         if created:
             obj.save()
         else:
@@ -626,10 +763,31 @@ def _sync_candidatures(source, report, now, candidats, postes, offres) -> dict[s
                     "candidat",
                     "date_candidature",
                     "donnees_declarees",
+                    "empreinte_source",
+                    "modifiee_source_le",
+                    "modifiee_source_apres_decision",
                     "source_synced_at",
                     "updated_at",
                 ]
             )
+        if modifiee:
+            avant, apres = _diff_donnees(avant_donnees, a.donnees_declarees)
+            log(
+                AuditAction.UPDATE,
+                actor=actor,
+                actor_repr="" if actor else ACTEUR_SYNC,
+                obj=obj,
+                object_repr=f"Candidature #{obj.pk}",
+                before={"donnees_declarees": avant},
+                after={"donnees_declarees": apres},
+                metadata={
+                    "operation": "dossier_modifie_source",
+                    "candidature_id": obj.pk,
+                    "source_id": obj.source_id,
+                    "apres_decision": obj.modifiee_source_apres_decision,
+                },
+            )
+            report.dossiers_modifies_source.append(obj.pk)
         report.count("Candidature", created)
         report.candidatures_par_type[obj.type]["created" if created else "updated"] += 1
 

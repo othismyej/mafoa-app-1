@@ -500,8 +500,8 @@ class MiniSource(SiteSource):
 
     def list_candidats(self, since=None):
         return [
-            CandidatDTO("U-1", "Hamdi", "Salma", "salma.mini@example.org", "0600000001", None, "ZZ1", "Agadir"),
-            CandidatDTO("U-2", "Berrada", "Anas", "anas.mini@example.org", "0600000002", None, "ZZ2", "Tanger"),
+            CandidatDTO("U-1", "Salma Hamdi", "salma.mini@example.org", "0600000001", None, "ZZ1", "Agadir"),
+            CandidatDTO("U-2", "Anas Berrada", "anas.mini@example.org", "0600000002", None, "ZZ2", "Tanger"),
         ]  # fmt: skip
 
     def list_candidatures(self, since=None):
@@ -726,11 +726,13 @@ def test_ca16_audit_sync_par_type_sans_donnee_personnelle():
     meta = entree.metadata
     assert meta["candidatures_par_type"]["spontanee"]["created"] == 6
     par_type = meta["candidatures_par_type"]
-    assert par_type["concours"]["created"] + par_type["offre"]["created"] == 52
+    # KAN-46 lot 2 : + 1 candidature de concours (même compte, second poste) et + 1 offre
+    # (même compte, même CV).
+    assert par_type["concours"]["created"] + par_type["offre"]["created"] == 54
     assert meta["refusees"] == 0 and meta["conflits_type"] == 0
     texte = json.dumps(meta, ensure_ascii=False) + entree.object_repr
     for c in source.list_candidats():
-        for valeur in (c.nom, c.email, c.telephone, c.cin):
+        for valeur in (c.nom_complet, c.email, c.telephone, c.cin):
             assert valeur not in texte
 
 
@@ -751,11 +753,20 @@ def test_ca17_six_spontanees_fictives():
 
 
 # Empreintes des candidats, candidatures et pièces existants (non spontanés) et des octets de
-# leurs PDF, calculées AVANT KAN-39 (même graine), avec les seuls champs qui existaient alors.
+# leurs PDF, avec les seuls champs qui existaient AVANT KAN-39 (même graine). KAN-46 lot 2 :
+# ``sexe`` et ``region`` ne sont plus importés (règle 40) ; empreintes recalculées sans eux, à
+# l'identique de la fixture précédente sur tous les autres champs et octets.
 EMPREINTES_AVANT_KAN39 = {
-    20260101: "4b0bff7d26dab6743c5403a922b757abc182fc7e3e7a140c74530676fd8b6086",
-    1234: "d3fd266dd0e9164ac4c91f5660e07fc066be165a76a73117fe570e7998a8d3da",
+    20260101: "ccc9a9e75e71a4df74ba510900994af83bc396d02f1fa5ab791ba1714b62f0e5",
+    1234: "580c1c0557feef5100aa02900b9842634dacd624f7bd2bd2d4d6a50fa1d1bbb6",
 }
+CHAMPS_CANDIDAT_AVANT = (
+    "source_id", "nom", "prenom", "email", "telephone", "date_naissance", "cin", "ville",
+)  # fmt: skip
+CHAMPS_PIECE_AVANT = (
+    "source_id", "candidature_source_id", "type", "nom_fichier", "storage_key", "content_type",
+    "recue_le", "taille", "sha256",
+)  # fmt: skip
 CHAMPS_CANDIDATURE_AVANT = (
     "source_id", "candidat_source_id", "date_candidature", "donnees_declarees",
     "poste_source_id", "offre_source_id",
@@ -768,9 +779,17 @@ def test_ca18_donnees_existantes_inchangees(seed):
     s = FixtureSource(seed=seed, identifiants_herites=True)
     anciennes = [a for a in s.list_candidatures() if not a.source_id.startswith("SP-")]
     legacy = {a.candidat_source_id for a in anciennes}
-    cands = [asdict(c) for c in s.list_candidats() if c.source_id in legacy]
+    cands = [
+        {k: asdict(c)[k] for k in CHAMPS_CANDIDAT_AVANT}
+        for c in s.list_candidats()
+        if c.source_id in legacy
+    ]
     apps_ = [{k: asdict(a)[k] for k in CHAMPS_CANDIDATURE_AVANT} for a in anciennes]
-    pieces = [asdict(p) for p in s.list_pieces() if not p.candidature_source_id.startswith("SP-")]
+    pieces = [
+        {k: v for k, v in asdict(p).items() if k in CHAMPS_PIECE_AVANT}
+        for p in s.list_pieces()
+        if not p.candidature_source_id.startswith("SP-")
+    ]
     pdfs = [hashlib.sha256(s.read_piece(p["storage_key"])).hexdigest() for p in pieces]
     blob = json.dumps([cands, apps_, pieces, pdfs], default=str, sort_keys=True, ensure_ascii=False)
     assert (len(cands), len(apps_), len(pieces)) == (52, 52, 200)
@@ -791,9 +810,9 @@ def test_ca19_variete_et_donnees_fictives():
         if p.candidature_source_id in sp:
             pieces.setdefault(p.candidature_source_id, []).append(p)
     types = {k: {p.type for p in v} for k, v in pieces.items()}
-    assert any(t == {"cv", "lettre"} for t in types.values())
-    assert any(t == {"cv"} for t in types.values())
-    assert any("cv" not in t for t in types.values())
+    # KAN-46, règle 48 : une spontanée porte au plus le CV courant du profil (aucune lettre).
+    assert all(t == {"cv"} for t in types.values())
+    assert set(sp) - set(pieces), "au moins une spontanée sans CV"
     souhaits = [a.souhaits for a in sp.values()]
     assert None in souhaits
     fonctions = {x.fonction_souhaitee for x in souhaits if x}
@@ -812,8 +831,6 @@ def test_ca19_variete_et_donnees_fictives():
         for p in liste:
             texte = _texte_pdf(s, p.storage_key)
             assert "DOCUMENT FICTIF" in texte
-            if p.type == "lettre":
-                assert "Candidature spontanée" in texte
 
 
 def test_ca20_generation_deterministe():

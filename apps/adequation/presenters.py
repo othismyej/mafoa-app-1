@@ -108,7 +108,7 @@ def fiche_context(candidature) -> dict:
     indépendant du nombre d'analyses (au plus ``HISTORIQUE + 1`` lues)."""
     analyses = list(
         AnalyseAdequation.objects.filter(candidature_id=candidature.pk)
-        .select_related("lance_par")
+        .select_related("lance_par", "cv_piece")
         .order_by("-created_at", "-id")[: HISTORIQUE + 3]
     )
     active = next((a for a in analyses if a.active), None)
@@ -134,6 +134,12 @@ def fiche_context(candidature) -> dict:
         else "",
         "adq_resultat": res,
         "adq_perimee": perimee,
+        # KAN-46, règle 52 : analyse faite sur une version du CV remplacée depuis sur le site.
+        "adq_cv_remplace_le": (
+            derniere.cv_piece.remplacee_le
+            if res is not None and derniere.cv_piece is not None
+            else None
+        ),
         "adq_version_anterieure": anterieure,
         "adq_precedentes": precedentes[:HISTORIQUE],
         "adq_precedentes_masquees": len(precedentes) > HISTORIQUE,

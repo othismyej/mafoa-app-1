@@ -464,7 +464,8 @@ def test_ca15_configuration_poste_et_concours(ref):
 def test_ca16_piece_autre_ne_remplace_rien(ref):
     c = candidature(Candidat.objects.create(nom="Autre", prenom="Seule"), ref.p2, ["autre"])
     detecter_tout()
-    assert sorted(a.code for a in anomalies(c, type="piece_manquante")) == ["cv", "diplome"]
+    # KAN-46, règle 50 : sans dossier ni pièce exigée, une seule anomalie « dossier ».
+    assert sorted(a.code for a in anomalies(c, type="piece_manquante")) == ["dossier"]
 
 
 def test_ca17_validation_et_admin(client, admin_user, ref):
@@ -925,10 +926,12 @@ def test_ca40_apres_synchronisation(django_capture_on_commit_callbacks):
         Anomalie.objects.filter(type__in=["plusieurs_postes_concours", "doublon_candidat"]).count()
         >= 4
     )
-    sans_diplome = Candidature.objects.filter(type="concours").exclude(pieces__type="diplome")
-    assert sans_diplome.exists()
-    for c in sans_diplome:
-        assert une(c, type="piece_manquante", code="diplome")
+    # KAN-46, règle 50 : un dossier unique, non encore lu par l'IA → contrôle non exécuté,
+    # aucune piece_manquante sur les candidatures de concours.
+    concours = Candidature.objects.filter(type="concours", pieces__type="dossier")
+    assert concours.exists()
+    assert not Anomalie.objects.filter(candidature__in=concours, type="piece_manquante")
+    assert report.detection["rapport"]["non_executes"]["pieces_obligatoires"] > 0
     sync = JournalAudit.objects.get(action=AuditAction.SYNC)
     assert sync.metadata["detection"] == "programmee"
     entree = JournalAudit.objects.get(action=AuditAction.DETECTION)
