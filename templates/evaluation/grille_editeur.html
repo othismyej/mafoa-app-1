@@ -80,8 +80,8 @@ pondérations est mis à jour en HTMX (fragment sans écriture).
 <div class="mt-6 flex flex-wrap items-center gap-3" data-actions-version>
   {% if grille.statut == "brouillon" %}
   <form method="post" action="{% url 'recruitment:grille_poste_activer' concours.pk poste.pk grille.pk %}">{% csrf_token %}<input type="hidden" name="revision" value="{{ grille.revision }}">
-    {% if confirmation %}<input type="hidden" name="confirmer" value="1">{% endif %}
-    <button type="submit" class="btn-secondary" data-action="activer">{% include "components/icon.html" with name="check" size="h-4 w-4" %}{% if confirmation %}{% translate "Confirmer l’activation" %}{% else %}{% translate "Activer cette version" %}{% endif %}</button></form>
+    {% if confirmation.code == "activation" %}<input type="hidden" name="confirmer" value="1">{% endif %}
+    <button type="submit" class="btn-secondary" data-action="activer">{% include "components/icon.html" with name="check" size="h-4 w-4" %}{% if confirmation.code == "activation" %}{% translate "Confirmer l’activation" %}{% else %}{% translate "Activer cette version" %}{% endif %}</button></form>
   {% elif brouillon %}
   <a class="btn-secondary" href="{% url 'recruitment:grille_poste' concours.pk poste.pk %}?version={{ brouillon.version }}" data-action="ouvrir-brouillon">{% blocktranslate with v=brouillon.version %}Ouvrir le brouillon v{{ v }}{% endblocktranslate %}</a>
   {% elif figee or grille.statut == "archivee" %}
@@ -97,7 +97,7 @@ pondérations est mis à jour en HTMX (fragment sans écriture).
 
 {% if confirmation %}
 <div class="mt-4" data-confirmation="{{ confirmation.code }}">{% include "components/alert.html" with message=confirmation.message tone="warning" role="alert" %}
-  {% if confirmation.code == "activation_scores" %}<p class="hint mt-2">{% translate "Sans confirmation, rien ne change : cliquez sur « Confirmer l’activation » pour poursuivre." %}</p>{% endif %}
+  {% if confirmation.code == "activation" %}<p class="hint mt-2">{% translate "Sans confirmation, rien ne change : cliquez sur « Confirmer l’activation » pour poursuivre." %}</p>{% endif %}
 </div>
 {% endif %}
 
@@ -114,11 +114,11 @@ pondérations est mis à jour en HTMX (fragment sans écriture).
     <p class="meta" dir="ltr"><span class="tabular-nums">{{ nb_criteres }} / {{ criteres_max }}</span> {% translate "critères" %}</p>
   </div>
 
-  {% if confirmation.code == "annee_diplome" %}
-  <fieldset class="rounded-card border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900" data-confirmation-annee>
+  {% if confirmation.code == "avertissements" %}
+  <fieldset class="rounded-card border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900" data-confirmation-avertissements>
     <legend class="sr-only">{% translate "Confirmation" %}</legend>
-    <label class="flex items-start gap-2"><input type="checkbox" name="confirmer_annee_diplome" value="1" class="mt-0.5 h-4 w-4 shrink-0 accent-brand-600">
-      <span>{% translate "J’ai vérifié cette exigence d’année de diplôme et je confirme l’enregistrement (la confirmation est inscrite au journal)." %}</span></label>
+    <label class="flex items-start gap-2"><input type="checkbox" name="confirmer_avertissements" value="1" class="mt-0.5 h-4 w-4 shrink-0 accent-brand-600">
+      <span>{% translate "J’ai vérifié ces exigences et je confirme l’enregistrement (la confirmation est inscrite au journal)." %}</span></label>
   </fieldset>
   {% endif %}
 
@@ -136,6 +136,7 @@ pondérations est mis à jour en HTMX (fragment sans écriture).
     </div>
     <div class="card-body space-y-4 text-sm">
       {% if c.e.conformite %}<div data-erreur-champ="conformite">{% include "components/alert.html" with message=c.e.conformite tone="warning" role="alert" %}</div>{% endif %}
+      {% for a in c.avertissements %}<p class="flex items-start gap-2 rounded-control bg-amber-50 px-3 py-2 text-xs text-amber-900" data-avertissement-critere>{% include "components/icon.html" with name="alert" size="mt-0.5 h-3.5 w-3.5 shrink-0" %}<span>{{ a }}</span></p>{% endfor %}
       <div class="grid gap-4 md:grid-cols-6">
         <div class="md:col-span-4">
           <label class="field-label" for="c{{ c.i }}-libelle">{% translate "Libellé" %}</label>
@@ -212,6 +213,7 @@ pondérations est mis à jour en HTMX (fragment sans écriture).
       <p class="meta"><span dir="ltr" class="tabular-nums">{% translate "Pondération" %} {{ c.s.ponderation }} · {% translate "Barème" %} {{ c.s.bareme_max }}</span></p>
     </div>
     <div class="card-body space-y-3 text-sm">
+      {% for a in c.avertissements %}<p class="flex items-start gap-2 rounded-control bg-amber-50 px-3 py-2 text-xs text-amber-900" data-avertissement-critere>{% include "components/icon.html" with name="alert" size="mt-0.5 h-3.5 w-3.5 shrink-0" %}<span>{{ a }}</span></p>{% endfor %}
       {% if c.s.description %}<p class="text-ink-800">{{ c.s.description }}</p>{% endif %}
       <p><span class="text-ink-600">{% translate "Sources attendues :" %}</span> {{ c.sources_libelles|join:", "|default:"—" }}</p>
       <ol class="space-y-1">{% for k, niveau in c.niveaux %}<li><span class="font-semibold tabular-nums" dir="ltr">{{ k }}</span> — <span class="font-medium">{{ niveau.libelle }}</span>{% if niveau.descripteur %} : <span class="text-ink-700">{{ niveau.descripteur }}</span>{% endif %}</li>{% endfor %}</ol>

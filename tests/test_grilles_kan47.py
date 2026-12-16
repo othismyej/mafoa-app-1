@@ -449,6 +449,34 @@ INTERDITS = [
     ("Nationalité marocaine", "la nationalité ou l’origine"),
     ("Pratique religieuse", "la religion"),
     ("En bonne santé", "la santé ou le handicap"),
+    # Complément g2 (relecture conformité B1) : formes propres à la personne.
+    ("Résidence dans la région Laâyoune-Sakia El Hamra", "la région ou l’origine géographique"),
+    ("Région du candidat", "la région ou l’origine géographique"),
+    ("Domicile à Laâyoune", "la région ou l’origine géographique"),
+    ("Candidat résidant à Laâyoune", "la région ou l’origine géographique"),
+    ("Natif de Laâyoune", "la région ou l’origine géographique"),
+    ("Fils de la région", "la région ou l’origine géographique"),
+    ("Candidat local", "la région ou l’origine géographique"),
+    ("Provenance géographique", "la région ou l’origine géographique"),
+    ("État civil", "la situation familiale ou matrimoniale"),
+    ("Statut matrimonial", "la situation familiale ou matrimoniale"),
+    ("Mobilité sans attaches", "la situation familiale ou matrimoniale"),
+    ("Taille minimale 1m75", "la photo ou l’apparence"),
+    ("Poids", "la photo ou l’apparence"),
+    ("Corpulence", "la photo ou l’apparence"),
+    ("Physique", "la photo ou l’apparence"),
+    ("Esthétique", "la photo ou l’apparence"),
+    ("Féminité", "le sexe ou le genre"),
+    ("Jeunesse du profil", "l’âge"),
+]
+ACCEPTES = [
+    "Gestion de projets régionaux",
+    "Expérience des collectivités territoriales",
+    "Licence en physique",
+    "Connaissance du contexte régional",
+    "Connaissances en santé publique",
+    "Interventions à domicile sur le réseau",
+    "Permis poids lourds",
 ]
 
 
@@ -488,6 +516,34 @@ def test_ca6_description_et_consignes_analysees(cs1, direction_user, champ):
         service.creer_modele(cs1, direction_user, saisis)
 
 
+@pytest.mark.parametrize("libelle", ACCEPTES)
+def test_ca6_expressions_metier_acceptees_sans_avertissement(cs1, direction_user, libelle):
+    saisis = k1_k4()
+    saisis[2].libelle = libelle
+    m = service.creer_modele(cs1, direction_user, saisis)
+    assert m.criteres.filter(libelle=libelle).exists()
+    assert not journal(refus="critere_non_autorise").exists()
+    assert "avertissements_confirmes" not in journal(AuditAction.CREATE).get().metadata
+
+
+@pytest.mark.parametrize(
+    "libelle",
+    ["Connaissance du tissu économique local", "Ancrage territorial", "Proximité des habitants"],
+)
+def test_ancrage_local_ambigu_avertissement_confirme(cs1, direction_user, libelle):
+    saisis = k1_k4()
+    saisis[2].libelle = libelle
+    with pytest.raises(ConfirmationRequise) as exc:
+        service.creer_modele(cs1, direction_user, saisis)
+    assert exc.value.data["avertissements"] == ["ancrage_local"]
+    assert "ancrage local ou régional" in exc.value.message
+    assert not GrilleEvaluation.objects.exists()
+    service.creer_modele(cs1, direction_user, saisis, confirmer_avertissements=True)
+    entree = journal(AuditAction.CREATE, operation="creation_modele").get()
+    assert entree.metadata["avertissements_confirmes"] == {"ancrage_local": ["k3"]}
+    assert entree.metadata["conformite_version"].endswith("+g2")
+
+
 def test_ca6_liste_blanche_sante_publique(cs1, direction_user):
     saisis = k1_k4()
     saisis[2].libelle = "Connaissances en santé publique"
@@ -504,15 +560,66 @@ def test_ca7_annee_de_diplome_exige_une_confirmation(cs1, direction_user):
     html = response.content.decode()
     assert response.status_code == 200
     assert "Exigence d’année de diplôme : possible critère d’âge indirect, à vérifier." in html
-    assert 'name="confirmer_annee_diplome"' in html
+    assert 'name="confirmer_avertissements"' in html
     assert not GrilleEvaluation.objects.exists()
     with pytest.raises(ConfirmationRequise):
         service.creer_modele(cs1, direction_user, saisis)
-    response = client.post(url_modele_enr(cs1), form_data(saisis, confirmer_annee_diplome="1"))
+    response = client.post(url_modele_enr(cs1), form_data(saisis, confirmer_avertissements="1"))
     assert response.status_code == 302
     entree = journal(AuditAction.CREATE, operation="creation_modele").get()
     assert entree.metadata["annee_diplome_confirmee"] is True
-    assert entree.metadata["criteres_annee_diplome"]
+    assert entree.metadata["criteres_annee_diplome"] == ["k1"]
+    # Avertissement rappelé en permanence sur l'écran de la grille.
+    html = client.get(url_modele(cs1)).content.decode()
+    assert "data-avertissement-critere" in html
+
+
+@pytest.mark.parametrize(
+    "libelle",
+    [
+        "Diplômé depuis moins de 5 ans",
+        "Lauréat après 2016",
+        "Diplôme récent (moins de 3 ans)",
+        "Année d'obtention du diplôme >= 2015",
+        "Master obtenu il y a moins de 5 ans",
+    ],
+)
+def test_ca7_formes_d_anciennete_de_diplome(cs1, direction_user, libelle):
+    saisis = k1_k4()
+    saisis[0].libelle = libelle
+    with pytest.raises(ConfirmationRequise) as exc:
+        service.creer_modele(cs1, direction_user, saisis)
+    assert exc.value.data["avertissements"] == ["annee_diplome"]
+
+
+@pytest.mark.parametrize(
+    "libelle", ["Master en hydraulique avec plus de 5 ans d'expérience", "Diplôme d'ingénieur"]
+)
+def test_ca7_diplome_sans_annee_sans_avertissement(cs1, direction_user, libelle):
+    saisis = k1_k4()
+    saisis[0].libelle = libelle
+    service.creer_modele(cs1, direction_user, saisis)
+
+
+def test_ca7_avertissement_rappele_a_l_activation(p1, modele, direction_user):
+    g = service.initialiser_poste(p1, direction_user, mode="vide")
+    saisis = k1_k4()
+    saisis[0].libelle = "Lauréat après 2016"
+    g = service.enregistrer(
+        g.pk, direction_user, saisis, revision=g.revision, confirmer_avertissements=True
+    )
+    client = logged(direction_user)
+    response = client.post(url_activer(g), {"revision": g.revision})
+    html = response.content.decode()
+    assert response.status_code == 200 and 'data-confirmation="activation"' in html
+    assert "Exigence d’année de diplôme" in html and "Confirmer l’activation" in html
+    g.refresh_from_db()
+    assert g.statut == G.BROUILLON
+    assert (
+        client.post(url_activer(g), {"revision": g.revision, "confirmer": "1"}).status_code == 302
+    )
+    activation = journal(AuditAction.UPDATE, operation="activation").get()
+    assert activation.metadata["avertissements_confirmes"] == {"annee_diplome": ["k1"]}
 
 
 # --------------------------------------------------------------------------------------
@@ -546,6 +653,24 @@ def test_ca8_modification_en_place_puis_gel(g1, p1, direction_user):
     html = logged(direction_user).get(url_poste(p1)).content.decode()
     assert "data-grille-form" not in html and "data-figee" in html
     assert "Modifier la grille" in html
+
+
+def test_ca8_bis_active_reste_activable(g1, direction_user):
+    """Relecture C1 : une version active modifiée en place garde une somme de 100 et au moins
+    un critère."""
+    saisis = [CritereSaisi.depuis(c) for c in g1.criteres.all()]
+    saisis.pop()  # 90
+    client = logged(direction_user)
+    response = client.post(url_enr(g1), form_data(saisis, revision=g1.revision))
+    assert response.status_code == 400
+    assert "Somme des pondérations : 90 / 100" in response.content.decode()
+    with pytest.raises(GrilleError) as exc:
+        service.enregistrer(g1.pk, direction_user, [], revision=g1.revision)
+    assert exc.value.code == "invalide"
+    assert any("au moins un critère" in e for e in exc.value.erreurs_grille)
+    g1.refresh_from_db()
+    assert g1.criteres.count() == 4 and g1.revision == 2
+    assert not journal(AuditAction.UPDATE, operation="modification").exists()
 
 
 def test_ca8_gel_meme_si_figee_le_absent(g1, p1, direction_user):
@@ -851,7 +976,8 @@ def test_grille_d_un_autre_poste_404_et_trace(cs1, p1, p2, modele, direction_use
     avant = nb_ecritures()
     response = logged(direction_user).post(url, form_data(k1_k4(), revision=g2.revision))
     assert response.status_code == 404
-    assert journal(AuditAction.UPDATE, refus="grille_hors_poste").exists()
+    refus = journal(AuditAction.ACCESS_DENIED, refus="grille_hors_poste").get()
+    assert refus.metadata["grille_id"] == g2.pk and refus.metadata["poste_id"] == p1.pk
     url = reverse("recruitment:grille_poste_activer", args=[cs1.pk, p1.pk, g2.pk])
     assert logged(direction_user).post(url, {"revision": g2.revision}).status_code == 404
     assert nb_ecritures() == avant
@@ -899,6 +1025,11 @@ def test_defense_en_profondeur_activation_refusee_si_non_conforme(p1, modele, di
     assert any("Grille non conforme" in e for e in exc.value.erreurs_grille)
     g.refresh_from_db()
     assert g.statut == G.BROUILLON
+    # Relecture S1 : refus journalisé à l'activation, catégorie seule.
+    refus = journal(AuditAction.UPDATE, refus="critere_non_autorise", operation="activation").get()
+    assert refus.metadata["categories"] == ["age"]
+    assert refus.metadata["conformite_version"].endswith("+g2")
+    assert "inférieur" not in str(refus.metadata)
 
 
 # --------------------------------------------------------------------------------------

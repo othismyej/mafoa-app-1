@@ -19,8 +19,8 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 from django.views.defaults import page_not_found
 
 from apps.accounts.permissions import DIRECTION_ROLES
-from apps.audit.models import AuditAction
-from apps.audit.services import log, role_required_logged
+from apps.audit.services import log_access_denied, role_required_logged
+from apps.evaluation import grille_conformite as conformite
 from apps.evaluation import grilles as service
 from apps.evaluation.grilles import ConfirmationRequise, CritereSaisi, GrilleError
 from apps.evaluation.models import GrilleEvaluation, SourceAttendue
@@ -140,6 +140,19 @@ def _criteres_affiches(saisis, erreurs: dict | None = None) -> list[dict]:
             "niveaux": list(enumerate(s.echelle)),
             "niveau_max": max(len(s.echelle) - 1, 0),
             "sources_libelles": [str(sources.get(x, x)) for x in s.sources],
+            # Avertissements rappelés en permanence (règle 10) : ancienneté de diplôme, ancrage
+            # local ou régional.
+            "avertissements": [
+                conformite.message_avertissement(code)
+                for code in conformite.avertissements_critere(
+                    {
+                        "libelle": s.libelle,
+                        "description": s.description,
+                        "consignes_ia": s.consignes_ia,
+                        "echelle": s.echelle,
+                    }
+                )
+            ],
         }
         for i, s in enumerate(saisis)
     ]
@@ -245,16 +258,13 @@ def _grille_du_poste(request, poste: PosteConcours, grille_pk: int):
     if grille is None:
         return None, page_not_found(request, Http404())
     if grille.poste_concours_id != poste.pk:
-        log(
-            AuditAction.UPDATE,
-            request=request,
+        log_access_denied(
+            request,
             object_repr=f"Poste #{poste.pk}",
-            metadata={
-                "refus": "grille_hors_poste",
-                "concours_id": poste.concours_id,
-                "poste_id": poste.pk,
-                "grille_id": grille_pk,
-            },
+            refus="grille_hors_poste",
+            concours_id=poste.concours_id,
+            poste_id=poste.pk,
+            grille_id=grille_pk,
         )
         return None, page_not_found(request, Http404())
     return grille, None
@@ -291,11 +301,11 @@ def grille_modele_enregistrer(request, concours_pk: int):
             )
         message = manipuler(saisis, action)
         return _page(request, _contexte(request, **base, saisis=saisis, message=message))
-    confirmer = request.POST.get("confirmer_annee_diplome") == "1"
+    confirmer = request.POST.get("confirmer_avertissements") == "1"
     try:
         if modele is None and revision is None:
             grille = service.creer_modele(
-                concours, request.user, saisis, confirmer_annee=confirmer, request=request
+                concours, request.user, saisis, confirmer_avertissements=confirmer, request=request
             )
         elif modele is None:
             raise service.conflit()
@@ -305,7 +315,7 @@ def grille_modele_enregistrer(request, concours_pk: int):
                 request.user,
                 saisis,
                 revision=revision,
-                confirmer_annee=confirmer,
+                confirmer_avertissements=confirmer,
                 request=request,
             )
     except ConfirmationRequise as exc:
@@ -474,7 +484,7 @@ def grille_poste_enregistrer(request, concours_pk: int, poste_pk: int, grille_pk
             request.user,
             saisis,
             revision=revision,
-            confirmer_annee=request.POST.get("confirmer_annee_diplome") == "1",
+            confirmer_avertissements=request.POST.get("confirmer_avertissements") == "1",
             request=request,
         )
     except ConfirmationRequise as exc:

@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-16 20:31+0000\n"
+"POT-Creation-Date: 2026-12-16 20:49+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -751,43 +751,56 @@ msgid ""
 "éligibles en lot, vous attestez les avoir examinés."
 msgstr ""
 
-#: apps/evaluation/grille_conformite.py:57
+#: apps/evaluation/grille_conformite.py:230
+#: templates/adequation/_section.html:19
+#: templates/recruitment/offre_detail.html:66
+msgid ""
+"Exigence d’année de diplôme : possible critère d’âge indirect, à vérifier."
+msgstr ""
+
+#: apps/evaluation/grille_conformite.py:233
+msgid ""
+"Référence à un ancrage local ou régional : possible critère d’origine "
+"géographique, à vérifier."
+msgstr ""
+
+#: apps/evaluation/grille_conformite.py:240
 msgid "le sexe ou le genre"
 msgstr ""
 
-#: apps/evaluation/grille_conformite.py:58
+#: apps/evaluation/grille_conformite.py:241
 msgid "l’âge"
 msgstr ""
 
-#: apps/evaluation/grille_conformite.py:59
+#: apps/evaluation/grille_conformite.py:242
 msgid "la région ou l’origine géographique"
 msgstr ""
 
-#: apps/evaluation/grille_conformite.py:60
+#: apps/evaluation/grille_conformite.py:243
 msgid "la nationalité ou l’origine"
 msgstr ""
 
-#: apps/evaluation/grille_conformite.py:61
+#: apps/evaluation/grille_conformite.py:244
 msgid "la situation familiale ou matrimoniale"
 msgstr ""
 
-#: apps/evaluation/grille_conformite.py:62
+#: apps/evaluation/grille_conformite.py:245
 msgid "la religion"
 msgstr ""
 
-#: apps/evaluation/grille_conformite.py:63
+#: apps/evaluation/grille_conformite.py:246
 msgid "la grossesse"
 msgstr ""
 
-#: apps/evaluation/grille_conformite.py:64
+#: apps/evaluation/grille_conformite.py:247
 msgid "la photo ou l’apparence"
 msgstr ""
 
-#: apps/evaluation/grille_conformite.py:65
+#: apps/evaluation/grille_conformite.py:248
 msgid "la santé ou le handicap"
 msgstr ""
 
-#: apps/evaluation/grille_conformite.py:109
+#: apps/evaluation/grille_conformite.py:333
 #, python-format
 msgid ""
 "Critère non autorisé : il fait référence à %(categorie)s (aucun critère "
@@ -804,75 +817,75 @@ msgstr ""
 msgid "La grille a été modifiée par un autre utilisateur : rechargez-la."
 msgstr ""
 
-#: apps/evaluation/grilles.py:221 apps/evaluation/grilles.py:316
+#: apps/evaluation/grilles.py:226 apps/evaluation/grilles.py:321
 #, python-format
 msgid "Une grille compte au plus %(max)d critères (%(n)d saisis)."
 msgstr ""
 
-#: apps/evaluation/grilles.py:228
+#: apps/evaluation/grilles.py:233
 #, python-format
 msgid "Le libellé est obligatoire (%(min)d à %(max)d caractères)."
 msgstr ""
 
-#: apps/evaluation/grilles.py:235
+#: apps/evaluation/grilles.py:240
 #, python-format
 msgid "Ce libellé est déjà utilisé par le critère n° %(n)d."
 msgstr ""
 
-#: apps/evaluation/grilles.py:242
+#: apps/evaluation/grilles.py:247
 #, python-format
 msgid "La description ne peut pas dépasser %(max)d caractères."
 msgstr ""
 
-#: apps/evaluation/grilles.py:247
+#: apps/evaluation/grilles.py:252
 #, python-format
 msgid "Les consignes ne peuvent pas dépasser %(max)d caractères."
 msgstr ""
 
-#: apps/evaluation/grilles.py:252
+#: apps/evaluation/grilles.py:257
 msgid "La pondération est un nombre supérieur à 0 et au plus 100."
 msgstr ""
 
-#: apps/evaluation/grilles.py:254
+#: apps/evaluation/grilles.py:259
 msgid "La pondération compte au plus 2 décimales."
 msgstr ""
 
-#: apps/evaluation/grilles.py:257
+#: apps/evaluation/grilles.py:262
 msgid "Le barème maximal est un nombre de 1 à 100."
 msgstr ""
 
-#: apps/evaluation/grilles.py:259
+#: apps/evaluation/grilles.py:264
 msgid "Le barème maximal compte au plus 2 décimales."
 msgstr ""
 
-#: apps/evaluation/grilles.py:262
+#: apps/evaluation/grilles.py:267
 #, python-format
 msgid "L’échelle compte de %(min)d à %(max)d niveaux."
 msgstr ""
 
-#: apps/evaluation/grilles.py:272
+#: apps/evaluation/grilles.py:277
 #, python-format
 msgid "Chaque niveau a un libellé (au plus %(max)d caractères)."
 msgstr ""
 
-#: apps/evaluation/grilles.py:278
+#: apps/evaluation/grilles.py:283
 #, python-format
 msgid "Un descripteur de niveau compte au plus %(max)d caractères."
 msgstr ""
 
-#: apps/evaluation/grilles.py:284
+#: apps/evaluation/grilles.py:289
 msgid "Choisissez au moins une source attendue."
 msgstr ""
 
-#: apps/evaluation/grilles.py:286
+#: apps/evaluation/grilles.py:291
 msgid "Source non autorisée : choisissez parmi la liste proposée."
 msgstr ""
 
-#: apps/evaluation/grilles.py:313
+#: apps/evaluation/grilles.py:318
 msgid "Ajoutez au moins un critère avant d’activer la grille."
 msgstr ""
 
-#: apps/evaluation/grilles.py:323
+#: apps/evaluation/grilles.py:328
 #, python-format
 msgid ""
 "Somme des pondérations : %(somme)s / 100. La somme doit valoir exactement "
@@ -883,65 +896,59 @@ msgstr ""
 msgid "La grille n’a pas été enregistrée : corrigez les champs signalés."
 msgstr ""
 
-#: apps/evaluation/grilles.py:475 templates/adequation/_section.html:19
-#: templates/recruitment/offre_detail.html:66
-msgid ""
-"Exigence d’année de diplôme : possible critère d’âge indirect, à vérifier."
-msgstr ""
-
-#: apps/evaluation/grilles.py:635
+#: apps/evaluation/grilles.py:686
 msgid "Version archivée : elle n’est plus modifiable."
 msgstr ""
 
-#: apps/evaluation/grilles.py:640
+#: apps/evaluation/grilles.py:691
 msgid ""
 "Version figée : des notations l’utilisent. Créez une nouvelle version avec « "
 "Modifier la grille »."
 msgstr ""
 
-#: apps/evaluation/grilles.py:680
+#: apps/evaluation/grilles.py:729
 msgid "Initialisation inconnue."
 msgstr ""
 
-#: apps/evaluation/grilles.py:691
+#: apps/evaluation/grilles.py:740
 msgid "Ce poste a déjà une grille : rien n’a été créé."
 msgstr ""
 
-#: apps/evaluation/grilles.py:702 apps/evaluation/grilles.py:754
-#: apps/evaluation/grilles.py:866
+#: apps/evaluation/grilles.py:751 apps/evaluation/grilles.py:801
+#: apps/evaluation/grilles.py:911
 msgid "Ce concours n’a pas de modèle de grille."
 msgstr ""
 
-#: apps/evaluation/grilles.py:770
+#: apps/evaluation/grilles.py:815
 msgid "Aucun poste à initialiser : tous les postes ont déjà une grille."
 msgstr ""
 
-#: apps/evaluation/grilles.py:846
+#: apps/evaluation/grilles.py:891
 msgid "Source de la nouvelle version inconnue."
 msgstr ""
 
-#: apps/evaluation/grilles.py:876
+#: apps/evaluation/grilles.py:920
 msgid "Ce poste n’a pas encore de grille : initialisez-la."
 msgstr ""
 
-#: apps/evaluation/grilles.py:920
+#: apps/evaluation/grilles.py:988
 msgid "Le modèle du concours ne s’active pas : il ne note rien."
 msgstr ""
 
-#: apps/evaluation/grilles.py:926
+#: apps/evaluation/grilles.py:992
 msgid "Seul un brouillon peut être activé."
 msgstr ""
 
-#: apps/evaluation/grilles.py:936
+#: apps/evaluation/grilles.py:1000
 #, python-format
 msgid "Grille non conforme : corrigez le critère « %(libelle)s »."
 msgstr ""
 
-#: apps/evaluation/grilles.py:941
+#: apps/evaluation/grilles.py:1005
 msgid "La grille ne peut pas être activée."
 msgstr ""
 
-#: apps/evaluation/grilles.py:956
+#: apps/evaluation/grilles.py:1024
 #, python-format
 msgid ""
 "%(n)d notation a été faite avec la version %(v)d : elle sera marquée périmée "
@@ -1260,51 +1267,51 @@ msgstr ""
 msgid "L’échelle compte au moins %(min)d niveaux."
 msgstr ""
 
-#: apps/recruitment/grille_views.py:326
+#: apps/recruitment/grille_views.py:332
 #, python-format
 msgid ""
 "Modèle enregistré (version %(v)d). Somme des pondérations : %(s)s / 100."
 msgstr ""
 
-#: apps/recruitment/grille_views.py:376
+#: apps/recruitment/grille_views.py:380
 #, python-format
 msgid ""
 "%(n)d grille(s) initialisée(s) en brouillon depuis le modèle (version %(v)d)."
 msgstr ""
 
-#: apps/recruitment/grille_views.py:424
+#: apps/recruitment/grille_views.py:428
 #, python-format
 msgid ""
 "Grille initialisée depuis le modèle du concours (version %(v)d) : brouillon "
 "v1."
 msgstr ""
 
-#: apps/recruitment/grille_views.py:428
+#: apps/recruitment/grille_views.py:432
 msgid "Grille vide créée : brouillon v1."
 msgstr ""
 
-#: apps/recruitment/grille_views.py:449
+#: apps/recruitment/grille_views.py:453
 #, python-format
 msgid "Nouvelle version créée : brouillon v%(v)d."
 msgstr ""
 
-#: apps/recruitment/grille_views.py:454
+#: apps/recruitment/grille_views.py:458
 #, python-format
 msgid "Un brouillon existe déjà (version %(v)d) : il a été ouvert."
 msgstr ""
 
-#: apps/recruitment/grille_views.py:495
+#: apps/recruitment/grille_views.py:499
 msgid "Grille enregistrée. Somme des pondérations : 100 / 100."
 msgstr ""
 
-#: apps/recruitment/grille_views.py:500
+#: apps/recruitment/grille_views.py:504
 #, python-format
 msgid ""
 "Grille enregistrée. Somme des pondérations : %(s)s / 100 : la grille ne "
 "pourra être activée qu’à 100."
 msgstr ""
 
-#: apps/recruitment/grille_views.py:529
+#: apps/recruitment/grille_views.py:533
 #, python-format
 msgid "Version %(v)d activée."
 msgstr ""
@@ -1583,7 +1590,7 @@ msgstr ""
 
 #: apps/recruitment/spontanee_views.py:33 apps/recruitment/views.py:145
 #: templates/dashboard/index.html:42
-#: templates/evaluation/grille_editeur.html:234
+#: templates/evaluation/grille_editeur.html:236
 #: templates/recruitment/_candidatures_filtres.html:16
 #: templates/recruitment/_offres_tableau.html:8
 #: templates/recruitment/_spontanees_filtres.html:16
@@ -2609,7 +2616,7 @@ msgid "Figée"
 msgstr ""
 
 #: templates/evaluation/grille_editeur.html:32
-#: templates/evaluation/grille_editeur.html:234
+#: templates/evaluation/grille_editeur.html:236
 msgid "Version"
 msgstr ""
 
@@ -2623,7 +2630,7 @@ msgid "Modèle du concours, version %(v)s"
 msgstr ""
 
 #: templates/evaluation/grille_editeur.html:35
-#: templates/evaluation/grille_editeur.html:234
+#: templates/evaluation/grille_editeur.html:236
 msgid "Activée le"
 msgstr ""
 
@@ -2723,8 +2730,8 @@ msgstr ""
 
 #: templates/evaluation/grille_editeur.html:121
 msgid ""
-"J’ai vérifié cette exigence d’année de diplôme et je confirme "
-"l’enregistrement (la confirmation est inscrite au journal)."
+"J’ai vérifié ces exigences et je confirme l’enregistrement (la confirmation "
+"est inscrite au journal)."
 msgstr ""
 
 #: templates/evaluation/grille_editeur.html:130
@@ -2744,125 +2751,125 @@ msgstr ""
 msgid "Retirer ce critère"
 msgstr ""
 
-#: templates/evaluation/grille_editeur.html:141
-#: templates/evaluation/grille_editeur.html:177
+#: templates/evaluation/grille_editeur.html:142
+#: templates/evaluation/grille_editeur.html:178
 msgid "Libellé"
 msgstr ""
 
-#: templates/evaluation/grille_editeur.html:146
-#: templates/evaluation/grille_editeur.html:212
+#: templates/evaluation/grille_editeur.html:147
+#: templates/evaluation/grille_editeur.html:213
 msgid "Pondération"
 msgstr ""
 
-#: templates/evaluation/grille_editeur.html:151
+#: templates/evaluation/grille_editeur.html:152
 msgid "Barème maximal"
 msgstr ""
 
-#: templates/evaluation/grille_editeur.html:157
+#: templates/evaluation/grille_editeur.html:158
 msgid "Description (affichée au jury et envoyée à l’IA)"
 msgstr ""
 
-#: templates/evaluation/grille_editeur.html:162
+#: templates/evaluation/grille_editeur.html:163
 msgid "Sources attendues"
 msgstr ""
 
-#: templates/evaluation/grille_editeur.html:169
+#: templates/evaluation/grille_editeur.html:170
 #, python-format
 msgid "Échelle (niveaux 0 à %(n)s)"
 msgstr ""
 
-#: templates/evaluation/grille_editeur.html:170
+#: templates/evaluation/grille_editeur.html:171
 msgid "Note d’un niveau k sur une échelle 0..n = k ÷ n × barème maximal."
 msgstr ""
 
-#: templates/evaluation/grille_editeur.html:176
+#: templates/evaluation/grille_editeur.html:177
 #, python-format
 msgid "Libellé du niveau %(k)s"
 msgstr ""
 
-#: templates/evaluation/grille_editeur.html:178
+#: templates/evaluation/grille_editeur.html:179
 #, python-format
 msgid "Descripteur du niveau %(k)s"
 msgstr ""
 
-#: templates/evaluation/grille_editeur.html:179
+#: templates/evaluation/grille_editeur.html:180
 msgid "Descripteur"
 msgstr ""
 
-#: templates/evaluation/grille_editeur.html:184
+#: templates/evaluation/grille_editeur.html:185
 msgid "Ajouter un niveau"
 msgstr ""
 
-#: templates/evaluation/grille_editeur.html:185
+#: templates/evaluation/grille_editeur.html:186
 msgid "Retirer le dernier niveau"
 msgstr ""
 
-#: templates/evaluation/grille_editeur.html:189
+#: templates/evaluation/grille_editeur.html:190
 msgid "Consignes pour l’IA (facultatives)"
 msgstr ""
 
-#: templates/evaluation/grille_editeur.html:196
+#: templates/evaluation/grille_editeur.html:197
 msgid "Aucun critère pour l’instant."
 msgstr ""
 
-#: templates/evaluation/grille_editeur.html:200
+#: templates/evaluation/grille_editeur.html:201
 msgid "Ajouter un critère"
 msgstr ""
 
-#: templates/evaluation/grille_editeur.html:200
+#: templates/evaluation/grille_editeur.html:201
 #, python-format
 msgid "Nombre maximal de critères atteint (%(n)s)."
 msgstr ""
 
-#: templates/evaluation/grille_editeur.html:201
+#: templates/evaluation/grille_editeur.html:202
 msgid "Enregistrer le modèle"
 msgstr ""
 
-#: templates/evaluation/grille_editeur.html:201
+#: templates/evaluation/grille_editeur.html:202
 msgid "Enregistrer le brouillon"
 msgstr ""
 
-#: templates/evaluation/grille_editeur.html:201
+#: templates/evaluation/grille_editeur.html:202
 msgid "Enregistrer la grille"
 msgstr ""
 
-#: templates/evaluation/grille_editeur.html:206
+#: templates/evaluation/grille_editeur.html:207
 msgid "Critères de la grille"
 msgstr ""
 
-#: templates/evaluation/grille_editeur.html:212
+#: templates/evaluation/grille_editeur.html:213
 msgid "Barème"
 msgstr ""
 
-#: templates/evaluation/grille_editeur.html:216
+#: templates/evaluation/grille_editeur.html:218
 msgid "Sources attendues :"
 msgstr ""
 
-#: templates/evaluation/grille_editeur.html:218
+#: templates/evaluation/grille_editeur.html:220
 msgid "Consignes pour l’IA :"
 msgstr ""
 
-#: templates/evaluation/grille_editeur.html:222
+#: templates/evaluation/grille_editeur.html:224
 msgid "Aucun critère."
 msgstr ""
 
-#: templates/evaluation/grille_editeur.html:230
+#: templates/evaluation/grille_editeur.html:232
 msgid "Historique des versions"
 msgstr ""
 
-#: templates/evaluation/grille_editeur.html:234
+#: templates/evaluation/grille_editeur.html:236
 msgid "Créée par"
 msgstr ""
 
-#: templates/evaluation/grille_editeur.html:234
+#: templates/evaluation/grille_editeur.html:236
 msgid "Créée le"
 msgstr ""
 
-#: templates/evaluation/grille_editeur.html:234
+#: templates/evaluation/grille_editeur.html:236
 msgid "Notations"
 msgstr ""
 
-#: templates/evaluation/grille_editeur.html:240
+#: templates/evaluation/grille_editeur.html:242
 msgid "figée"
 msgstr ""
 

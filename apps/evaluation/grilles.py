@@ -199,8 +199,13 @@ class Validation:
     erreurs_grille: list[str]
     #: Index des critères refusés pour une catégorie discriminante, et leurs catégories.
     categories: dict[int, list[str]]
-    #: Index des critères exigeant une année de diplôme (avertissement, règle 10).
-    annee_diplome: list[int]
+    #: Avertissements à confirmer par critère (règle 10) : ``{index: [code]}`` avec les codes
+    #: ``annee_diplome`` et ``ancrage_local``.
+    avertissements: dict[int, list[str]]
+
+    @property
+    def annee_diplome(self) -> list[int]:
+        return [i for i, codes in self.avertissements.items() if "annee_diplome" in codes]
 
     @property
     def valide(self) -> bool:
@@ -213,7 +218,7 @@ def valider(saisis: Sequence[CritereSaisi]) -> Validation:
     erreurs: dict[int, dict[str, str]] = {}
     erreurs_grille: list[str] = []
     categories: dict[int, list[str]] = {}
-    annee: list[int] = []
+    avertissements: dict[int, list[str]] = {}
     propres: list[dict] = []
     vus: dict[str, int] = {}
     if len(saisis) > criteres_max():
@@ -298,12 +303,12 @@ def valider(saisis: Sequence[CritereSaisi]) -> Validation:
         if cats:
             categories[i] = cats
             e["conformite"] = conformite.message_refus(cats)
-        elif conformite.annee_diplome_critere(propre):
-            annee.append(i)
+        elif codes := conformite.avertissements_critere(propre):
+            avertissements[i] = codes
         if e:
             erreurs[i] = e
         propres.append(propre)
-    return Validation(propres, erreurs, erreurs_grille, categories, annee)
+    return Validation(propres, erreurs, erreurs_grille, categories, avertissements)
 
 
 def erreurs_activation(criteres: Sequence[dict]) -> list[str]:
@@ -445,46 +450,91 @@ def _valider_ou_refuser(
     request,
     contexte: dict,
     object_repr: str,
-    confirmer_annee: bool,
+    confirmer_avertissements: bool,
+    exiger_activable: bool = False,
 ) -> Validation:
     v = valider(saisis)
     if v.categories:
-        # Refus journalisé avec la **catégorie seule**, jamais le texte saisi (règle 9).
-        log(
-            AuditAction.UPDATE,
-            actor=acteur,
-            request=request,
-            object_repr=object_repr,
-            metadata={
-                **contexte,
-                "refus": "critere_non_autorise",
-                "categories": sorted({c for cats in v.categories.values() for c in cats}),
-                "conformite_version": conformite.CONFORMITE_VERSION,
-            },
+        journaliser_non_conformite(
+            v, acteur=acteur, request=request, contexte=contexte, object_repr=object_repr
         )
-    if not v.valide:
+    erreurs_grille = list(v.erreurs_grille)
+    if exiger_activable:
+        # Version active modifiée en place : elle doit rester activable (règle 8).
+        erreurs_grille += [e for e in erreurs_activation(v.criteres) if e not in erreurs_grille]
+    if v.erreurs or erreurs_grille:
         raise GrilleError(
             _("La grille n’a pas été enregistrée : corrigez les champs signalés."),
             "invalide",
             erreurs=v.erreurs,
-            erreurs_grille=v.erreurs_grille,
+            erreurs_grille=erreurs_grille,
         )
-    if v.annee_diplome and not confirmer_annee:
-        raise ConfirmationRequise(
-            "annee_diplome",
-            _("Exigence d’année de diplôme : possible critère d’âge indirect, à vérifier."),
-            criteres=v.annee_diplome,
-        )
+    if v.avertissements and not confirmer_avertissements:
+        raise confirmation_avertissements(v)
     return v
 
 
-def _annee_metadata(v: Validation) -> dict:
-    if not v.annee_diplome:
+def journaliser_non_conformite(v: Validation, *, acteur, request, contexte, object_repr):
+    """Refus journalisé avec la **catégorie seule**, jamais le texte saisi (règle 9)."""
+    log(
+        AuditAction.UPDATE,
+        actor=acteur,
+        request=request,
+        object_repr=object_repr,
+        metadata={
+            **contexte,
+            "refus": "critere_non_autorise",
+            "categories": sorted({c for cats in v.categories.values() for c in cats}),
+            "conformite_version": conformite.CONFORMITE_VERSION,
+        },
+    )
+
+
+def _codes_avertissement(v: Validation) -> list[str]:
+    return [
+        c
+        for c in ("annee_diplome", "ancrage_local")
+        if any(c in codes for codes in v.avertissements.values())
+    ]
+
+
+def confirmation_avertissements(v: Validation, **data) -> ConfirmationRequise:
+    codes = _codes_avertissement(v)
+    return ConfirmationRequise(
+        "avertissements",
+        " ".join(conformite.message_avertissement(c) for c in codes),
+        avertissements=codes,
+        messages=[conformite.message_avertissement(c) for c in codes],
+        criteres=sorted(v.avertissements),
+        **data,
+    )
+
+
+def _avertissements_metadata(v: Validation, grille: GrilleEvaluation | None = None) -> dict:
+    """Avertissements confirmés, par code de critère (codes de la grille enregistrée : les
+    critères sont écrits dans l'ordre de la saisie)."""
+    if not v.avertissements:
         return {}
-    return {
-        "annee_diplome_confirmee": True,
-        "criteres_annee_diplome": [v.criteres[i]["code"] or f"#{i + 1}" for i in v.annee_diplome],
+    if grille is not None:
+        codes_grille = list(grille.criteres.order_by("ordre", "id").values_list("code", flat=True))
+        for i, code in enumerate(codes_grille):
+            if i < len(v.criteres):
+                v.criteres[i]["code"] = code
+    data = {
+        "avertissements_confirmes": {
+            code: [
+                v.criteres[i]["code"] or f"#{i + 1}"
+                for i, codes in sorted(v.avertissements.items())
+                if code in codes
+            ]
+            for code in _codes_avertissement(v)
+        },
+        "conformite_version": conformite.CONFORMITE_VERSION,
     }
+    if v.annee_diplome:
+        data["annee_diplome_confirmee"] = True
+        data["criteres_annee_diplome"] = data["avertissements_confirmes"]["annee_diplome"]
+    return data
 
 
 def _verrouiller_grille(grille_id: int) -> GrilleEvaluation:
@@ -526,7 +576,7 @@ def creer_modele(
     acteur,
     saisis: Sequence[CritereSaisi],
     *,
-    confirmer_annee: bool = False,
+    confirmer_avertissements: bool = False,
     request=None,
 ) -> GrilleEvaluation:
     """Crée le modèle de grille du concours (version 1). Refusé s'il existe déjà."""
@@ -539,7 +589,7 @@ def creer_modele(
         request=request,
         contexte=contexte,
         object_repr=f"Concours #{concours.pk}",
-        confirmer_annee=confirmer_annee,
+        confirmer_avertissements=confirmer_avertissements,
     )
     with transaction.atomic():
         c = Concours.objects.select_for_update().get(pk=concours.pk)
@@ -563,7 +613,7 @@ def creer_modele(
             request=request,
             object_repr=_repr(grille),
             after=serialiser(grille),
-            metadata=_metadata(grille, "creation_modele", **_annee_metadata(v)),
+            metadata=_metadata(grille, "creation_modele", **_avertissements_metadata(v, grille)),
         )
     return grille
 
@@ -583,7 +633,7 @@ def enregistrer(
     saisis: Sequence[CritereSaisi],
     *,
     revision: int | None,
-    confirmer_annee: bool = False,
+    confirmer_avertissements: bool = False,
     request=None,
 ) -> GrilleEvaluation:
     """Enregistre les critères d'une grille : modèle (version + 1) ou version de poste
@@ -602,7 +652,8 @@ def enregistrer(
         request=request,
         contexte=_metadata(grille, "modification"),
         object_repr=_repr(grille),
-        confirmer_annee=confirmer_annee,
+        confirmer_avertissements=confirmer_avertissements,
+        exiger_activable=grille.statut == G.ACTIVE,
     )
     with transaction.atomic():
         grille = _verrouiller_grille(grille_id)
@@ -622,7 +673,7 @@ def enregistrer(
             object_repr=_repr(grille),
             before=avant,
             after=serialiser(grille),
-            metadata=_metadata(grille, operation, **_annee_metadata(v)),
+            metadata=_metadata(grille, operation, **_avertissements_metadata(v, grille)),
         )
     return grille
 
@@ -904,45 +955,71 @@ def activer(
     request=None,
 ) -> GrilleEvaluation:
     """Active un brouillon valide (règles 8 à 12) ; la version active précédente passe
-    ``archivee`` dans la même transaction. Si des notations utilisent la version précédente,
-    une confirmation est exigée (règle 18)."""
-    with transaction.atomic():
-        grille = _verrouiller_grille(grille_id)
-        if grille.est_modele:
-            raise GrilleError(
-                _("Le modèle du concours ne s’active pas : il ne note rien."), "modele"
-            )
-        if concours_termine(_concours_de(grille)):
-            raise refus_concours_termine()
-        if grille.statut != G.BROUILLON:
-            raise GrilleError(_("Seul un brouillon peut être activé."), "pas_brouillon", status=409)
-        if revision is None or revision != grille.revision:
-            raise conflit()
-        criteres = list(grille.criteres.order_by("ordre", "id"))
-        v = valider([CritereSaisi.depuis(c) for c in criteres])
-        erreurs_grille = v.erreurs_grille + erreurs_activation(v.criteres)
-        if v.categories:
-            for i in v.categories:
-                erreurs_grille.append(
-                    _("Grille non conforme : corrigez le critère « %(libelle)s ».")
-                    % {"libelle": criteres[i].libelle}
-                )
-        if v.erreurs or erreurs_grille:
-            raise GrilleError(
-                _("La grille ne peut pas être activée."),
-                "activation_impossible",
-                erreurs=v.erreurs,
-                erreurs_grille=erreurs_grille,
-            )
-        precedente = (
-            GrilleEvaluation.objects.select_for_update()
-            .filter(poste_concours_id=grille.poste_concours_id, statut=G.ACTIVE)
-            .first()
+    ``archivee`` dans la même transaction. Une confirmation est exigée si des notations utilisent
+    la version précédente (règle 18) ou si un critère porte un avertissement (règle 10, rappelé
+    à l'activation). Un refus pour non-conformité est journalisé (catégories seules), hors de la
+    transaction annulée."""
+    non_conforme: tuple[Validation, GrilleEvaluation] | None = None
+    try:
+        with transaction.atomic():
+            return _activer(grille_id, acteur, revision, confirmer, request)
+    except _NonConforme as exc:
+        non_conforme = (exc.validation, exc.grille)
+        erreur = exc.erreur
+    v, grille = non_conforme
+    journaliser_non_conformite(
+        v,
+        acteur=acteur,
+        request=request,
+        contexte=_metadata(grille, "activation"),
+        object_repr=_repr(grille),
+    )
+    raise erreur
+
+
+class _NonConforme(Exception):
+    def __init__(self, validation, grille, erreur):
+        self.validation, self.grille, self.erreur = validation, grille, erreur
+
+
+def _activer(grille_id, acteur, revision, confirmer, request) -> GrilleEvaluation:
+    grille = _verrouiller_grille(grille_id)
+    if grille.est_modele:
+        raise GrilleError(_("Le modèle du concours ne s’active pas : il ne note rien."), "modele")
+    if concours_termine(_concours_de(grille)):
+        raise refus_concours_termine()
+    if grille.statut != G.BROUILLON:
+        raise GrilleError(_("Seul un brouillon peut être activé."), "pas_brouillon", status=409)
+    if revision is None or revision != grille.revision:
+        raise conflit()
+    criteres = list(grille.criteres.order_by("ordre", "id"))
+    v = valider([CritereSaisi.depuis(c) for c in criteres])
+    erreurs_grille = v.erreurs_grille + erreurs_activation(v.criteres)
+    for i in v.categories:
+        erreurs_grille.append(
+            _("Grille non conforme : corrigez le critère « %(libelle)s ».")
+            % {"libelle": criteres[i].libelle}
         )
-        nb_scores = precedente.scores.count() if precedente else 0
-        if nb_scores and not confirmer:
-            raise ConfirmationRequise(
-                "activation_scores",
+    if v.erreurs or erreurs_grille:
+        erreur = GrilleError(
+            _("La grille ne peut pas être activée."),
+            "activation_impossible",
+            erreurs=v.erreurs,
+            erreurs_grille=erreurs_grille,
+        )
+        if v.categories:
+            raise _NonConforme(v, grille, erreur)
+        raise erreur
+    precedente = (
+        GrilleEvaluation.objects.select_for_update()
+        .filter(poste_concours_id=grille.poste_concours_id, statut=G.ACTIVE)
+        .first()
+    )
+    nb_scores = precedente.scores.count() if precedente else 0
+    if (nb_scores or v.avertissements) and not confirmer:
+        messages = []
+        if nb_scores:
+            messages.append(
                 ngettext(
                     "%(n)d notation a été faite avec la version %(v)d : elle sera marquée "
                     "périmée et ne sera pas relancée automatiquement.",
@@ -950,51 +1027,59 @@ def activer(
                     "marquées périmées et ne seront pas relancées automatiquement.",
                     nb_scores,
                 )
-                % {"n": nb_scores, "v": precedente.version},
-                nb_scores=nb_scores,
-                version=precedente.version,
+                % {"n": nb_scores, "v": precedente.version}
             )
-        maintenant = timezone.now()
-        if precedente is not None:
-            avant_prec = serialiser(precedente)
-            precedente.statut = G.ARCHIVEE
-            precedente.revision += 1
-            precedente.save(update_fields=["statut", "revision", "modifiee_le"])
-            log(
-                AuditAction.UPDATE,
-                actor=acteur,
-                obj=precedente,
-                request=request,
-                object_repr=_repr(precedente),
-                before=avant_prec,
-                after=serialiser(precedente),
-                metadata=_metadata(
-                    precedente, "archivage", remplacee_par=grille.pk, nb_scores=nb_scores
-                ),
-            )
-        avant = serialiser(grille)
-        grille.statut = G.ACTIVE
-        grille.activee_par = acteur
-        grille.activee_le = maintenant
-        grille.revision += 1
-        grille.save(
-            update_fields=["statut", "activee_par", "activee_le", "revision", "modifiee_le"]
+        if v.avertissements:
+            messages += [conformite.message_avertissement(c) for c in _codes_avertissement(v)]
+        raise ConfirmationRequise(
+            "activation",
+            " ".join(str(m) for m in messages),
+            messages=messages,
+            nb_scores=nb_scores,
+            version=precedente.version if precedente else None,
+            avertissements=_codes_avertissement(v),
+            criteres=sorted(v.avertissements),
         )
+    maintenant = timezone.now()
+    if precedente is not None:
+        avant_prec = serialiser(precedente)
+        precedente.statut = G.ARCHIVEE
+        precedente.revision += 1
+        precedente.save(update_fields=["statut", "revision", "modifiee_le"])
         log(
             AuditAction.UPDATE,
             actor=acteur,
-            obj=grille,
+            obj=precedente,
             request=request,
-            object_repr=_repr(grille),
-            before=avant,
-            after=serialiser(grille),
+            object_repr=_repr(precedente),
+            before=avant_prec,
+            after=serialiser(precedente),
             metadata=_metadata(
-                grille,
-                "activation",
-                version_archivee=precedente.version if precedente else None,
-                confirmation_scores=bool(nb_scores) or None,
+                precedente, "archivage", remplacee_par=grille.pk, nb_scores=nb_scores
             ),
         )
+    avant = serialiser(grille)
+    grille.statut = G.ACTIVE
+    grille.activee_par = acteur
+    grille.activee_le = maintenant
+    grille.revision += 1
+    grille.save(update_fields=["statut", "activee_par", "activee_le", "revision", "modifiee_le"])
+    log(
+        AuditAction.UPDATE,
+        actor=acteur,
+        obj=grille,
+        request=request,
+        object_repr=_repr(grille),
+        before=avant,
+        after=serialiser(grille),
+        metadata=_metadata(
+            grille,
+            "activation",
+            version_archivee=precedente.version if precedente else None,
+            confirmation_scores=bool(nb_scores) or None,
+            **_avertissements_metadata(v),
+        ),
+    )
     return grille
 
 
