@@ -162,6 +162,7 @@ def anomalie_accepter_empreinte(request, pk: int, anomalie_pk: int):
             motif,
             request.POST.get("confirmation"),
             request,
+            empreinte_formulaire=request.POST.get("empreinte"),
         )
     except acceptation_empreinte.AcceptationError as exc:
         # Refus tracé sans écriture métier (règle 12) ; réponse renvoyée, jamais levée.

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from datetime import UTC, datetime
 from unittest import mock
 
@@ -131,8 +132,18 @@ def url(candidature, anomalie) -> str:
     return reverse("recruitment:anomalie_accepter_empreinte", args=[candidature.pk, anomalie.pk])
 
 
-def envoyer(client, candidature, anomalie, motif=MOTIF, confirmation="1", **extra):
+_DU_FORMULAIRE = object()
+
+
+def envoyer(
+    client, candidature, anomalie, motif=MOTIF, confirmation="1", empreinte=_DU_FORMULAIRE, **extra
+):
+    """Envoi du formulaire ; l'empreinte cachée est, par défaut, celle que la fiche affiche."""
+    if empreinte is _DU_FORMULAIRE:
+        empreinte = pieces_service.empreinte_constatee(anomalie) or ""
     data = {"motif": motif}
+    if empreinte is not None:
+        data["empreinte"] = empreinte
     if confirmation is not None:
         data["confirmation"] = confirmation
     return client.post(url(candidature, anomalie), data, **extra)
@@ -649,3 +660,166 @@ def test_libelles_dans_le_catalogue_arabe():
         "Une décision existe déjà : elle n’est pas modifiée.",
     ):
         assert f'msgid "{msgid}"' in catalogue, msgid
+
+
+# --------------------------------------------------------------------------------------
+# Relecture conformité : dédoublonnage, constat périmé, empreinte du formulaire, badge
+# --------------------------------------------------------------------------------------
+
+V_A = b"%PDF-1.4\n% version A fictive\n%%EOF\n"
+V_B = b"%PDF-1.4\n% version B fictive\n%%EOF\n"
+SHA_A = hashlib.sha256(V_A).hexdigest()
+SHA_B = hashlib.sha256(V_B).hexdigest()
+
+
+def _constater(piece, content) -> Anomalie | None:
+    """Constat tel que la visionneuse ou la lecture IA le font."""
+    piece.refresh_from_db()
+    controle = pieces_service.controler_empreinte(piece, content)
+    assert controle.statut == "differente"
+    return pieces_service.signaler_empreinte_differente(piece, controle, None)
+
+
+def _ouvertes(piece):
+    return Anomalie.objects.filter(
+        piece=piece, type=Anomalie.Type.EMPREINTE_DIFFERENTE, resolue=False
+    )
+
+
+def test_sequence_a_b_a_b_cree_toujours_une_anomalie_ouverte(
+    client, direction_user, db, source, file_ia
+):
+    candidature, piece = _dossier()
+    Piece.objects.filter(pk=piece.pk).update(sha256=SHA_A, taille=len(V_A))
+    client.force_login(direction_user)
+    for contenu, sha in ((V_B, SHA_B), (V_A, SHA_A), (V_B, SHA_B)):
+        anomalie = _constater(piece, contenu)
+        assert anomalie is not None  # jamais masquée par une anomalie résolue antérieure
+        assert _constater(piece, contenu) is None  # même constat : dédoublonné
+        assert list(_ouvertes(piece)) == [anomalie]
+        source.content = contenu
+        assert envoyer(client, candidature, anomalie, **HX).status_code == 200
+        piece.refresh_from_db()
+        assert piece.sha256 == sha
+    # Après la dernière acceptation, revenir à A crée de nouveau une anomalie ouverte.
+    assert _constater(piece, V_A) is not None
+    assert _ouvertes(piece).count() == 1
+
+
+def test_resolution_kan42_sans_acceptation_reste_dedoublonnee(db):
+    """Une anomalie résolue sans acceptation (KAN-42) continue de dédoublonner le constat."""
+    _candidature, piece = _dossier()
+    anomalie = _anomalie(piece)
+    Anomalie.objects.filter(pk=anomalie.pk).update(resolue=True)
+    controle = pieces_service.ControleEmpreinte("differente", SHA_INITIAL, SHA_NOUVEAU)
+    assert pieces_service.signaler_empreinte_differente(piece, controle, None) is None
+
+
+def test_meme_constatee_autre_attendue_nouvelle_anomalie(db):
+    _candidature, piece = _dossier()
+    _anomalie(piece)
+    autre = pieces_service.ControleEmpreinte("differente", "c" * 64, SHA_NOUVEAU)
+    assert pieces_service.signaler_empreinte_differente(piece, autre, None) is not None
+
+
+def test_synchronisation_kan35_et_non_calculee_restent_dedoublonnees():
+    from integrations.site_source.fixture_source import FixtureSource
+    from integrations.site_source.sync import sync_from_source
+
+    src = FixtureSource(seed=4243, nb_candidats=12)
+    sync_from_source(src)
+    piece, autre = Piece.objects.exclude(sha256="").order_by("pk")[:2]
+    Piece.objects.filter(pk=piece.pk).update(sha256="a" * 64)
+    with mock.patch("apps.documents.lecture.mettre_en_file"):
+        sync_from_source(src)
+        sync_from_source(src)
+    assert Anomalie.objects.filter(piece=piece).count() == 1
+    # Pièce devenue trop volumineuse : anomalie « non calculée », une seule entre synchros.
+    Anomalie.objects.all().delete()
+    Piece.objects.filter(pk=autre.pk).update(taille=1)
+    with (
+        override_settings(PIECE_SYNC_MAX_BYTES=10),
+        mock.patch("apps.documents.lecture.mettre_en_file"),
+    ):
+        sync_from_source(src)
+        sync_from_source(src)
+    (anomalie,) = Anomalie.objects.filter(piece=autre)
+    assert "non calculée" in anomalie.description
+
+
+def test_constat_perime_409(client, direction_user, db, source, file_ia):
+    """L'empreinte enregistrée a changé depuis le constat (autre acceptation) : 409."""
+    candidature, piece = _dossier()
+    anomalie = _anomalie(piece)
+    Piece.objects.filter(pk=piece.pk).update(sha256="d" * 64)
+    client.force_login(direction_user)
+    response = envoyer(client, candidature, anomalie, **HX)
+    assert response.status_code == 409
+    assert "constat est périmé" in response.content.decode()
+    assert not source.calls
+    anomalie.refresh_from_db()
+    piece.refresh_from_db()
+    assert not anomalie.resolue and piece.sha256 == "d" * 64
+    assert _refus("constat_perime").count() == 1
+
+
+def test_constat_perime_detecte_sous_verrou(client, direction_user, dossier, file_ia):
+    """Empreinte enregistrée modifiée entre la relecture et l'écriture : 409, rien n'est
+    écrit."""
+    candidature, piece, anomalie = dossier
+
+    class SourceConcurrente(FakeSource):
+        def read_piece(self, storage_key, **kwargs):
+            Piece.objects.filter(pk=piece.pk).update(sha256="e" * 64)
+            return super().read_piece(storage_key, **kwargs)
+
+    client.force_login(direction_user)
+    with mock.patch(
+        "apps.recruitment.acceptation_empreinte.get_source", return_value=SourceConcurrente()
+    ):
+        response = envoyer(client, candidature, anomalie, **HX)
+    assert response.status_code == 409
+    anomalie.refresh_from_db()
+    assert not anomalie.resolue
+    file_ia.assert_not_called()
+
+
+@pytest.mark.parametrize("empreinte", [None, "", "f" * 64, SHA_NOUVEAU[:8]])
+def test_empreinte_du_formulaire_differente_409(
+    client, direction_user, dossier, source, file_ia, empreinte
+):
+    candidature, piece, anomalie = dossier
+    avant = _etat(piece, anomalie)
+    client.force_login(direction_user)
+    response = envoyer(client, candidature, anomalie, empreinte=empreinte, **HX)
+    assert response.status_code == 409
+    assert "ne correspond pas à celle de l’anomalie" in response.content.decode()
+    assert _etat(piece, anomalie) == avant
+    assert not source.calls
+    assert _refus("empreinte_formulaire").count() == 1
+
+
+def test_formulaire_affiche_le_debut_de_l_empreinte_et_le_champ_cache(
+    client, direction_user, dossier
+):
+    candidature, _piece, anomalie = dossier
+    client.force_login(direction_user)
+    html = client.get(reverse("recruitment:candidature_detail", args=[candidature.pk])).content
+    html = html.decode()
+    assert f"empreinte {SHA_NOUVEAU[:8]}…" in html
+    assert f'<input type="hidden" name="empreinte" value="{SHA_NOUVEAU}">' in html
+    assert 'rel="noopener" data-telecharger-version' not in html
+
+
+def test_badge_anomalie_des_pieces_rafraichi_hors_bande(
+    client, direction_user, dossier, source, file_ia
+):
+    candidature, piece, anomalie = dossier
+    client.force_login(direction_user)
+    fiche = client.get(reverse("recruitment:candidature_detail", args=[candidature.pk]))
+    assert f'id="piece-anomalie-{piece.pk}"' in fiche.content.decode()
+    assert "data-piece-anomalie" in fiche.content.decode()
+    html = envoyer(client, candidature, anomalie, **HX).content.decode()
+    badge = re.search(rf'<span id="piece-anomalie-{piece.pk}"[^>]*>(.*?)</span>', html)
+    assert badge and 'hx-swap-oob="true"' in badge.group(0)
+    assert badge.group(1) == ""  # plus d'anomalie ouverte sur la pièce

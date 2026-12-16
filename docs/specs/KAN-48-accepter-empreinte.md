@@ -101,6 +101,21 @@ consultable et lisible par l'IA, avec une trace complète de qui l'a acceptée, 
     fichier, de clé de stockage ni de donnée nominative ; seuls des identifiants internes, des
     empreintes, des tailles et le motif saisi par l'utilisateur.
 
+14. **Empreinte affichée** : le formulaire montre les 8 premiers caractères de l'empreinte
+    constatée et l'envoie en champ caché ; si elle ne correspond pas à celle de l'anomalie au
+    moment de l'envoi → 409, rien n'est écrit.
+15. **Constat périmé** : l'empreinte attendue inscrite dans l'anomalie doit être l'empreinte
+    enregistrée de la pièce (contrôle avant lecture et de nouveau sous verrou) ; sinon → 409.
+16. **Dédoublonnage des constats (modifie KAN-35, règle 2)** : une anomalie
+    `empreinte_differente` est dédoublonnée sur le couple (empreinte attendue, empreinte
+    constatée), parmi les anomalies créées après la dernière acceptation d'une nouvelle version
+    de la pièce (marque `details.empreinte_acceptee`). Une séquence A → B (acceptée) → A
+    (acceptée) → B produit donc toujours une anomalie ouverte ; une anomalie résolue sans
+    acceptation (KAN-42) continue de dédoublonner ; la synchronisation et l'anomalie « non
+    calculée » restent dédoublonnées entre synchronisations.
+17. **Fiche** : après une acceptation en HTMX, le bloc Anomalies et le badge « anomalie » des
+    pièces sont rafraîchis (remplacement hors bande).
+
 ## Critères d'acceptation
 
 - **CA1** — Étant donné une anomalie `empreinte_differente` non résolue dont l'empreinte
@@ -133,6 +148,13 @@ consultable et lisible par l'IA, avec une trace complète de qui l'a acceptée, 
 - **CA12** — Sur la fiche, le formulaire « Accepter la nouvelle version » n'apparaît que pour
   une anomalie `empreinte_differente` non résolue rattachée à une pièce ; sans JavaScript, le
   succès redirige vers la fiche avec un message.
+
+- **CA13** — Empreinte du champ caché absente ou différente de celle de l'anomalie : 409, rien
+  n'est écrit ; la fiche affiche les 8 premiers caractères de l'empreinte constatée.
+- **CA14** — Empreinte enregistrée différente de l'empreinte attendue de l'anomalie (avant
+  lecture ou sous verrou) : 409 « constat périmé », rien n'est écrit.
+- **CA15** — Séquence A → B → A → B avec acceptations : chaque constat crée une anomalie ouverte ;
+  un même constat répété n'en crée qu'une.
 
 ## Cas limites et erreurs
 

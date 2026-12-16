@@ -1,7 +1,9 @@
 """Résolution et réouverture humaines d'une anomalie (spec KAN-42, section H).
 
-Seul chemin d'écriture de ``resolue`` : motif obligatoire, verrou de la ligne, audit. Aucun
-effet sur le statut, le verdict, les décisions ni les autres anomalies (règles 27 et 28).
+Chemin d'écriture de ``resolue`` avec l'acceptation d'une nouvelle empreinte de pièce
+(``apps.recruitment.acceptation_empreinte``, KAN-48, qui applique les mêmes règles : motif
+obligatoire, verrou de la ligne, audit). Aucun effet sur le statut, le verdict, les décisions ni
+les autres anomalies (règles 27 et 28).
 """
 
 from __future__ import annotations

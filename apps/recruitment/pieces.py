@@ -133,7 +133,15 @@ def _marqueur_constatee(constatee: str) -> str:
     return f"Empreinte constatée : {constatee}."
 
 
+def _marqueur_attendue(attendue: str) -> str:
+    return f"Empreinte attendue : {attendue}."
+
+
 _CONSTATEE = re.compile(r"Empreinte constatée : ([0-9a-fA-F]{64})\.")
+_ATTENDUE = re.compile(r"Empreinte attendue : ([0-9a-fA-F]{64})\.")
+
+#: Marque posée dans ``Anomalie.details`` quand la nouvelle version est acceptée (KAN-48).
+DETAIL_ACCEPTATION = "empreinte_acceptee"
 
 
 def empreinte_constatee(anomalie: Anomalie) -> str | None:
@@ -143,22 +151,42 @@ def empreinte_constatee(anomalie: Anomalie) -> str | None:
     return trouvee.group(1).lower() if trouvee else None
 
 
+def empreinte_attendue(anomalie: Anomalie) -> str | None:
+    """Empreinte enregistrée au moment du constat (KAN-48), en minuscules."""
+    trouvee = _ATTENDUE.search(anomalie.description or "")
+    return trouvee.group(1).lower() if trouvee else None
+
+
 def signaler_empreinte_differente(
     piece: Piece, controle: ControleEmpreinte, user
 ) -> Anomalie | None:
     """Enregistre l'anomalie d'empreinte (règle 16), au plus une par empreinte constatée.
 
     Vérification et création sous verrou de la ligne ``Piece`` (consultations simultanées).
+    Dédoublonnage sur le couple (empreinte attendue, empreinte constatée), parmi les anomalies
+    postérieures à la dernière acceptation d'une nouvelle version de la pièce (KAN-48) : une
+    empreinte acceptée puis de nouveau changée (A → B → A → B) produit une nouvelle anomalie.
     Renvoie l'anomalie créée, ou ``None`` si elle existait déjà (résolue ou non).
     Aucun effet sur le statut ni sur l'éligibilité de la candidature.
     """
     with transaction.atomic():
         Piece.objects.select_for_update().only("pk").get(pk=piece.pk)
-        if Anomalie.objects.filter(
-            piece_id=piece.pk,
-            type=Anomalie.Type.EMPREINTE_DIFFERENTE,
-            description__contains=_marqueur_constatee(controle.constatee),
-        ).exists():
+        anomalies = Anomalie.objects.filter(
+            piece_id=piece.pk, type=Anomalie.Type.EMPREINTE_DIFFERENTE
+        )
+        derniere_acceptation = (
+            anomalies.filter(**{f"details__{DETAIL_ACCEPTATION}__isnull": False})
+            .order_by("-resolue_le")
+            .values_list("resolue_le", flat=True)
+            .first()
+        )
+        if derniere_acceptation is not None:
+            anomalies = anomalies.filter(created_at__gt=derniere_acceptation)
+        if (
+            anomalies.filter(description__contains=_marqueur_attendue(controle.attendue))
+            .filter(description__contains=_marqueur_constatee(controle.constatee))
+            .exists()
+        ):
             return None
         lu_le = timezone.localtime().strftime("%d/%m/%Y %H:%M")
         anomalie = Anomalie.objects.create(
@@ -169,7 +197,7 @@ def signaler_empreinte_differente(
             # Description sans donnée nominative (ni nom, ni nom de fichier, ni clé de stockage).
             description=(
                 f"Le contenu lu à la source le {lu_le} ne correspond pas à l’empreinte "
-                f"enregistrée. Empreinte attendue : {controle.attendue}. "
+                f"enregistrée. {_marqueur_attendue(controle.attendue)} "
                 f"{_marqueur_constatee(controle.constatee)}"
             ),
         )

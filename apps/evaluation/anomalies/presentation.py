@@ -9,6 +9,7 @@ from django.utils.dateparse import parse_datetime
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_noop
 
+from apps.recruitment import pieces as pieces_service
 from apps.recruitment.normalization import normalize_text
 
 from ..models import Anomalie
@@ -95,6 +96,8 @@ class AnomalieVue:
     lien: bool = False
     etat_symetrique: str = ""  # "resolue" | "non_resolue" | ""
     issues: list[tuple[str, str]] = field(default_factory=list)
+    # KAN-48 : empreinte constatée d'une anomalie d'empreinte ("" si non calculée).
+    empreinte_constatee: str = ""
 
 
 def libelle_code(a: Anomalie) -> str:
@@ -210,6 +213,11 @@ def presenter(candidature, anomalies: list[Anomalie]) -> list[AnomalieVue]:
                 lien=a.type in TYPES_LIES and a.code not in ("valeur_partagee", "meme_dossier"),
                 etat_symetrique=etat,
                 issues=[(i, _(Anomalie.Issue(i).label)) for i in issues_permises(a)],
+                empreinte_constatee=(
+                    pieces_service.empreinte_constatee(a) or ""
+                    if a.type == Anomalie.Type.EMPREINTE_DIFFERENTE
+                    else ""
+                ),
             )
         )
     return vues

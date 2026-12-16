@@ -66,4 +66,5 @@
   {% endwith %}
   </div>
 </section>
+{% if request.headers.hx_request == "true" %}{% for p in pieces %}{% include "recruitment/_piece_badge_anomalie.html" with oob=True %}{% endfor %}{% endif %}
 {% if request.headers.hx_request == "true" %}<dd class="{% if nb_anomalies_non_resolues %}font-semibold text-amber-800{% else %}font-medium text-ink-900{% endif %}" id="nb-anomalies" data-nb-anomalies hx-swap-oob="true">{% blocktranslate count n=nb_anomalies_non_resolues %}{{ n }} anomalie non résolue{% plural %}{{ n }} anomalies non résolues{% endblocktranslate %}</dd>{% endif %}

@@ -142,8 +142,30 @@ def _relancer_lecture(piece: Piece, candidature: Candidature, user) -> tuple[str
     return statut, rapport.as_metadata()
 
 
-def accepter(anomalie_id: int, user, motif: str | None, confirmation: str | None, request=None):
+def _constat_perime() -> AcceptationError:
+    return AcceptationError(
+        _(
+            "Ce constat est périmé : l’empreinte enregistrée de la pièce a changé depuis. "
+            "Rien n’a été enregistré. La fiche a été actualisée."
+        ),
+        "constat_perime",
+        status=409,
+    )
+
+
+def accepter(
+    anomalie_id: int,
+    user,
+    motif: str | None,
+    confirmation: str | None,
+    request=None,
+    *,
+    empreinte_formulaire: str | None = None,
+):
     """Accepte l'empreinte constatée dans l'anomalie comme nouvelle référence de la pièce.
+
+    ``empreinte_formulaire`` : empreinte constatée affichée à l'utilisateur (champ caché) ;
+    elle doit être celle de l'anomalie au moment de l'envoi.
 
     Lève :class:`AcceptationError` (rien n'est écrit) ; renvoie :class:`Acceptation`.
     """
@@ -163,6 +185,22 @@ def accepter(anomalie_id: int, user, motif: str | None, confirmation: str | None
         raise _deja_resolue()
     piece = anomalie.piece
     constatee = pieces_service.empreinte_constatee(anomalie)
+    attendue = pieces_service.empreinte_attendue(anomalie)
+    if (empreinte_formulaire or "").strip().lower() != (constatee or ""):
+        # Le formulaire ne montrait pas cette empreinte : l'utilisateur n'a pas vérifié la
+        # version qu'il accepterait.
+        raise AcceptationError(
+            _(
+                "L’empreinte affichée dans le formulaire ne correspond pas à celle de "
+                "l’anomalie. Rien n’a été enregistré. La fiche a été actualisée."
+            ),
+            "empreinte_formulaire",
+            status=409,
+        )
+    # Contrôle anticipé (sans lecture inutile de la source), refait sous verrou ; une version
+    # déjà acceptée est signalée comme telle sous verrou.
+    if (piece.sha256 or "").strip().lower() not in (attendue, constatee):
+        raise _constat_perime()
 
     content = _lire(piece)
     nouvelle = pieces_service.empreinte(content)
@@ -193,12 +231,16 @@ def accepter(anomalie_id: int, user, motif: str | None, confirmation: str | None
         if anomalie.resolue:
             raise _deja_resolue()
         avant = {"sha256": piece.sha256, "taille": piece.taille}
-        if (piece.sha256 or "").strip().lower() == nouvelle:
+        enregistree = (piece.sha256 or "").strip().lower()
+        if enregistree == nouvelle:
             raise AcceptationError(
                 _("Cette version de la pièce a déjà été acceptée. La fiche a été actualisée."),
                 "deja_acceptee",
                 status=409,
             )
+        if enregistree != attendue:
+            # Constat fait sur une autre empreinte de référence (acceptation intermédiaire).
+            raise _constat_perime()
         piece.sha256 = nouvelle
         piece.taille = taille
         piece.save(update_fields=["sha256", "taille"])
@@ -207,6 +249,8 @@ def accepter(anomalie_id: int, user, motif: str | None, confirmation: str | None
         anomalie.resolue_le = timezone.now()
         anomalie.issue_resolution = Anomalie.Issue.CONFIRMEE
         anomalie.motif_resolution = motif
+        # Marque d'acceptation : borne le dédoublonnage des constats suivants (KAN-35).
+        anomalie.details = {**(anomalie.details or {}), pieces_service.DETAIL_ACCEPTATION: True}
         anomalie.save(
             update_fields=[
                 "resolue",
@@ -214,6 +258,7 @@ def accepter(anomalie_id: int, user, motif: str | None, confirmation: str | None
                 "resolue_le",
                 "issue_resolution",
                 "motif_resolution",
+                "details",
             ]
         )
         candidature = Candidature.objects.get(pk=piece.candidature_id)
