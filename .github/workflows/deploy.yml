@@ -1,0 +1,174 @@
+# Déploiement de production (KAN-23), voir docs/deploiement.md.
+#
+# Déclenchement : après une CI verte sur un push vers main, ou à la main (workflow_dispatch,
+# branche main uniquement). INACTIF tant que la variable de dépôt DEPLOY_ENABLED ne vaut pas
+# « true » (Settings → Secrets and variables → Actions → Variables).
+#
+# Secrets requis (environnement GitHub « production ») : DEPLOY_HOST, DEPLOY_USER,
+# DEPLOY_SSH_KEY, DEPLOY_KNOWN_HOSTS ; facultatif : DEPLOY_PORT. Variable facultative :
+# DEPLOY_PATH (défaut /opt/mafoa). Aucune valeur n'est écrite dans ce fichier.
+#
+# Actions épinglées sur une version exacte. Recommandé : remplacer chaque tag par le SHA
+# du commit correspondant (« uses: actions/checkout@<sha> # v4.2.2 »).
+name: Déploiement
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Un seul déploiement à la fois, jamais annulé en cours de route (migrations).
+concurrency:
+  group: deploiement-production
+  cancel-in-progress: false
+
+jobs:
+  image:
+    name: Image (GHCR)
+    if: >-
+      vars.DEPLOY_ENABLED == 'true' && (
+        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+        (github.event_name == 'workflow_run' &&
+         github.event.workflow_run.conclusion == 'success' &&
+         github.event.workflow_run.event == 'push' &&
+         github.event.workflow_run.head_branch == 'main')
+      )
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.nom.outputs.image }}
+      tag: ${{ steps.nom.outputs.tag }}
+    steps:
+      - name: Nom de l'image
+        id: nom
+        env:
+          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+          DEPOT: ${{ github.repository }}
+        run: |
+          echo "image=ghcr.io/${DEPOT,,}" >> "$GITHUB_OUTPUT"
+          echo "tag=${SHA}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4.2.2
+        with:
+          ref: ${{ steps.nom.outputs.tag }}
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@v3.8.0
+
+      - uses: docker/login-action@v3.3.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v6.10.0
+        with:
+          context: .
+          target: prod
+          push: true
+          provenance: false
+          tags: |
+            ${{ steps.nom.outputs.image }}:${{ steps.nom.outputs.tag }}
+            ${{ steps.nom.outputs.image }}:main
+          labels: |
+            org.opencontainers.image.revision=${{ steps.nom.outputs.tag }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deployer:
+    name: Déployer (SSH)
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: production
+    permissions:
+      contents: read
+      packages: read
+    env:
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+      DEPLOY_PORT: ${{ secrets.DEPLOY_PORT || '22' }}
+      DEPLOY_PATH: ${{ vars.DEPLOY_PATH || '/opt/mafoa' }}
+      IMAGE: ${{ needs.image.outputs.image }}
+      TAG: ${{ needs.image.outputs.tag }}
+    steps:
+      - name: Vérifier les secrets
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          manquants=""
+          for nom in DEPLOY_HOST DEPLOY_USER DEPLOY_SSH_KEY DEPLOY_KNOWN_HOSTS; do
+            [ -n "${!nom}" ] || manquants="$manquants $nom"
+          done
+          if [ -n "$manquants" ]; then
+            echo "::error::Secrets manquants dans l'environnement production :$manquants"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4.2.2
+        with:
+          ref: ${{ needs.image.outputs.tag }}
+          persist-credentials: false
+
+      - name: Préparer SSH
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploiement
+          chmod 600 ~/.ssh/deploiement
+          # Empreinte du serveur fournie en secret : jamais de ssh-keyscan (confiance aveugle).
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<EOF
+          Host serveur
+            HostName ${DEPLOY_HOST}
+            User ${DEPLOY_USER}
+            Port ${DEPLOY_PORT}
+            IdentityFile ~/.ssh/deploiement
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+            ServerAliveInterval 30
+          EOF
+
+      - name: Copier la configuration de déploiement
+        # Fichier compose et scripts de la version déployée ; .env et sauvegardes restent
+        # sur le serveur, jamais touchés.
+        run: |
+          # shellcheck disable=SC2029  # développement local voulu (chemin)
+          tar -czf - docker-compose.prod.yml deploy \
+            | ssh serveur "mkdir -p '$DEPLOY_PATH' && tar -xzf - -C '$DEPLOY_PATH'"
+
+      - name: Déployer
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
+        run: |
+          # shellcheck disable=SC2029  # développement local voulu (utilisateur, image, tag)
+          # Connexion au registre le temps du déploiement (jeton éphémère du workflow),
+          # déconnexion ensuite : aucun identifiant GHCR durable sur le serveur.
+          printf '%s' "$GHCR_TOKEN" | ssh serveur "docker login ghcr.io -u '$GHCR_USER' --password-stdin"
+          set +e
+          # shellcheck disable=SC2029
+          ssh serveur "cd '$DEPLOY_PATH' && grep -qx 'MAFOA_IMAGE=$IMAGE' .env && ./deploy/deployer.sh '$TAG'"
+          statut=$?
+          ssh serveur "docker logout ghcr.io" || true
+          if [ "$statut" -ne 0 ]; then
+            echo "::error::Échec du déploiement (vérifier aussi MAFOA_IMAGE=$IMAGE dans .env)"
+          fi
+          exit "$statut"
+
+      - name: Nettoyer
+        if: always()
+        run: rm -rf ~/.ssh

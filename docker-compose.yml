@@ -1,7 +1,8 @@
-# Environnement de développement local : app, PostgreSQL 16, Redis, worker Celery.
+# Environnement de développement local : app, PostgreSQL 16, Redis, worker et beat Celery.
 x-app: &app
   build:
     context: .
+    target: dev                  # image de production : docker-compose.prod.yml (KAN-23)
     args:
       UV_SYNC_ARGS: "--frozen"   # inclut les dépendances de dev (pytest, ruff)
   env_file: .env
@@ -53,6 +54,11 @@ services:
   worker:
     <<: *app
     command: celery -A config worker --loglevel=info
+
+  # Tâches planifiées (purge de conservation, KAN-22). Une seule instance.
+  beat:
+    <<: *app
+    command: celery -A config beat --loglevel=info --schedule /tmp/celerybeat-schedule
 
 volumes:
   pgdata:
