@@ -42,3 +42,42 @@ processus gunicorn — un attaquant pouvait multiplier ses essais par le nombre 
   est refusée ; le compteur est bien stocké dans le cache par défaut.
 - **CA3** — Après 5 codes TOTP erronés, un 6ᵉ code (même valide) est refusé.
 - **CA4** — README et `.env.example` documentent `REDIS_CACHE_URL` et le rôle du cache.
+
+## KAN-21 — Repli quand l'IA refuse
+
+### Contexte
+
+**Déjà fait (KAN-41, Q8)** : `AI_FALLBACKS` (vrai par défaut) active le repli côté serveur
+(`server-side-fallback-2026-07-01`, `fallbacks="default"`, routage par catégorie de refus) ;
+`stop_reason == "refusal"` lève `AIRefusal` (code `refus`, affiché « Lecture refusée par
+l'IA ») ; un repli réussi est tracé dans `AppelIA` (`modele` = modèle réellement servi,
+`modele_demande`, `repli`). **Manquant** : quand toute la chaîne refuse, la trace gardait le
+modèle demandé et `repli = faux` (le modèle qui a refusé en dernier et le passage par le repli
+étaient perdus) ; le refus et sa catégorie n'étaient lisibles que dans le texte d'erreur.
+
+### Règles
+
+1. Un refus final (`stop_reason == "refusal"` après repli éventuel) lève `AIRefusal` portant
+   le modèle qui a répondu (`response.model`), le passage par le repli et la catégorie de
+   refus (`stop_details.category`, ou vide).
+2. `AppelIA` trace : `statut = erreur`, `refus = vrai`, `refus_categorie`, `modele` = modèle
+   qui a refusé en dernier, `repli` = vrai si le repli a été tenté. L'explication
+   (`stop_details.explanation`) n'est jamais conservée (elle peut citer l'entrée).
+3. La catégorie est une valeur courte de l'API (`cyber`, `bio`…) : seuls lettres, chiffres,
+   `_` et `-` sont gardés, 50 caractères au plus.
+4. Repli désactivé (`AI_FALLBACKS=false`) : appel sans paramètre `fallbacks` ; un refus est
+   tracé de la même façon, `repli = faux`.
+5. Aucun changement d'écran : le refus reste affiché « Lecture refusée par l'IA » ; aucune
+   élimination automatique (humain dans la boucle).
+
+### Critères d'acceptation
+
+- **CA1** — Transport réel (SDK simulé), repli activé : la requête passe par
+  `client.beta.messages.parse` avec `fallbacks="default"` ; un refus final avec bloc `fallback`
+  lève `AIRefusal` (`modele` = modèle de repli, `repli` vrai, `categorie` lue).
+- **CA2** — Repli désactivé : `client.messages.parse` sans `fallbacks` ; refus →
+  `AIRefusal(repli=faux)`.
+- **CA3** — `AIClient.structured` sur refus : `AppelIA` en erreur avec `refus`,
+  `refus_categorie`, `modele` servi, `modele_demande`, `repli` ; aucune explication stockée.
+- **CA4** — Une erreur autre qu'un refus laisse `refus = faux`.
+- **CA5** — Migration réversible des deux champs.

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import re
 import time
 from collections.abc import Callable
 from typing import Any, TypedDict, TypeVar
@@ -56,7 +57,34 @@ class AIError(Exception):
 
 
 class AIRefusal(AIError):
+    """Refus final du modèle (après repli éventuel), KAN-21.
+
+    ``modele`` : modèle qui a refusé en dernier (``response.model``) ; ``repli`` : le repli côté
+    serveur a été tenté ; ``categorie`` : ``stop_details.category`` assainie. L'explication
+    (``stop_details.explanation``) n'est jamais conservée : elle peut citer l'entrée."""
+
     code = REFUS
+
+    def __init__(
+        self,
+        message: str = "",
+        *,
+        modele: str = "",
+        repli: bool = False,
+        categorie: str = "",
+        code: str | None = None,
+    ):
+        super().__init__(message, code=code)
+        self.modele = modele or ""
+        self.repli = bool(repli)
+        self.categorie = categorie_refus(categorie)
+
+
+def categorie_refus(valeur) -> str:
+    """Catégorie de refus réduite à un identifiant court (lettres, chiffres, ``_``, ``-``)."""
+    if not isinstance(valeur, str):
+        return ""
+    return re.sub(r"[^A-Za-z0-9_-]", "", valeur)[:50]
 
 
 class AINotConfigured(AIError):
@@ -127,7 +155,14 @@ def anthropic_transport(
         code = INDISPONIBLE if exc.status_code >= 500 else ERREUR
         raise AIError(f"Erreur HTTP {exc.status_code} du service.", code=code) from exc
     if response.stop_reason == "refusal":
-        raise AIRefusal("Le modèle a refusé de traiter la demande.")
+        # Toute la chaîne (modèle demandé puis repli éventuel) a refusé (KAN-21).
+        details = getattr(response, "stop_details", None)
+        raise AIRefusal(
+            "Le modèle a refusé de traiter la demande.",
+            modele=getattr(response, "model", "") or "",
+            repli=_repli_utilise(response),
+            categorie=getattr(details, "category", None) or "",
+        )
     if response.parsed_output is None:
         raise AIError(
             f"Réponse non exploitable (stop_reason={response.stop_reason}).", code=SORTIE_INVALIDE
@@ -239,6 +274,12 @@ class AIClient:
         except Exception as exc:
             appel.statut = AppelIA.Statut.ERREUR
             appel.erreur = erreur_journalisable(exc)
+            if isinstance(exc, AIRefusal):
+                # KAN-21 : modèle qui a refusé en dernier, repli tenté, catégorie du refus.
+                appel.refus = True
+                appel.refus_categorie = exc.categorie
+                appel.modele = exc.modele or self.model
+                appel.repli = exc.repli or appel.modele != self.model
             appel.duree_ms = int((time.monotonic() - started) * 1000)
             appel.save()
             if isinstance(exc, AIError):

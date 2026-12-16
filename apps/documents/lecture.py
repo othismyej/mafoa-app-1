@@ -827,6 +827,8 @@ def executer_lecture(extraction_id: int, *, client: AIClient | None = None) -> E
             )
         except AIError as exc:
             extraction.appel_ia = exc.appel
+            if exc.appel is not None:  # KAN-21 : modèle qui a refusé en dernier (repli)
+                extraction.modele = exc.appel.modele
             raise _echec(exc.code, str(exc)[:500]) from exc
         extraction.appel_ia = appel
         extraction.modele = appel.modele  # modèle réellement utilisé (repli éventuel)

@@ -1403,6 +1403,22 @@ def test_ca33_modele_reellement_utilise(ia, dossier, django_capture_on_commit_ca
     assert entree.metadata["modele"] == "modele-de-repli"
 
 
+def test_kan21_refus_apres_repli_trace(ia, dossier, django_capture_on_commit_callbacks):
+    """KAN-21 : refus de toute la chaîne → échec ``refus`` ; l'extraction et le journal portent
+    le modèle qui a refusé en dernier, l'``AppelIA`` le refus et sa catégorie."""
+    ia.reponses[LectureAttestation] = AIRefusal(
+        "refus", modele="modele-de-repli", repli=True, categorie="cyber"
+    )
+    lire([dossier["attestation"]], capture=django_capture_on_commit_callbacks)
+    e = Extraction.objects.get(piece=dossier["attestation"])
+    assert (e.statut, e.code, e.modele) == (Extraction.Statut.ECHEC, "refus", "modele-de-repli")
+    appel = e.appel_ia
+    assert (appel.refus, appel.refus_categorie, appel.repli) == (True, "cyber", True)
+    assert (appel.modele, appel.modele_demande) == ("modele-de-repli", "modele-test")
+    entree = JournalAudit.objects.filter(action=AuditAction.AI_CALL).latest("id")
+    assert entree.metadata["modele"] == "modele-de-repli" and entree.metadata["code"] == "refus"
+
+
 def test_ca33_transport_reel_lit_response_model(settings, monkeypatch):
     """Le transport réel renvoie ``response.model`` et détecte le repli (SDK simulé)."""
     from types import SimpleNamespace
