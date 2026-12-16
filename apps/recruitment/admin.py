@@ -47,6 +47,31 @@ class PiecesObligatoiresAuditMixin:
             )
 
 
+class ModificationJournaliseeAdminMixin:
+    """Journalise toute modification depuis l'administration (KAN-40, règle 3) : ``update`` avec
+    les valeurs avant et après des seuls champs modifiés. Ajout désactivé : ces données viennent
+    de la synchronisation avec le site."""
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+    def save_model(self, request, obj, form, change):
+        champs = [f for f in form.changed_data if f in form.base_fields]
+        avant = None
+        if change and obj.pk and champs:
+            avant = type(obj).objects.filter(pk=obj.pk).values(*champs).first()
+        super().save_model(request, obj, form, change)
+        if change and champs:
+            log(
+                AuditAction.UPDATE,
+                obj=obj,
+                request=request,
+                before=avant,
+                after={f: getattr(obj, f) for f in champs},
+                metadata={"operation": "administration", "champs": champs},
+            )
+
+
 @admin.register(Organisation)
 class OrganisationAdmin(admin.ModelAdmin):
     list_display = ("nom", "type", "ville")
@@ -167,10 +192,23 @@ class CandidatAdmin(ConsultationLoggingAdminMixin, admin.ModelAdmin):
 
 
 class PieceInline(admin.TabularInline):
+    """Pièces importées du site : consultation seule dans la candidature (KAN-40, règle 1)."""
+
     model = Piece
     fields = ("type", "nom_fichier", "taille", "sha256")
-    readonly_fields = ("sha256",)
+    readonly_fields = fields
     extra = 0
+    max_num = 0
+    can_delete = False
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 class DetailsSpontaneeInline(admin.StackedInline):
@@ -204,7 +242,9 @@ class DetailsSpontaneeInline(admin.StackedInline):
 
 
 @admin.register(Candidature)
-class CandidatureAdmin(ConsultationLoggingAdminMixin, admin.ModelAdmin):
+class CandidatureAdmin(
+    ConsultationLoggingAdminMixin, ModificationJournaliseeAdminMixin, admin.ModelAdmin
+):
     list_display = ("candidat", "type", "cible_display", "date_candidature", "statut")
     list_filter = ("type", "statut", "concours")
     search_fields = (
@@ -213,12 +253,16 @@ class CandidatureAdmin(ConsultationLoggingAdminMixin, admin.ModelAdmin):
         "candidat__prenom",
         "candidat__email",
     )
-    raw_id_fields = ("candidat", "poste_concours", "offre")
     # Le type est fixé à la création et ne change jamais (KAN-39, règles 3 et 14 ; déclencheur
     # en base, KAN-40). Le statut ne change que par une décision motivée et journalisée de la
-    # fiche ou par le moteur d'éligibilité, jamais depuis l'administration (KAN-40, règle 1).
+    # fiche ou par le moteur d'éligibilité ; candidat et cible viennent de la synchronisation :
+    # l'administration ne rattache jamais un dossier ailleurs (KAN-40, règle 1). Les champs
+    # restants (date, données déclarées) sont journalisés (règle 3).
     readonly_fields = (
+        "candidat",
         "type",
+        "poste_concours",
+        "offre",
         "statut",
         "concours",
         *SOURCE_FIELDS,
@@ -236,14 +280,16 @@ class CandidatureAdmin(ConsultationLoggingAdminMixin, admin.ModelAdmin):
 
 
 @admin.register(Piece)
-class PieceAdmin(ConsultationLoggingAdminMixin, admin.ModelAdmin):
+class PieceAdmin(
+    ConsultationLoggingAdminMixin, ModificationJournaliseeAdminMixin, admin.ModelAdmin
+):
     list_display = ("nom_fichier", "type", "candidature", "taille")
     list_filter = ("type",)
     search_fields = ("nom_fichier", "sha256")
-    raw_id_fields = ("candidature",)
-    # L'empreinte de référence ne change que par l'acceptation motivée et journalisée de la
-    # fiche (KAN-48) : lecture seule ici comme dans la liste des pièces (KAN-40, règle 1).
-    readonly_fields = ("sha256", *SOURCE_FIELDS)
+    # Rattachement, type et nom viennent de la synchronisation ; l'empreinte de référence ne
+    # change que par l'acceptation motivée et journalisée de la fiche (KAN-48) (KAN-40,
+    # règle 1). Les champs restants sont journalisés (règle 3).
+    readonly_fields = ("candidature", "type", "nom_fichier", "sha256", *SOURCE_FIELDS)
     # KAN-46 : la clé de stockage (chemin du site, qui peut contenir la CIN) sert à la lecture,
     # jamais affichée.
     exclude = ("storage_key",)

@@ -12,7 +12,9 @@ est conservé. Erreur SQLSTATE 23000 : ``IntegrityError`` côté Django.
 from django.db import migrations
 
 FORWARD = """
-CREATE OR REPLACE FUNCTION recruitment_candidature_type_immuable() RETURNS trigger AS $$
+CREATE OR REPLACE FUNCTION recruitment_candidature_type_immuable() RETURNS trigger
+SET search_path = public
+AS $$
 BEGIN
     RAISE EXCEPTION 'Le type d''une candidature est fixé à sa création (KAN-39, règle 14).'
         USING ERRCODE = 'integrity_constraint_violation';
@@ -25,7 +27,9 @@ CREATE TRIGGER recruitment_candidature_type_immuable
     WHEN (OLD.type IS DISTINCT FROM NEW.type)
     EXECUTE FUNCTION recruitment_candidature_type_immuable();
 
-CREATE OR REPLACE FUNCTION recruitment_detailsspontanee_type_spontanee() RETURNS trigger AS $$
+CREATE OR REPLACE FUNCTION recruitment_detailsspontanee_type_spontanee() RETURNS trigger
+SET search_path = public
+AS $$
 DECLARE
     type_candidature varchar;
 BEGIN

@@ -11,6 +11,7 @@ import json
 import re
 from datetime import date, datetime
 from decimal import Decimal
+from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
@@ -25,6 +26,7 @@ from ai.client import AIClient
 from ai.models import AppelIA
 from apps.adequation import services as adequation
 from apps.adequation.models import AnalyseAdequation
+from apps.audit.models import AuditAction, JournalAudit
 from apps.documents import lecture
 from apps.documents.models import Extraction
 from apps.evaluation.eligibility.levels import NiveauEtudes
@@ -136,25 +138,108 @@ def _requete(user):
     return request
 
 
-def test_ca1_statut_en_lecture_seule_dans_l_admin(client, admin_user, ref):
+class _Formulaire(HTMLParser):
+    """Valeurs courantes d'un formulaire d'administration (comme un navigateur les enverrait)."""
+
+    def __init__(self):
+        super().__init__()
+        self.data: dict[str, str] = {}
+        self._textarea: str | None = None
+        self._select: str | None = None
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        name = a.get("name")
+        if tag == "input" and name and a.get("type") not in ("submit", "button", "file"):
+            if a.get("type") in ("checkbox", "radio") and "checked" not in a:
+                return
+            self.data[name] = a.get("value") or ""
+        elif tag == "textarea" and name:
+            self._textarea, self.data[name] = name, ""
+        elif tag == "select" and name:
+            self._select, self.data[name] = name, ""
+        elif tag == "option" and self._select and "selected" in a:
+            self.data[self._select] = a.get("value") or ""
+
+    def handle_endtag(self, tag):
+        if tag == "textarea":
+            self._textarea = None
+        elif tag == "select":
+            self._select = None
+
+    def handle_data(self, data):
+        if self._textarea:
+            self.data[self._textarea] += data
+
+
+def formulaire_admin(client, url) -> dict[str, str]:
+    response = client.get(url)
+    assert response.status_code == 200
+    parser = _Formulaire()
+    parser.feed(response.content.decode())
+    parser.data.pop("csrfmiddlewaretoken", None)  # client de test : CSRF non vérifié
+    return parser.data
+
+
+def test_ca1_statut_et_rattachement_en_lecture_seule_dans_l_admin(client, admin_user, ref):
     model_admin = admin.site._registry[Candidature]
     request = _requete(admin_user)
-    assert "statut" in model_admin.get_readonly_fields(request, ref.p1)
-    form = model_admin.get_form(request, ref.p1)
-    assert "statut" not in form.base_fields
+    ro = model_admin.get_readonly_fields(request, ref.p1)
+    for champ in ("statut", "type", "candidat", "poste_concours", "offre"):
+        assert champ in ro
+        assert champ not in model_admin.get_form(request, ref.p1).base_fields
+    assert model_admin.has_add_permission(request) is False
 
     client.force_login(admin_user)
-    response = client.get(reverse("admin:recruitment_candidature_change", args=[ref.p1.pk]))
-    assert response.status_code == 200
-    html = response.content.decode()
-    assert 'name="statut"' not in html
+    url = reverse("admin:recruitment_candidature_change", args=[ref.p1.pk])
+    data = formulaire_admin(client, url)
+    html = client.get(url).content.decode()
+    for champ in ("statut", "type", "candidat", "poste_concours", "offre"):
+        assert f'name="{champ}"' not in html
     assert "Reçue" in html  # affiché en lecture seule
-    client.post(
-        reverse("admin:recruitment_candidature_change", args=[ref.p1.pk]),
-        {"statut": Candidature.Statut.RETENUE, "_save": "Enregistrer"},
+    autre_poste = PosteConcours.objects.create(
+        concours=ref.poste.concours, intitule="Autre poste fictif"
     )
+    autre_candidat = Candidat.objects.create(nom="AUTRE", prenom="Fictif", cin="ZZ999999")
+    data.update(
+        {
+            "statut": Candidature.Statut.RETENUE,
+            "poste_concours": str(autre_poste.pk),
+            "candidat": str(autre_candidat.pk),
+            "offre": str(ref.offre.pk),
+            "type": T.OFFRE,
+            "_save": "Enregistrer",
+        }
+    )
+    response = client.post(url, data)
+    assert response.status_code == 302  # formulaire complet et valide : enregistré
+    c = Candidature.objects.get(pk=ref.p1.pk)
+    assert (c.statut, c.type, c.poste_concours_id, c.offre_id, c.candidat_id) == (
+        Candidature.Statut.RECUE,
+        T.CONCOURS,
+        ref.poste.pk,
+        None,
+        ref.p1.candidat_id,
+    )
+    # Rien n'a été modifié : aucune entrée « update » (KAN-40, règle 3).
+    assert not JournalAudit.objects.filter(action=AuditAction.UPDATE).exists()
+
+
+def test_ca1_modification_restante_journalisee(client, admin_user, ref):
+    """Les seuls champs encore modifiables (date, données déclarées) sont journalisés avec
+    leur valeur avant et après (règle 3)."""
+    client.force_login(admin_user)
+    url = reverse("admin:recruitment_candidature_change", args=[ref.p1.pk])
+    data = formulaire_admin(client, url)
+    data.update({"donnees_declarees": '{"formation": []}', "_save": "Enregistrer"})
+    assert client.post(url, data).status_code == 302
     ref.p1.refresh_from_db()
-    assert ref.p1.statut == Candidature.Statut.RECUE
+    assert ref.p1.donnees_declarees == {"formation": []}
+    e = JournalAudit.objects.get(action=AuditAction.UPDATE)
+    assert e.actor == admin_user and e.object_id == str(ref.p1.pk)
+    assert e.before == {"donnees_declarees": {}}
+    assert e.after == {"donnees_declarees": {"formation": []}}
+    assert e.metadata == {"operation": "administration", "champs": ["donnees_declarees"]}
 
 
 def test_ca2_verification_eligibilite_ni_modifiee_ni_supprimee(client, admin_user, ref):
@@ -201,16 +286,54 @@ def test_ca3_extraction_en_consultation_seule(client, admin_user, ref):
     assert (e.donnees, e.statut) == ({"confiance": 0.9}, Extraction.Statut.TERMINEE)
 
 
-def test_ca4_empreinte_de_piece_en_lecture_seule(client, admin_user, ref):
+def test_ca4_piece_rattachement_et_empreinte_en_lecture_seule(client, admin_user, ref):
     piece = add_piece(FakeSource(), ref.p1, Piece.Type.CV, None, sha256="a" * 64)
     model_admin = admin.site._registry[Piece]
     request = _requete(admin_user)
-    assert "sha256" in model_admin.get_readonly_fields(request, piece)
-    assert "sha256" not in model_admin.get_form(request, piece).base_fields
+    champs = ("candidature", "type", "nom_fichier", "sha256")
+    for champ in champs:
+        assert champ in model_admin.get_readonly_fields(request, piece)
+        assert champ not in model_admin.get_form(request, piece).base_fields
+    assert model_admin.has_add_permission(request) is False
     client.force_login(admin_user)
-    response = client.get(reverse("admin:recruitment_piece_change", args=[piece.pk]))
-    assert response.status_code == 200
-    assert 'name="sha256"' not in response.content.decode()
+    url = reverse("admin:recruitment_piece_change", args=[piece.pk])
+    data = formulaire_admin(client, url)
+    for champ in champs:
+        assert champ not in data
+    data.update(
+        {
+            "candidature": str(ref.o1.pk),
+            "type": Piece.Type.DIPLOME,
+            "nom_fichier": "autre.pdf",
+            "sha256": "b" * 64,
+            "taille": "1234",
+            "_save": "Enregistrer",
+        }
+    )
+    assert client.post(url, data).status_code == 302
+    piece.refresh_from_db()
+    assert (piece.candidature_id, piece.type, piece.nom_fichier, piece.sha256) == (
+        ref.p1.pk,
+        Piece.Type.CV,
+        "cv_alaoui.pdf",
+        "a" * 64,
+    )
+    # Champ restant modifiable : journalisé avant / après (règle 3).
+    assert piece.taille == 1234
+    e = JournalAudit.objects.get(action=AuditAction.UPDATE)
+    assert (e.before, e.after) == ({"taille": None}, {"taille": 1234})
+
+
+def test_ca4_pieces_en_consultation_seule_dans_la_candidature(admin_user, ref):
+    inline = next(
+        i
+        for i in admin.site._registry[Candidature].get_inline_instances(_requete(admin_user))
+        if i.model is Piece
+    )
+    request = _requete(admin_user)
+    assert inline.has_add_permission(request, ref.p1) is False
+    assert inline.has_change_permission(request, ref.p1) is False
+    assert inline.has_delete_permission(request, ref.p1) is False
 
 
 # --------------------------------------------------------------------------------------
@@ -303,6 +426,16 @@ ATTENDUS = {
     "recruitment_candidature_type_immuable",
     "recruitment_detailsspontanee_type_spontanee",
 }
+
+
+def test_ca7_fonctions_a_search_path_fixe(db):
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT proname, proconfig FROM pg_proc WHERE proname = ANY(%s)", [sorted(ATTENDUS)]
+        )
+        config = dict(cursor.fetchall())
+    assert set(config) == ATTENDUS
+    assert all(c == ["search_path=public"] for c in config.values()), config
 
 
 def test_ca7_migration_reversible(db):
@@ -402,6 +535,23 @@ def test_ca9_adequation_refusee_pour_une_spontanee(ia_adequation, ref, admin_use
     _sans_marqueur(ia_adequation.calls)
 
 
+@pytest.mark.parametrize("cible", ["s1", "p1"])
+def test_ca9_adequation_reverifiee_a_l_execution(
+    ia_adequation, ref, admin_user, cible, django_capture_on_commit_callbacks
+):
+    """Défense en profondeur : une analyse créée hors du service (sans ``_creer``) pour une
+    spontanée ou un concours échoue à l'exécution (``hors_offre``), sans appel IA."""
+    c = getattr(ref, cible)
+    extraction_cv(piece_cv(c))
+    a = AnalyseAdequation.objects.create(candidature=c, offre=ref.offre, lance_par=admin_user)
+    adequation.executer_analyse(a.pk)
+    a.refresh_from_db()
+    assert (a.statut, a.motif_echec) == (AnalyseAdequation.Statut.ECHEC, "hors_offre")
+    assert str(adequation.MOTIFS["hors_offre"])
+    assert ia_adequation.calls == [] and not AppelIA.objects.exists()
+    _sans_marqueur(ia_adequation.calls)
+
+
 def test_ca9_adequation_lancement_sur_l_offre(ia_adequation, ref, admin_user):
     extraction_cv(piece_cv(ref.s1))
     extraction_cv(piece_cv(ref.o1))
@@ -440,6 +590,11 @@ MODULES_ENTREE_IA = CHEMINS_IA_VERIFIES | {
     "apps/adequation/entree.py",
 }
 APPEL_IA = re.compile(r"\bAIClient\(|\.structured\(")
+#: SDK appelé directement : seul ``ai/client.py`` (pseudonymisation, traces) le fait.
+SDK_ANTHROPIC = re.compile(r"^\s*(?:import anthropic\b|from anthropic\b)", re.M)
+#: Lecture d'un attribut ``message`` (le message libre d'une spontanée) ; seules les
+#: exceptions du module (``self.message = message``) sont admises.
+ATTRIBUT_MESSAGE = re.compile(r"(?<!self)\.message\b")
 
 
 def test_ca10_chemins_ia_connus():
@@ -457,10 +612,32 @@ def test_ca10_chemins_ia_connus():
     )
 
 
+def test_ca10_sdk_anthropic_seulement_dans_le_client():
+    importateurs = {
+        path.relative_to(ROOT).as_posix()
+        for dossier in ("apps", "ai", "integrations", "config")
+        for path in (ROOT / dossier).rglob("*.py")
+        if SDK_ANTHROPIC.search(path.read_text(encoding="utf-8"))
+    }
+    assert importateurs <= {"ai/client.py"}, (
+        "Le SDK anthropic n'est appelé que par ai/client.py (KAN-40, règle 10)."
+    )
+
+
 @pytest.mark.parametrize("module", sorted(MODULES_ENTREE_IA))
 def test_ca10_aucun_module_ia_ne_lit_les_souhaits(module):
     source = (ROOT / module).read_text(encoding="utf-8")
     assert not re.search(r"details_spontanee|DetailsSpontanee", source)
+    assert not ATTRIBUT_MESSAGE.search(source), ATTRIBUT_MESSAGE.findall(source)
+
+
+def test_ca10_garde_detecte_les_motifs():
+    """Les motifs de garde reconnaissent bien ce qu'ils doivent refuser."""
+    assert SDK_ANTHROPIC.search("x = 1\nimport anthropic\n")
+    assert SDK_ANTHROPIC.search("    from anthropic import Anthropic\n")
+    assert ATTRIBUT_MESSAGE.search("texte = details.message")
+    assert not ATTRIBUT_MESSAGE.search("self.message = message")
+    assert not ATTRIBUT_MESSAGE.search("messages.parse(")
 
 
 # --------------------------------------------------------------------------------------

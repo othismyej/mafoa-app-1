@@ -210,7 +210,8 @@ Contrôle de rôle côté serveur sur chaque vue **et** chaque fragment HTMX.
     et le service, **pas par la base** (un `update()` ORM ou SQL cohérent — type et cible changés
     ensemble — passe les contraintes). Un déclencheur en base fera l'objet d'un ticket dédié ;
     un test documente la limite actuelle. *[Levée pour le type par KAN-40, règle 5 : déclencheur
-    PostgreSQL ; la cible reste garantie par l'application seule, voir KAN-40 Q5.]*
+    PostgreSQL ; la cible reste garantie par l’application (synchronisation, administration
+    en lecture seule), voir KAN-40 Q5.]*
 15. **Souhaits.** *[Amendée par KAN-46 : règles A1 et A4.]* À chaque synchronisation, l'objet de souhaits d'une candidature spontanée est
     créé ou mis à jour à partir du DTO (le site reste la source de vérité) ; `souhaits` absent
     = tous les champs vides. Une `fonction_souhaitee` hors des valeurs de `Fonction` est stockée

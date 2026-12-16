@@ -227,9 +227,7 @@ def mettre_en_file(
 def lancer_pour_candidature(candidature: Candidature, *, force: bool, user) -> RapportMiseEnFile:
     """Bouton « Lire les pièces » / « Relire » de la fiche (règle 17)."""
     if candidature.est_spontanee:
-        raise LectureIndisponible(
-            "spontanee", _("Lecture des pièces non disponible pour une candidature spontanée.")
-        )
+        raise LectureIndisponible("spontanee", MOTIFS["spontanee"])
     # Pièces courantes seulement (KAN-46, règle 49) : une version remplacée n'est pas relue.
     pieces = list(candidature.pieces.filter(type__in=TYPES_LUS).courantes().order_by("type", "id"))
     return mettre_en_file(pieces, force=force, user=user)
