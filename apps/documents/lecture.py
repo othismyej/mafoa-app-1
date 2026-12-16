@@ -323,7 +323,11 @@ def texte_pdf(content: bytes) -> TextePdf:
 
 def _noms_connus(piece: Piece) -> tuple[list[str], dict[str, list[str]]]:
     """Noms et date de naissance du candidat, masqués avant envoi (pseudonymisation)."""
-    cand = piece.candidature.candidat
+    return noms_connus_candidat(piece.candidature.candidat)
+
+
+def noms_connus_candidat(cand) -> tuple[list[str], dict[str, list[str]]]:
+    """Noms et identifiants connus d'un candidat, pour la pseudonymisation (KAN-41, KAN-47)."""
     # KAN-46, règle 40 : nom et prénom s'ils sont fiables, sinon le nom complet saisi ; puis
     # chacun des mots (plus de 2 lettres) du nom complet, du nom et du prénom. Un mot de 2
     # lettres ou moins (« El », « Ba ») n'est masqué qu'à l'intérieur du nom complet (ou du nom),
@@ -869,10 +873,13 @@ def executer_lecture(extraction_id: int, *, client: AIClient | None = None) -> E
 
 
 def _reprendre_adequation(candidature_id: int) -> None:
-    """Reprend les analyses d'adéquation qui attendaient la lecture du CV (KAN-43, règle 6)."""
+    """Reprend les analyses d'adéquation qui attendaient la lecture du CV (KAN-43, règle 6)
+    et les notations sur grille qui attendaient la lecture du dossier (KAN-47, règle 27)."""
     from apps.adequation.services import reprendre_apres_lecture
+    from apps.evaluation.notation import reprendre_apres_lecture as reprendre_notations
 
     reprendre_apres_lecture(candidature_id)
+    reprendre_notations(candidature_id)
 
 
 def _signaler_detection(extraction: Extraction, piece: Piece) -> None:

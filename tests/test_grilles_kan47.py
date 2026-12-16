@@ -814,6 +814,11 @@ def test_ca8_gel_meme_si_figee_le_absent(g1, p1, direction_user):
         ]
     )
     g1.refresh_from_db()
+    # Lot 2 : ``bulk_create`` renseigne aussi ``figee_le`` (relecture conformité du lot 1).
+    assert g1.figee_le is not None
+    # Même si la date de gel manquait (écriture directe), la référence d'un score suffit.
+    type(g1).objects.filter(pk=g1.pk).update(figee_le=None)
+    g1.refresh_from_db()
     assert g1.figee_le is None and service.est_figee(g1)
     with pytest.raises(GrilleError):
         service.enregistrer(g1.pk, direction_user, k1_k4(), revision=g1.revision)

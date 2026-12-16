@@ -235,29 +235,139 @@ class VerificationEligibilite(models.Model):
         return f"{self.candidature} : {self.get_resultat_display()}"
 
 
+class ScoreQuerySet(models.QuerySet):
+    def bulk_create(self, objs, *args, **kwargs):
+        """Défense en profondeur (KAN-47, règle 19) : une insertion groupée fige aussi les
+        versions de grille référencées (``figee_le`` renseigné explicitement)."""
+        objs = list(objs)
+        created = super().bulk_create(objs, *args, **kwargs)
+        grilles = {o.grille_id for o in objs if o.grille_id}
+        if grilles:
+            GrilleEvaluation.objects.filter(pk__in=grilles, figee_le__isnull=True).update(
+                figee_le=timezone.now()
+            )
+        return created
+
+
 class Score(models.Model):
+    """Notation d'une candidature sur la version de grille active de son poste (KAN-47, lot 2).
+
+    Aide à la décision seulement : ne crée jamais de ``Decision`` et ne modifie jamais le statut
+    de la candidature. En ajout seul : une relance crée une nouvelle notation (historique) ;
+    seule la notation en cours d'exécution est complétée. Une notation close n'est jamais
+    modifiée, sauf ses valeurs dérivées « retenues » recalculées à chaque correction humaine.
+    Toute écriture passe par ``apps.evaluation.notation`` (admin en lecture seule).
+    """
+
     class Origine(models.TextChoices):
         IA = "ia", "Proposition IA"
         HUMAIN = "humain", "Saisie humaine"
 
+    class Statut(models.TextChoices):
+        EN_ATTENTE = "en_attente", "En attente"
+        EN_COURS = "en_cours", "En cours"
+        TERMINEE = "terminee", "Terminée"
+        ECHEC = "echec", "Échec"
+        #: Sortie écartée par le contrôle de conformité (règle 33) : aucune note n'est utilisée.
+        ECARTEE = "ecartee", "Écartée (contrôle de conformité)"
+
+    #: Statuts d'une notation active (au plus une par candidature, règle 25).
+    STATUTS_ACTIFS = (Statut.EN_ATTENTE, Statut.EN_COURS)
+
     candidature = models.ForeignKey(Candidature, on_delete=models.CASCADE, related_name="scores")
     grille = models.ForeignKey(GrilleEvaluation, on_delete=models.PROTECT, related_name="scores")
-    note_globale = models.DecimalField("note globale", max_digits=6, decimal_places=2)
+    statut = models.CharField(
+        "statut", max_length=20, choices=Statut.choices, default=Statut.EN_ATTENTE
+    )
+    #: Code du motif d'échec (``apps.evaluation.notation.MOTIFS``) ; jamais de contenu du dossier.
+    motif_echec = models.CharField("motif d'échec", max_length=60, blank=True)
+    #: En attente de la lecture des pièces par l'IA (KAN-41) avant de s'exécuter (règle 27).
+    attente_lecture = models.BooleanField("en attente de la lecture du dossier", default=False)
+    #: Note IA sur 100 (une décimale) : calculée par le code à partir des niveaux proposés.
+    note_globale = models.DecimalField(
+        "note IA (/100)", max_digits=6, decimal_places=2, null=True, blank=True
+    )
+    couverture = models.PositiveSmallIntegerField("couverture IA (%)", null=True, blank=True)
+    #: Valeurs dérivées (règle 39) : recalculées à chaque correction humaine.
+    note_retenue = models.DecimalField(
+        "note retenue (/100)", max_digits=6, decimal_places=2, null=True, blank=True
+    )
+    couverture_retenue = models.PositiveSmallIntegerField(
+        "couverture retenue (%)", null=True, blank=True
+    )
+    nb_corrections = models.PositiveIntegerField("notes corrigées", default=0)
+    nb_extraits_ecartes = models.PositiveSmallIntegerField(
+        "extraits écartés faute de source vérifiable", default=0
+    )
+    mentions = models.JSONField("mentions", default=list, blank=True)
+    empreinte_dossier = models.CharField("empreinte du dossier", max_length=64, blank=True)
+    documents = models.JSONField(
+        "documents utilisés",
+        default=list,
+        blank=True,
+        help_text="Pièces, extractions et pages envoyées (références neutres D1, D2…, DD).",
+    )
     origine = models.CharField("origine", max_length=10, choices=Origine.choices)
+    appel_ia = models.ForeignKey(
+        "ai.AppelIA",
+        verbose_name="appel IA",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
     modele = models.CharField("modèle IA", max_length=100, blank=True)
     prompt_version = models.CharField("version du prompt", max_length=20, blank=True)
+    #: Version des lexiques de retrait et de contrôle de sortie (KAN-43) en vigueur.
+    lexiques_version = models.CharField("version des lexiques", max_length=20, blank=True)
+    #: Version du contrôle de conformité des critères rejoué au lancement (règle 12).
+    conformite_version = models.CharField(
+        "version du contrôle de conformité", max_length=20, blank=True
+    )
+    calcul_version = models.CharField("version du calcul", max_length=20, blank=True)
+    #: Lancé par (règle 50) : l'utilisateur au nom duquel la notation s'exécute.
     auteur = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
     )
+    lot_id = models.UUIDField("lot", null=True, blank=True, editable=False, db_index=True)
     created_at = models.DateTimeField("date", auto_now_add=True)
+    demarree_le = models.DateTimeField("démarrée le", null=True, blank=True)
+    terminee_le = models.DateTimeField("terminée le", null=True, blank=True)
+
+    objects = ScoreQuerySet.as_manager()
 
     class Meta:
         verbose_name = "score"
         verbose_name_plural = "scores"
-        ordering = ["-created_at"]
+        ordering = ["-created_at", "-id"]
+        constraints = [
+            # Une seule notation active par candidature, garanti en base (règle 25, CA35).
+            models.UniqueConstraint(
+                fields=["candidature"],
+                condition=Q(statut__in=["en_attente", "en_cours"]),
+                name="score_une_active_par_candidature",
+                violation_error_message="Une notation est déjà en cours pour cette candidature.",
+            ),
+            models.CheckConstraint(
+                condition=Q(statut__in=["en_attente", "en_cours", "terminee", "echec", "ecartee"]),
+                name="score_statut_valide",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(note_globale__isnull=True) | Q(note_globale__gte=0, note_globale__lte=100)
+                )
+                & (Q(note_retenue__isnull=True) | Q(note_retenue__gte=0, note_retenue__lte=100)),
+                name="score_notes_bornees",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["candidature", "-created_at", "-id"], name="score_cand_dernier_idx"
+            ),
+        ]
 
     def __str__(self) -> str:
-        return f"{self.candidature} : {self.note_globale}"
+        return f"Notation #{self.pk} (Candidature #{self.candidature_id})"
 
     def save(self, *args, **kwargs):
         creation = self._state.adding
@@ -268,15 +378,46 @@ class Score(models.Model):
                 figee_le=timezone.now()
             )
 
+    @property
+    def active(self) -> bool:
+        return self.statut in self.STATUTS_ACTIFS
+
+
+class EtatNote(models.TextChoices):
+    """État d'une note de critère (règles 30, 34 et 38)."""
+
+    EVALUE = "evalue", "Évalué"
+    NON_EVALUABLE = "non_evaluable", "Non évaluable"
+    A_VERIFIER = "a_verifier", "À vérifier"
+    #: Notation manuelle (règle 34) : aucune proposition, note à saisir par une correction.
+    NON_EVALUE = "non_evalue", "Non évalué"
+
 
 class ScoreCritere(models.Model):
     score = models.ForeignKey(Score, on_delete=models.CASCADE, related_name="notes")
     critere = models.ForeignKey(Critere, on_delete=models.PROTECT, related_name="+")
-    note = models.DecimalField("note", max_digits=5, decimal_places=2)
-    justification = models.TextField("justification")
+    #: Proposition IA : état, raison, niveau de l'échelle et note calculée (``note``).
+    etat_ia = models.CharField(
+        "état (IA)", max_length=20, choices=EtatNote.choices, default=EtatNote.A_VERIFIER
+    )
+    raison = models.CharField("raison", max_length=200, blank=True)
+    niveau_ia = models.PositiveSmallIntegerField("niveau proposé", null=True, blank=True)
+    note = models.DecimalField("note IA", max_digits=5, decimal_places=2, null=True, blank=True)
+    justification = models.TextField("justification", blank=True)
+    #: Citations vérifiées : {citation, document, piece_id, pages, source}.
+    extraits = models.JSONField("extraits cités vérifiés", default=list, blank=True)
+    #: Première citation vérifiée (compatibilité).
     extrait = models.TextField("extrait cité du dossier", blank=True)
     piece = models.ForeignKey(
         Piece, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    mentions = models.JSONField("mentions", default=list, blank=True)
+    #: Valeurs retenues (règle 39) : dernière correction humaine, sinon proposition IA.
+    note_retenue = models.DecimalField(
+        "note retenue", max_digits=5, decimal_places=2, null=True, blank=True
+    )
+    etat_retenu = models.CharField(
+        "état retenu", max_length=20, choices=EtatNote.choices, default=EtatNote.A_VERIFIER
     )
 
     class Meta:
@@ -287,7 +428,77 @@ class ScoreCritere(models.Model):
         ]
 
     def __str__(self) -> str:
-        return f"{self.critere} : {self.note}"
+        return f"{self.critere} : {self.note_retenue}"
+
+
+class CorrectionNoteQuerySet(models.QuerySet):
+    """En ajout seul : modification ou suppression groupée refusée (règle 38)."""
+
+    def update(self, **kwargs):
+        raise ValueError("Une correction de note ne se modifie pas.")
+
+    def delete(self):
+        raise ValueError("Une correction de note ne se supprime pas.")
+
+    def _purger(self):
+        """Purge des données personnelles (KAN-31) seulement, avec la candidature."""
+        return super().delete()
+
+
+class CorrectionNote(models.Model):
+    """Correction humaine d'une note de critère (KAN-47, règle 38), en ajout seul : jamais
+    modifiée ni supprimée ; une nouvelle correction remplace la précédente pour l'affichage."""
+
+    score_critere = models.ForeignKey(
+        ScoreCritere,
+        verbose_name="note corrigée",
+        on_delete=models.PROTECT,
+        related_name="corrections",
+    )
+    auteur = models.ForeignKey(
+        settings.AUTH_USER_MODEL, verbose_name="auteur", on_delete=models.PROTECT, related_name="+"
+    )
+    note_avant = models.DecimalField(
+        "note avant", max_digits=5, decimal_places=2, null=True, blank=True
+    )
+    etat_avant = models.CharField("état avant", max_length=20, choices=EtatNote.choices)
+    note_apres = models.DecimalField(
+        "note après", max_digits=5, decimal_places=2, null=True, blank=True
+    )
+    etat_apres = models.CharField("état après", max_length=20, choices=EtatNote.choices)
+    motif = models.TextField("motif")
+    created_at = models.DateTimeField("date", auto_now_add=True)
+
+    objects = CorrectionNoteQuerySet.as_manager()
+
+    class Meta:
+        verbose_name = "correction de note"
+        verbose_name_plural = "corrections de notes"
+        ordering = ["-created_at", "-id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=~Q(motif__regex=r"^\s*$"), name="correction_motif_obligatoire"
+            ),
+            models.CheckConstraint(
+                condition=Q(etat_apres__in=["evalue", "non_evaluable"]),
+                name="correction_etat_apres_valide",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"Correction #{self.pk} (note #{self.score_critere_id})"
+
+    def save(self, *args, **kwargs):
+        if self.pk is not None:
+            raise ValueError(
+                "Une correction de note ne se modifie pas : enregistrez-en une nouvelle."
+            )
+        if not (self.motif or "").strip():
+            raise ValueError("Le motif de la correction est obligatoire.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("Une correction de note ne se supprime pas.")
 
 
 class Anomalie(models.Model):
