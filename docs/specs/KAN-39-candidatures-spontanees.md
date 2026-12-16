@@ -3,6 +3,12 @@
 - **Ticket** : https://othmane-smyej.atlassian.net/browse/KAN-39
 - **Epic** : à confirmer dans Jira (E2 — écrans ; volet synchronisation rattaché à l'intégration site, E7)
 - **Statut** : validée le 2026-11-23 sous réserve du code source du site (questions QS1 à QS7 en attente du code du site ; réponses par défaut retenues pour toutes les autres)
+- **Amendement** : **KAN-46, lot 3 (2026-12-16)** — définition d'une candidature spontanée
+  arrêtée par le PO (profil CVthèque avec CV n'ayant jamais postulé), souhaits remplacés par la
+  situation actuelle, consentement toujours inconnu, sortie et réintégration du périmètre. Les
+  règles et critères concernés sont **remplacés** par la section
+  [« Amendement KAN-46 »](#amendement-kan-46-lot-3--2026-12-16) en fin de document ; en cas
+  d'écart, l'amendement prévaut. Le texte d'origine est conservé pour l'historique.
 
 ## Contexte
 
@@ -204,7 +210,7 @@ Contrôle de rôle côté serveur sur chaque vue **et** chaque fragment HTMX.
     et le service, **pas par la base** (un `update()` ORM ou SQL cohérent — type et cible changés
     ensemble — passe les contraintes). Un déclencheur en base fera l'objet d'un ticket dédié ;
     un test documente la limite actuelle.
-15. **Souhaits.** À chaque synchronisation, l'objet de souhaits d'une candidature spontanée est
+15. **Souhaits.** *[Amendée par KAN-46 : règles A1 et A4.]* À chaque synchronisation, l'objet de souhaits d'une candidature spontanée est
     créé ou mis à jour à partir du DTO (le site reste la source de vérité) ; `souhaits` absent
     = tous les champs vides. Une `fonction_souhaitee` hors des valeurs de `Fonction` est stockée
     vide, avec son libellé d'origine dans `fonction_souhaitee_brute`.
@@ -220,7 +226,7 @@ Contrôle de rôle côté serveur sur chaque vue **et** chaque fragment HTMX.
     `DatabaseSource` et `ApiSource` restent indisponibles ; leur correspondance avec le site est
     à écrire quand le code du site sera fourni (QS1, QS6). Les webhooks (non implémentés)
     utiliseront le même DTO.
-19. **Enrichissement de `FixtureSource`.** Ajout, de façon **déterministe** et **sans modifier**
+19. **Enrichissement de `FixtureSource`.** *[Remplacée par KAN-46 : règle A7.]* Ajout, de façon **déterministe** et **sans modifier**
     les candidats, candidatures et pièces existants (mêmes `source_id`, mêmes empreintes pour
     une même graine), d'un petit jeu de candidatures spontanées fictives :
     - 6 candidatures spontanées (`source_id` préfixés `SP-`), dont :
@@ -255,7 +261,7 @@ Contrôle de rôle côté serveur sur chaque vue **et** chaque fragment HTMX.
     `admin` et `direction` (`aria-current` sur la page active). Cible de la tuile du tableau de
     bord de KAN-38. Fil d'Ariane « Tableau de bord › Candidatures spontanées ». Compteur
     « N candidatures affichées sur M » (M = total des candidatures spontanées).
-22. **Colonnes** (une ligne par candidature spontanée) :
+22. *[Amendée par KAN-46 : règle A5.]* **Colonnes** (une ligne par candidature spontanée) :
     - **Candidat** : « NOM Prénom », lien vers la fiche ; indicateur « N dossiers spontanés »
       si le candidat en a plusieurs non rejetés (règle 8) ;
     - **Date de candidature** (`JJ/MM/AAAA HH:MM`, fuseau de l'application, `tabular-nums`) ;
@@ -268,7 +274,7 @@ Contrôle de rôle côté serveur sur chaque vue **et** chaque fragment HTMX.
     - **Anomalies** : nombre non résolues et gravité maximale (comme KAN-10).
     Aucune autre donnée personnelle : ni email, téléphone, CIN, date de naissance, âge,
     `Candidat.ville`, région, sexe, photo, ni le message libre.
-23. **Filtres** (combinés en ET ; valeurs multiples d'un même filtre en OU) :
+23. *[Amendée par KAN-46 : règle A5.]* **Filtres** (combinés en ET ; valeurs multiples d'un même filtre en OU) :
     - **Statut** : reçue, en analyse, conservée au vivier, rejetée (seuls statuts permis,
       règle 5) ;
     - **Fonction souhaitée** : choix multiple parmi les 11 valeurs de `Fonction` + « Non
@@ -479,7 +485,7 @@ Utilisateurs : `admin1@mafoa.test` (admin), `dir1@mafoa.test` (direction), `cons
 
 **Contrat `SiteSource` et synchronisation**
 
-- **CA7** — Étant donné une source fictive renvoyant S1 avec `type = "spontanee"` et ses souhaits,
+- **CA7** *[réécrit par KAN-46 : voir CA7′ dans l'amendement]* — Étant donné une source fictive renvoyant S1 avec `type = "spontanee"` et ses souhaits,
   quand la synchronisation est lancée deux fois, alors une seule candidature spontanée existe
   pour ce `source_id`, au statut `recue`, sans poste, offre ni concours, avec ses souhaits ; le
   second passage la compte en « mise à jour ».
@@ -501,9 +507,9 @@ Utilisateurs : `admin1@mafoa.test` (admin), `dir1@mafoa.test` (direction), `cons
   elle est inchangée, le DTO est compté refusé **et** en conflit (`motif = "dto_incoherent"`)
   dans le rapport et l'entrée `sync` ; un DTO incohérent inconnu de l'application n'est qu'un
   refus. Un test documente que l'immuabilité du type n'est pas garantie par la base.
-- **CA12** — Étant donné S1 synchronisée, quand la source modifie son secteur souhaité, alors le
+- **CA12** *[réécrit par KAN-46 : voir CA12′ dans l'amendement]* — Étant donné S1 synchronisée, quand la source modifie son secteur souhaité, alors le
   secteur est mis à jour à la synchronisation suivante et le statut de S1 est inchangé.
-- **CA13** — Étant donné un DTO spontané dont la fonction souhaitée est « Data scientist », alors
+- **CA13** *[réécrit par KAN-46 : voir CA13′ dans l'amendement]* — Étant donné un DTO spontané dont la fonction souhaitée est « Data scientist », alors
   `fonction_souhaitee` est vide et `fonction_souhaitee_brute` vaut « Data scientist ».
 - **CA14** — Étant donné un DTO de concours portant des souhaits, alors la candidature est
   importée sans objet de souhaits et l'écart est compté dans le rapport.
@@ -516,14 +522,14 @@ Utilisateurs : `admin1@mafoa.test` (admin), `dir1@mafoa.test` (direction), `cons
 
 **`FixtureSource`**
 
-- **CA17** — Étant donné `FixtureSource` avec la graine par défaut, alors `list_candidatures()`
+- **CA17** *[réécrit par KAN-46 : voir CA17′ dans l'amendement]* — Étant donné `FixtureSource` avec la graine par défaut, alors `list_candidatures()`
   contient exactement 6 candidatures `type = "spontanee"` dont les `source_id` commencent par
   `SP-`, sans poste ni offre ; l'une concerne un candidat ayant aussi une candidature de
   concours, et un même candidat en a deux.
 - **CA18** — Étant donné `FixtureSource` avant et après cette story, avec la même graine, alors les
   candidats, candidatures et pièces existants (non spontanés) ont les mêmes `source_id`, les
   mêmes valeurs et les mêmes empreintes de PDF.
-- **CA19** — Étant donné les candidatures spontanées fictives, alors au moins une a CV et lettre,
+- **CA19** *[réécrit par KAN-46 : voir CA19′ dans l'amendement]* — Étant donné les candidatures spontanées fictives, alors au moins une a CV et lettre,
   une a un CV seul, une n'a pas de CV, une n'a aucun souhait, une a une fonction hors
   référentiel, et les consentements vrai, faux et inconnu sont représentés ; tous les emails
   sont en `example.com` / `example.org`, les CIN commencent par `ZZ`, et chaque PDF contient
@@ -566,19 +572,19 @@ Utilisateurs : `admin1@mafoa.test` (admin), `dir1@mafoa.test` (direction), `cons
 
 **Liste : filtres, recherche, tri, pagination**
 
-- **CA29** — Étant donné le jeu de référence, quand le filtre statut vaut « reçue », alors S4, S5,
+- **CA29** *[réécrit par KAN-46 : voir CA29′ dans l'amendement]* — Étant donné le jeu de référence, quand le filtre statut vaut « reçue », alors S4, S5,
   S1 et S6 sont listées ; avec « conservée au vivier » OU « rejetée », S2 et S3. Les options du
   filtre statut sont exactement : Reçue, En analyse, Conservée au vivier, Rejetée.
-- **CA30** — Étant donné le filtre fonction = « ingénieur » OU « technicien », alors S1 et S2 sont
+- **CA30** *[réécrit par KAN-46 : voir CA30′ dans l'amendement]* — Étant donné le filtre fonction = « ingénieur » OU « technicien », alors S1 et S2 sont
   listées ; avec « Non précisée », S4 et S5.
-- **CA31** — Étant donné le filtre lieu souhaité = « Agadir », alors S1 et S5 sont listées ; étant
+- **CA31** *[réécrit par KAN-46 : voir CA31′ dans l'amendement]* — Étant donné le filtre lieu souhaité = « Agadir », alors S1 et S5 sont listées ; étant
   donné le filtre secteur = « Électricité », alors seule S2 l'est ; les options de ces deux
   filtres sont les valeurs distinctes présentes en base, triées.
-- **CA32** — Étant donné la période du 01/11/2026 au 10/11/2026, alors S1 et S5 sont listées
+- **CA32** *[réécrit par KAN-46 : voir CA32′ dans l'amendement]* — Étant donné la période du 01/11/2026 au 10/11/2026, alors S1 et S5 sont listées
   (bornes incluses, y compris 16:00 le 10/11).
-- **CA33** — Étant donné le filtre pièces = « sans CV », alors S4 et S5 sont listées ; étant donné
+- **CA33** *[réécrit par KAN-46 : voir CA33′ dans l'amendement]* — Étant donné le filtre pièces = « sans CV », alors S4 et S5 sont listées ; étant donné
   anomalies = « avec anomalie non résolue », alors seule S5.
-- **CA34** — Étant donné la recherche « hamdi », alors S1 et S6 sont listées ; « salma HAMDI »
+- **CA34** *[réécrit par KAN-46 : voir CA34′ dans l'amendement]* — Étant donné la recherche « hamdi », alors S1 et S6 sont listées ; « salma HAMDI »
   donne le même résultat ; « h » (1 caractère) n'applique aucun filtre ; une recherche
   « 0600 » ou une partie d'email ne trouve rien.
 - **CA35** — Étant donné le tri « candidat croissant », alors l'ordre suit `nom_normalise` ; en
@@ -613,7 +619,7 @@ Utilisateurs : `admin1@mafoa.test` (admin), `dir1@mafoa.test` (direction), `cons
   « Éligibilité non encore vérifiée », ni bandeau d'écart, ni emplacement de score, et contient
   « Candidature sans poste ni offre : aucune vérification d'éligibilité. » ; la fiche de C1
   (concours) conserve sa section éligibilité (non-régression KAN-11).
-- **CA43** — Étant donné la fiche de S4 (sans souhait, consentement inconnu, sans pièce), alors la
+- **CA43** *[réécrit par KAN-46 : voir CA43′ dans l'amendement]* — Étant donné la fiche de S4 (sans souhait, consentement inconnu, sans pièce), alors la
   page est 200 et affiche « Non renseigné » pour chaque souhait et pour le consentement, et
   « Aucune pièce reçue ».
 - **CA44** — Étant donné la fiche de S1 et la pièce CV de S1, quand `dir1` ouvre la visionneuse
@@ -687,7 +693,7 @@ Utilisateurs : `admin1@mafoa.test` (admin), `dir1@mafoa.test` (direction), `cons
 - **CA58** — Étant donné la fiche de S1 ouverte par `dir1`, alors une entrée `view` `vue = "fiche"`
   avec `candidature_id` de S1 est créée et ni `object_repr` ni `metadata` ne contiennent
   « HAMDI », « Salma », l'email, le téléphone ou la CIN.
-- **CA59** — Étant donné le jeu de référence, quand le sélecteur de comptage du tableau de bord est
+- **CA59** *[réécrit par KAN-46 : voir CA59′ dans l'amendement]* — Étant donné le jeu de référence, quand le sélecteur de comptage du tableau de bord est
   appelé, alors il renvoie total = 6, à traiter = 4, conservées au vivier = 1, rejetées = 1, et
   le nombre de candidatures reçues sur les 30 derniers jours (date de référence fixée dans le
   test), en un nombre de requêtes SQL constant.
@@ -878,3 +884,113 @@ Questions en attente du code source du site :
   spontanée sur le site, et comment cela se voit-il (suppression physique, statut) ?
   *Proposition par défaut* : hors de cette story ; à traiter avec la synchronisation des
   suppressions et KAN-31. **À confirmer avec le code source du site.**
+
+## Amendement KAN-46, lot 3 (2026-12-16)
+
+Source : `docs/specs/KAN-46-alignement-site.md` (règles 54 à 64, 67 à 69 ; décision PO du
+2026-12-15). Le code du site (`docs/site/modeles-code.md`) répond aux questions QS1 à QS7 : il
+n'existe **pas** de dépôt « spontané » au site ; le vivier est la **CVthèque** (un profil par
+compte, mis à jour sur place).
+
+### Règles amendées
+
+- **A1 — Définition (remplace la règle 1 pour l'import).** Une candidature spontanée est un
+  **profil CVthèque** (`CP-<id du profil>`) au nom complet non vide, **avec CV**, dont le compte
+  n'a **jamais** déposé de candidature (poste de concours ou offre), ni au site ni connue de
+  l'application. Aucun réglage ne l'élargit. Un profil sans CV, un compte ayant postulé ou un
+  profil au nom vide n'est jamais importé (refus `a_deja_postule` pour un compte ayant postulé).
+- **A2 — Identifiants.** Le préfixe `SP-` disparaît : `CP-<id du profil>` (migration KAN-46 lot 1).
+  Un compte a au plus **un** dossier spontané (le profil) ; l'indicateur « N dossiers spontanés »
+  ne concerne plus que des données antérieures.
+- **A3 — Sortie et réintégration du périmètre (règles 56-57 de KAN-46).** Quand le compte
+  d'une spontanée déjà importée postule ensuite, la spontanée est **figée** (`hors_perimetre_le`,
+  motif `a_postule`) : ni supprimée ni transformée ; statut, décisions et motifs conservés ; elle
+  sort de la liste, de ses filtres et des compteurs du tableau de bord ; fiche accessible par son
+  URL et depuis la nouvelle candidature, avec le bandeau « Ce candidat a postulé depuis à un poste
+  ou une offre : dossier spontané figé au JJ/MM/AAAA. » ; aucune nouvelle décision (bouton
+  masqué, refus serveur `hors_perimetre`) ; données et pièces figées ; aucun effet sur la nouvelle
+  candidature ; sortie **définitive**. Un **CV retiré** produit la même sortie (motif `cv_retire`)
+  mais **réversible** : un CV de nouveau déposé (compte n'ayant jamais postulé) réintègre la
+  spontanée, décisions antérieures conservées et de nouveau applicables. Chaque sortie ou
+  réintégration est une entrée d'audit `update` (acteur « synchronisation », avant / après).
+- **A4 — Souhaits et consentement (remplace la règle 15 pour le site).** Le site ne recueille ni
+  fonction / secteur / lieu souhaités, ni disponibilité, ni consentement : ces champs restent
+  **vides** pour toute spontanée importée du site et `consentement_vivier` est **inconnu**. Le
+  contrat `SouhaitsDTO` reste disponible pour une source qui en fournirait. Conséquence : toute
+  décision « Conservée au vivier » déclenche l'avertissement `consentement_inconnu` (règle
+  30 bis) et doit être confirmée ; l'audit porte `consentement_vivier = "inconnu"`.
+  `DetailsSpontanee` reçoit la **situation actuelle** du profil : `poste_actuel`,
+  `fonction_actuelle` (13 valeurs de `Fonction` ou vide) + `fonction_actuelle_brute`,
+  `secteur_actuel`, `pays_recherche` (`job_search_country`), `experience_declaree` (tranche),
+  `niveau_declare` ; `message` ← `bio` (« À propos », échappé, tronqué à 5 000 caractères).
+  `mise_a_jour_source_le` = plus récente de `updated_at` du profil et de la date de
+  synchronisation où l'empreinte du profil et de ses sous-listes a changé (KAN-46 règle 63).
+- **A5 — Écran (remplace les règles 22, 23 et le bloc « Souhaits » de la règle 26).** Colonnes :
+  Candidat, Date, **Poste / fonction actuels**, **Secteur actuel**, **Pays de recherche**,
+  Pièces, Statut (avec badge de présence sur le site, KAN-46 règle 68), Anomalies. Filtres :
+  statut, **fonction actuelle** (13 valeurs + « Non précisée »), **secteur actuel**, **pays de
+  recherche** (paramètre `pays`), période, pièces, anomalies ; le filtre « lieu souhaité » est
+  retiré. Fiche : bloc **« Situation et souhaits »** (poste, fonction, secteur actuels, pays de
+  recherche, niveau et tranche déclarés, « À propos », consentement « Non renseigné (non recueilli
+  par le site) ») ; les souhaits ne s'affichent que s'ils sont renseignés (autre source). Toujours
+  aucun filtre ni affichage de sexe, âge, région, ville, photo.
+- **A6 — Compteurs (règle 41) et conservation (règle 36).** Les compteurs du tableau de bord et
+  le total de la liste **excluent les spontanées figées** ; la durée de conservation continue de
+  courir pour elles (le sélecteur « conservation dépassée » les inclut ; purge : KAN-31).
+- **A7 — `FixtureSource` (remplace la règle 19).** Les fixtures S1-S6 `SP-` sont remplacées par
+  des profils CVthèque `CP-` couvrant la règle A1 : trois profils avec CV n'ayant jamais postulé
+  (dont une fonction actuelle hors référentiel « Achats / Supply Chain » et un pays de recherche
+  hors Maroc), un profil sans CV, un compte ayant postulé, un profil au nom vide ; seconde
+  synchronisation `cycle_de_vie=True` : un profil qui postule à une offre, un profil dont le CV
+  est retiré.
+
+### Critères d'acceptation réécrits
+
+Le jeu de référence des tests d'écran garde S1-S6 (données de test créées directement en base),
+avec la situation actuelle à la place des souhaits : S1 ingénieur, « Eau et assainissement »,
+Maroc, consentement oui (cas d'une autre source) ; S2 technicien, « Électricité », Espagne ; S3
+responsable, « Finance / Comptabilité », France ; S4 rien ; S5 fonction brute « Data scientist »,
+Maroc ; S6 chef de service.
+
+- **CA7′** — Étant donné une source fictive renvoyant le profil `CP-1` (compte sans autre
+  candidature) avec `type = "spontanee"`, quand la synchronisation est lancée deux fois, alors une
+  seule spontanée existe, au statut `recue`, sans cible ; le second passage la compte en « mise à
+  jour ». Si le compte a une candidature `JA-` ou `CA-`, le profil est refusé (`a_deja_postule`).
+- **CA12′** — Étant donné une spontanée synchronisée, quand la source modifie son secteur actuel
+  (ou un souhait, pour une source qui en fournit), alors la valeur est mise à jour et le statut
+  est inchangé ; un changement des seules sous-listes date la mise à jour (CA58 de KAN-46).
+- **CA13′** — Étant donné un profil dont la fonction actuelle est « Achats / Supply Chain »,
+  alors `fonction_actuelle` est vide et `fonction_actuelle_brute` vaut ce libellé (même règle
+  pour une fonction souhaitée « Data scientist » d'une autre source).
+- **CA17′** — Étant donné `FixtureSource` avec la graine par défaut, alors `list_candidatures()`
+  contient exactement 3 spontanées `CP-`, sans cible, une par compte, dont aucun compte n'a de
+  candidature de concours ou d'offre.
+- **CA19′** — Étant donné les spontanées fictives, alors chacune a exactement un CV (aucune
+  lettre), aucune n'a de souhait, chacune a un profil (poste et secteur actuels renseignés, trois
+  fonctions distinctes dont « Achats / Supply Chain », au moins deux pays de recherche, au moins
+  un « À propos ») ; emails `example.com` / `example.org`, CIN `ZZ`, PDF « DOCUMENT FICTIF ».
+- **CA29′** — Inchangé sur le fond (filtre statut, quatre options), spontanées figées exclues.
+- **CA30′** — Étant donné le filtre **fonction actuelle** = « ingénieur » OU « technicien »,
+  alors S1 et S2 sont listées ; avec « Non précisée », S4 et S5 ; 14 options (13 + « Non
+  précisée »).
+- **CA31′** — Étant donné le filtre **pays de recherche** = « Maroc », alors S1 et S5 sont
+  listées ; le filtre **secteur actuel** = « Électricité » donne S2 ; options = valeurs distinctes
+  en base, triées (pays : Espagne, France, Maroc) ; aucun filtre « lieu ».
+- **CA32′, CA33′, CA34′** — Inchangés sur le fond (période, pièces / anomalies, recherche),
+  appliqués aux seules spontanées du périmètre (les figées n'apparaissent jamais).
+- **CA43′** — Étant donné la fiche de S4 (aucune donnée de profil, consentement inconnu, sans
+  pièce), alors la page est 200, le bloc « Situation et souhaits » affiche « Non renseigné » pour
+  poste, fonction, secteur, pays, niveau, tranche et « À propos », « Non renseigné (non recueilli
+  par le site) » pour le consentement, l'avertissement de consentement non établi, et « Aucune
+  pièce reçue ».
+- **CA59′** — Étant donné le jeu de référence, alors le sélecteur de comptage renvoie total = 6,
+  à traiter = 4, vivier = 1, rejetées = 1 ; une spontanée figée (`hors_perimetre_le` renseigné)
+  n'est comptée ni dans ces compteurs ni dans la tuile du tableau de bord (CA53 de KAN-46), en un
+  nombre de requêtes constant.
+
+### Questions du site closes par l'amendement
+
+QS1, QS2, QS4 (aucun consentement au site : « inconnu », avertissement systématique), QS3 (un
+dossier unique mis à jour sur place : date de mise à jour = règle A4), QS5 (rattachement = sortie
+du périmètre, règle A3), QS6 (CV courant du profil seulement, KAN-46 règle 48), QS7 (CV retiré :
+règle A3 ; profil vidé, compte désactivé ou supprimé : marques d'absence, KAN-46 règles 67-69).
