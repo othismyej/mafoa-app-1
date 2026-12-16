@@ -7,6 +7,7 @@ from . import (
     grille_views,
     lecture_views,
     lot_views,
+    notation_views,
     offre_views,
     spontanee_views,
     views,
@@ -120,6 +121,27 @@ urlpatterns = [
         "candidatures/<int:pk>/adequation/etat/",
         adequation_views.etat,
         name="adequation_etat",
+    ),
+    # Notation sur grille et corrections (KAN-47, lot 2).
+    path(
+        "candidatures/<int:pk>/grille/score/",
+        notation_views.notation_lancer,
+        name="notation_lancer",
+    ),
+    path(
+        "candidatures/<int:pk>/grille/score/etat/",
+        notation_views.notation_etat,
+        name="notation_etat",
+    ),
+    path(
+        "candidatures/<int:pk>/grille/score/manuel/",
+        notation_views.notation_manuelle,
+        name="notation_manuelle",
+    ),
+    path(
+        "candidatures/<int:pk>/grille/score/<int:score_pk>/corriger/",
+        notation_views.notation_corriger,
+        name="notation_corriger",
     ),
     path(
         "candidatures/<int:pk>/decision/",

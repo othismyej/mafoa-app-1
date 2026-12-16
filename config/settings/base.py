@@ -247,6 +247,10 @@ LOT_ELIGIBILITE_SYNC_MAX = env.int("LOT_ELIGIBILITE_SYNC_MAX", default=50)
 LOT_JETON_DUREE = 30 * 60
 # Grilles d'évaluation (KAN-47, règle 8) : nombre maximal de critères par grille.
 GRILLE_CRITERES_MAX = env.int("GRILLE_CRITERES_MAX", default=10)
+# Notation sur grille (KAN-47, règles 35 et 47) : plafond d'un lancement en lot et taille
+# maximale du texte du dossier envoyé à l'IA (au-delà : échec, jamais de troncature).
+GRILLE_LOT_MAX = env.int("GRILLE_LOT_MAX", default=200)
+GRILLE_TEXTE_MAX = env.int("GRILLE_TEXTE_MAX", default=60_000)
 
 # Visionneuse des pièces (KAN-12) : taille maximale lue en mémoire et délai de lecture (s).
 PIECE_VIEWER_MAX_BYTES = env.int("PIECE_VIEWER_MAX_BYTES", default=20 * 1024 * 1024)

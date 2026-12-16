@@ -40,3 +40,16 @@ def detecter_anomalies_task(*, candidature_ids, declencheur, run_id=None) -> dic
     from .anomalies.service import detecter_anomalies
 
     return detecter_anomalies(candidature_ids, declencheur=declencheur, run_id=run_id).as_metadata()
+
+
+@shared_task(name="evaluation.noter_sur_grille")
+def noter_sur_grille(score_id: int) -> dict:
+    """Exécute une notation sur grille « en attente » (KAN-47, règle 24) : un seul appel IA,
+    même si la tâche est relivrée (réservation atomique) ; aucune nouvelle tentative
+    automatique ; ne crée jamais de décision ni ne modifie le statut de la candidature."""
+    from .notation import executer_notation
+
+    score = executer_notation(score_id)
+    if score is None:
+        return {"score_id": score_id, "statut": "sans_effet"}
+    return {"score_id": score.pk, "statut": score.statut, "motif": score.motif_echec}

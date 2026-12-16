@@ -21,6 +21,7 @@ from apps.audit.services import log, log_access_denied, log_consultation, role_r
 from apps.documents.models import Extraction
 from apps.documents.presenters import lecture_context
 from apps.evaluation import decisions as decision_rules
+from apps.evaluation import notation_presenters
 from apps.evaluation.anomalies import presentation as presentation_anomalies
 from apps.evaluation.decisions import ConfirmationRequise, DecisionError
 from apps.evaluation.grilles import etat_grilles_concours
@@ -312,6 +313,12 @@ def _fiche_context(
         ),
         # Lecture des pièces par l'IA (KAN-41) : concours et offres uniquement (Q3).
         **({} if candidature.est_spontanee else lecture_context(candidature, pieces)),
+        # Note sur grille (KAN-47, règle 45) : candidatures de concours uniquement (règle 4).
+        **(
+            notation_presenters.fiche_context(candidature)
+            if candidature.type == Candidature.Type.CONCOURS
+            else {}
+        ),
         # Adéquation CV / offre (KAN-43) : candidatures à une offre uniquement (règle 4).
         **(
             adequation_presenters.fiche_context(candidature)

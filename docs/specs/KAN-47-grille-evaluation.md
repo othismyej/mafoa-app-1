@@ -896,3 +896,11 @@ proposition par défaut.
 - [x] **Q19 — Année de diplôme exigée dans un critère** : bloquer ou avertir ? *Proposition par
   défaut* : avertissement avec confirmation journalisée. *Conséquence* : certains concours publics
   exigent une ancienneté de diplôme ; l'humain assume le choix, tracé.
+
+### Dépendances (notées au lot 2)
+
+- **Purge KAN-31** (durée de conservation, droit de suppression) : `CorrectionNote` référence
+  `ScoreCritere` en `PROTECT` et refuse toute suppression par le code (ajout seul). La purge
+  d'une candidature **devra appeler `apps.evaluation.notation.purger_notations(candidature_id)`**
+  avant de supprimer la candidature : c'est le seul point de suppression des corrections, notes
+  et notations (ordre inverse de la chaîne `PROTECT`). Rien n'est branché au lot 2.
