@@ -1,4 +1,5 @@
-"""Relance de la détection, résolution et réouverture des anomalies depuis la fiche (KAN-42).
+"""Relance de la détection, résolution et réouverture des anomalies depuis la fiche (KAN-42),
+acceptation d'une nouvelle empreinte de pièce (KAN-48).
 
 Contrôle des rôles côté serveur sur chaque point d'entrée et chaque fragment HTMX ; les refus
 sont journalisés et la réponse est **renvoyée** (jamais levée) pour que l'entrée d'audit
@@ -22,6 +23,7 @@ from apps.evaluation.anomalies import resolution
 from apps.evaluation.anomalies.service import detecter_anomalies
 from apps.evaluation.models import Anomalie
 
+from . import acceptation_empreinte
 from .models import Candidature
 from .views import FRAGMENT_HEADER, _fiche_context, _fiche_queryset
 
@@ -142,3 +144,52 @@ def anomalie_resoudre(request, pk: int, anomalie_pk: int):
 def anomalie_rouvrir(request, pk: int, anomalie_pk: int):
     """Réouverture motivée (règle 26)."""
     return _operation(request, pk, anomalie_pk, resolution.REOUVERTURE)
+
+
+@require_POST
+def anomalie_accepter_empreinte(request, pk: int, anomalie_pk: int):
+    """Acceptation motivée de la nouvelle version d'une pièce (KAN-48)."""
+    if not _autorise(request):
+        return deny(request, candidature_id=pk, anomalie_id=anomalie_pk)
+    anomalie, refus = _anomalie_ou_404(request, pk, anomalie_pk)
+    if refus is not None:
+        return refus
+    motif = request.POST.get("motif", "")
+    try:
+        resultat = acceptation_empreinte.accepter(
+            anomalie.pk,
+            request.user,
+            motif,
+            request.POST.get("confirmation"),
+            request,
+        )
+    except acceptation_empreinte.AcceptationError as exc:
+        # Refus tracé sans écriture métier (règle 12) ; réponse renvoyée, jamais levée.
+        log(
+            AuditAction.UPDATE,
+            object_repr=f"Anomalie #{anomalie.pk} (Candidature #{pk})",
+            request=request,
+            metadata={
+                "operation": acceptation_empreinte.OPERATION,
+                "refus": exc.code,
+                "candidature_id": pk,
+                "anomalie_id": anomalie.pk,
+            },
+        )
+        if exc.status == 409:
+            # Formulaire réinitialisé sur l'état à jour.
+            form = {"erreur": exc.message}
+        else:
+            form = {"acceptation_id": anomalie.pk, "motif": motif, "erreur": exc.message}
+        return _reponse(request, pk, form, status=exc.status)
+    succes = _("Nouvelle version de la pièce acceptée ; anomalie résolue.")
+    if resultat.relecture == acceptation_empreinte.RELECTURE_EN_FILE:
+        succes += " " + _("Relecture IA de la pièce mise en file.")
+    elif resultat.relecture == acceptation_empreinte.RELECTURE_IA_INDISPONIBLE:
+        succes += " " + _("Relecture IA non lancée : IA non configurée.")
+    if resultat.decision_existante:
+        succes += " " + _("Une décision existe déjà : elle n’est pas modifiée.")
+    if not _htmx(request):
+        messages.success(request, succes)
+        return redirect("recruitment:candidature_detail", pk=pk)
+    return _reponse(request, pk, {"succes": succes})

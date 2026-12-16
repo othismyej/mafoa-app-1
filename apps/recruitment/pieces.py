@@ -133,6 +133,16 @@ def _marqueur_constatee(constatee: str) -> str:
     return f"Empreinte constatée : {constatee}."
 
 
+_CONSTATEE = re.compile(r"Empreinte constatée : ([0-9a-fA-F]{64})\.")
+
+
+def empreinte_constatee(anomalie: Anomalie) -> str | None:
+    """Empreinte constatée inscrite dans une anomalie ``empreinte_differente`` (KAN-48), en
+    minuscules ; ``None`` si elle n'a pas pu être calculée (pièce trop volumineuse, KAN-36)."""
+    trouvee = _CONSTATEE.search(anomalie.description or "")
+    return trouvee.group(1).lower() if trouvee else None
+
+
 def signaler_empreinte_differente(
     piece: Piece, controle: ControleEmpreinte, user
 ) -> Anomalie | None:

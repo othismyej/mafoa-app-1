@@ -200,6 +200,10 @@ gardé en mémoire le temps de la requête et jamais copié (ni disque, ni cache
 URL Spaces n'est transmise au navigateur. Type réel détecté sur les octets (PDF, PNG, JPEG
 affichables ; le reste en téléchargement seulement), empreinte SHA-256 contrôlée (anomalie
 `empreinte_differente` si elle diffère), chaque lecture journalisée sans nom ni clé de stockage.
+Après vérification, `admin` ou `direction` peut « Accepter la nouvelle version » depuis l'anomalie
+(KAN-48) : motif et confirmation obligatoires, pièce relue à la source (borne
+`PIECE_SYNC_MAX_BYTES`), refus 409 si le contenu a encore changé ; sinon empreinte et taille mises
+à jour, anomalie résolue, journal avant / après limité à `sha256` et `taille`, relecture IA en file.
 Seule la vue de contenu déroge au cadrage global (`X-Frame-Options: SAMEORIGIN`,
 `frame-ancestors 'self'`) pour s'afficher dans l'`<iframe>` de la fiche.
 

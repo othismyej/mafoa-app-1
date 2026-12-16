@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-16 01:18+0000\n"
+"POT-Creation-Date: 2026-12-16 20:52+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -662,6 +662,7 @@ msgid "Issue de résolution inconnue."
 msgstr ""
 
 #: apps/evaluation/anomalies/resolution.py:76
+#: apps/recruitment/acceptation_empreinte.py:125
 msgid "Cette anomalie a déjà été résolue. La fiche a été actualisée."
 msgstr ""
 
@@ -984,23 +985,99 @@ msgid ""
 "restreignez les filtres."
 msgstr ""
 
-#: apps/recruitment/anomalie_views.py:67
+#: apps/recruitment/acceptation_empreinte.py:80
+#: apps/recruitment/acceptation_empreinte.py:114
+msgid ""
+"Pièce trop volumineuse pour être relue à la source : la nouvelle version ne "
+"peut pas être acceptée (on ne peut pas accepter ce qu’on ne peut pas lire)."
+msgstr ""
+
+#: apps/recruitment/acceptation_empreinte.py:88
+msgid ""
+"Emplacement du fichier non autorisé à la lecture : acceptation impossible."
+msgstr ""
+
+#: apps/recruitment/acceptation_empreinte.py:94
+msgid "Fichier introuvable à la source : acceptation impossible."
+msgstr ""
+
+#: apps/recruitment/acceptation_empreinte.py:101
+msgid ""
+"Source des pièces momentanément indisponible. Réessayez dans quelques "
+"instants."
+msgstr ""
+
+#: apps/recruitment/acceptation_empreinte.py:107
+msgid "Le fichier reçu de la source est vide : acceptation impossible."
+msgstr ""
+
+#: apps/recruitment/acceptation_empreinte.py:153
+msgid "Cette action ne concerne que les anomalies d’empreinte de pièce."
+msgstr ""
+
+#: apps/recruitment/acceptation_empreinte.py:159
+msgid ""
+"Cochez la case pour confirmer avoir vérifié la nouvelle version de la pièce."
+msgstr ""
+
+#: apps/recruitment/acceptation_empreinte.py:174
+msgid ""
+"Le contenu à la source correspond de nouveau à l’empreinte enregistrée : il "
+"n’y a pas de nouvelle version à accepter. Résolvez l’anomalie si besoin."
+msgstr ""
+
+#: apps/recruitment/acceptation_empreinte.py:179
+msgid ""
+"L’empreinte constatée n’avait pas pu être calculée et le contenu actuel à la "
+"source n’a pas été vérifié : relancez la synchronisation pour obtenir un "
+"nouveau constat. Rien n’a été enregistré."
+msgstr ""
+
+#: apps/recruitment/acceptation_empreinte.py:185
+msgid ""
+"Le contenu de la pièce a encore changé à la source depuis le constat de "
+"l’anomalie. Rien n’a été enregistré : vérifiez de nouveau la pièce."
+msgstr ""
+
+#: apps/recruitment/acceptation_empreinte.py:198
+msgid ""
+"Cette version de la pièce a déjà été acceptée. La fiche a été actualisée."
+msgstr ""
+
+#: apps/recruitment/anomalie_views.py:69
 msgid "La détection n’a pas pu aboutir. Réessayez dans quelques instants."
 msgstr ""
 
-#: apps/recruitment/anomalie_views.py:71
+#: apps/recruitment/anomalie_views.py:73
 #, python-format
 msgid ""
 "Détection effectuée : %(n)d nouvelle(s) anomalie(s), %(d)d marquée(s) « "
 "cause disparue »."
 msgstr ""
 
-#: apps/recruitment/anomalie_views.py:113
+#: apps/recruitment/anomalie_views.py:115
 msgid "Anomalie résolue."
 msgstr ""
 
-#: apps/recruitment/anomalie_views.py:116
+#: apps/recruitment/anomalie_views.py:118
 msgid "Anomalie rouverte."
+msgstr ""
+
+#: apps/recruitment/anomalie_views.py:185
+msgid "Nouvelle version de la pièce acceptée ; anomalie résolue."
+msgstr ""
+
+#: apps/recruitment/anomalie_views.py:187
+msgid "Relecture IA de la pièce mise en file."
+msgstr ""
+
+#: apps/recruitment/anomalie_views.py:189
+msgid "Relecture IA non lancée : IA non configurée."
+msgstr ""
+
+#: apps/recruitment/anomalie_views.py:191
+#: templates/recruitment/_accepter_empreinte.html:11
+msgid "Une décision existe déjà : elle n’est pas modifiée."
 msgstr ""
 
 #: apps/recruitment/filters.py:36 apps/recruitment/models.py:602
@@ -1402,7 +1479,12 @@ msgid ""
 "dossiers de candidature et les CV sont lus)."
 msgstr ""
 
-#: apps/recruitment/views.py:582
+#: apps/recruitment/views.py:586
+#, python-format
+msgid "Pièce trop volumineuse pour la visionneuse (maximum : %(max)s Mo)."
+msgstr ""
+
+#: apps/recruitment/views.py:591
 #, python-format
 msgid ""
 "Pièce trop volumineuse pour la visionneuse (taille : %(taille)s Mo ; "
@@ -2212,18 +2294,40 @@ msgstr ""
 msgid "reçues"
 msgstr ""
 
-#: templates/recruitment/_anomalie_form.html:9
-msgid "Issue de la vérification"
+#: templates/recruitment/_accepter_empreinte.html:5
+#: templates/recruitment/_accepter_empreinte.html:21
+msgid "Accepter la nouvelle version"
 msgstr ""
 
+#: templates/recruitment/_accepter_empreinte.html:9
+msgid ""
+"Téléchargez et vérifiez la version actuelle de la pièce avant de l’accepter. "
+"Au moment de l’acceptation, la pièce est relue à la source : si son contenu "
+"a encore changé depuis le constat, rien n’est enregistré."
+msgstr ""
+
+#: templates/recruitment/_accepter_empreinte.html:10
+msgid "Télécharger la version actuelle à la source"
+msgstr ""
+
+#: templates/recruitment/_accepter_empreinte.html:13
 #: templates/recruitment/_anomalie_form.html:18
 #: templates/recruitment/_decisions.html:28
 msgid "Motif (obligatoire, 10 caractères minimum)"
 msgstr ""
 
+#: templates/recruitment/_accepter_empreinte.html:16
 #: templates/recruitment/_anomalie_form.html:21
 #: templates/recruitment/_decisions.html:31
 msgid "Indiquez des faits liés au dossier, sans donnée sensible."
+msgstr ""
+
+#: templates/recruitment/_accepter_empreinte.html:20
+msgid "Je confirme avoir vérifié la nouvelle version de la pièce"
+msgstr ""
+
+#: templates/recruitment/_anomalie_form.html:9
+msgid "Issue de la vérification"
 msgstr ""
 
 #: templates/recruitment/_anomalie_form.html:25
@@ -2282,23 +2386,23 @@ msgstr ""
 msgid "Anomalie correspondante sur la candidature liée : non résolue"
 msgstr ""
 
-#: templates/recruitment/_anomalies.html:53
+#: templates/recruitment/_anomalies.html:55
 msgid "Résoudre l’anomalie"
 msgstr ""
 
-#: templates/recruitment/_anomalies.html:61
+#: templates/recruitment/_anomalies.html:63
 #: templates/recruitment/_spontanees_resultats.html:50
 msgid "Aucune anomalie"
 msgstr ""
 
-#: templates/recruitment/_anomalies.html:63
+#: templates/recruitment/_anomalies.html:65
 msgid ""
 "Une anomalie est un signalement : elle ne change ni le statut, ni le "
 "verdict, ni les décisions. Toute résolution est humaine, motivée et inscrite "
 "au journal d’audit."
 msgstr ""
 
-#: templates/recruitment/_anomalies.html:67
+#: templates/recruitment/_anomalies.html:69
 #: templates/recruitment/candidature_detail.html:43
 #, python-format
 msgid "%(n)s anomalie non résolue"

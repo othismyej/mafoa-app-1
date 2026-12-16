@@ -87,4 +87,9 @@ urlpatterns = [
         anomalie_views.anomalie_rouvrir,
         name="anomalie_rouvrir",
     ),
+    path(
+        "candidatures/<int:pk>/anomalies/<int:anomalie_pk>/accepter-empreinte/",
+        anomalie_views.anomalie_accepter_empreinte,
+        name="anomalie_accepter_empreinte",
+    ),
 ]
