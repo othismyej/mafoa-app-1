@@ -1,0 +1,42 @@
+{% load i18n %}{% comment %}
+Section « Grilles d'évaluation » de la fiche concours (KAN-47, règle 43) : état du modèle, état
+de la grille de chaque poste, initialisation en lot (récapitulatif puis confirmation).
+Paramètres : concours, grilles (etat_grilles_concours), lecture_seule.
+{% endcomment %}<section aria-labelledby="titre-grilles" class="mt-8" data-grilles-concours>
+  <div class="mb-3 flex flex-wrap items-end justify-between gap-2">
+    <div>
+      <h2 id="titre-grilles" class="section-title text-lg">{% translate "Grilles d’évaluation" %}</h2>
+      <p class="hint max-w-2xl">{% translate "Une grille par poste, initialisée depuis le modèle du concours puis ajustée poste par poste. La note sur grille est une aide au classement, jamais une décision." %}</p>
+    </div>
+    {% if not lecture_seule and grilles.modele and grilles.a_initialiser %}
+    <a class="btn-secondary btn-sm" href="{% url 'recruitment:grilles_initialiser' concours.pk %}" data-action="initialiser-lot">{% blocktranslate count n=grilles.a_initialiser|length %}Initialiser le poste sans grille depuis le modèle ({{ n }}){% plural %}Initialiser les postes sans grille depuis le modèle ({{ n }}){% endblocktranslate %}</a>
+    {% endif %}
+  </div>
+  <div class="card mb-4">
+    <div class="card-body flex flex-wrap items-center justify-between gap-3 text-sm" data-modele-etat="{% if grilles.modele %}present{% else %}absent{% endif %}">
+      <p>{% if grilles.modele %}<span class="font-medium text-ink-900">{% blocktranslate with v=grilles.modele.version %}Modèle du concours : version {{ v }}{% endblocktranslate %}</span> <span class="meta">· {% translate "modifié le" %} <span class="tabular-nums">{{ grilles.modele.modifiee_le|date:"d/m/Y H:i" }}</span></span>{% else %}<span class="text-ink-700">{% translate "Aucun modèle de grille pour ce concours." %}</span>{% endif %}</p>
+      <a class="link" href="{% url 'recruitment:grille_modele' concours.pk %}" data-lien-modele>{% if lecture_seule %}{% translate "Consulter le modèle" %}{% elif grilles.modele %}{% translate "Modifier le modèle" %}{% else %}{% translate "Créer le modèle" %}{% endif %}</a>
+    </div>
+  </div>
+  {% if grilles.postes %}
+  <div class="table-wrap">
+    <table class="table-data">
+      <thead><tr><th>{% translate "Poste" %}</th><th>{% translate "Grille" %}</th><th><span class="sr-only">{% translate "Action" %}</span></th></tr></thead>
+      <tbody>
+      {% for e in grilles.postes %}
+        <tr data-grille-poste="{{ e.poste.pk }}">
+          <td>{% if e.poste.reference %}<span class="text-ink-600">{{ e.poste.reference }} — </span>{% endif %}{{ e.poste.intitule }}</td>
+          <td><span class="flex flex-wrap items-center gap-2">
+            {% if e.aucune %}<span class="badge badge-plain badge-grille_brouillon" data-etat="aucune">{% translate "Aucune grille" %}</span>{% endif %}
+            {% if e.active %}<span class="badge badge-plain badge-grille_active" data-etat="active">{% if e.active.figee %}{% blocktranslate with v=e.active.version %}Active v{{ v }} — figée{% endblocktranslate %}{% else %}{% blocktranslate with v=e.active.version %}Active v{{ v }}{% endblocktranslate %}{% endif %}</span>{% endif %}
+            {% if e.brouillon %}<span class="badge badge-plain badge-grille_brouillon" data-etat="brouillon">{% blocktranslate with v=e.brouillon.version %}Brouillon v{{ v }}{% endblocktranslate %}</span>{% endif %}
+            {% if e.signal_modele %}<span class="badge badge-plain badge-info" data-etat="modele_modifie">{% translate "Modèle modifié depuis la copie" %}</span>{% endif %}
+          </span></td>
+          <td class="text-end"><a class="link" href="{% url 'recruitment:grille_poste' concours.pk e.poste.pk %}">{% if e.aucune and not lecture_seule %}{% translate "Créer la grille" %}{% else %}{% translate "Ouvrir la grille" %}{% endif %}</a></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</section>

@@ -180,6 +180,11 @@
 /* Présence sur le site et périmètre des spontanées (KAN-46, règles 56-57 et 68). */
 .badge-absente { @apply border-dashed border-stone-400 bg-white text-stone-800; }
 .badge-figee { @apply border-dashed border-ink-300 bg-ink-50 text-ink-700; }
+/* Grilles d'évaluation (KAN-47) : statuts de version, neutres (jamais de vert / rouge). */
+.badge-grille_modele { @apply border-ink-300 bg-white text-ink-800; }
+.badge-grille_brouillon { @apply border-dashed border-ink-300 bg-white text-ink-600; }
+.badge-grille_active { @apply border-sky-200 bg-sky-50 text-sky-800; }
+.badge-grille_archivee { @apply border-stone-300 bg-stone-200 text-stone-800; }
 
 /* --- Alertes ------------------------------------------------------------------------ */
 .alert { @apply flex gap-3 rounded-card border px-4 py-3 text-sm; }

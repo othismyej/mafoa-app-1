@@ -77,6 +77,13 @@ neutre), `en_cours` (ciel), `lue` (émeraude), `obsolete` (pierre), `echec` (amb
 `_faible` (ambre), toujours avec `.badge-plain` et un libellé explicite (jamais la couleur seule).
 Extraits cités : `blockquote` à liseré logique `border-s-2` + `ps-3`.
 
+Grilles d'évaluation (KAN-47) : statut de version `badge-grille_<statut>` toujours avec
+`.badge-plain` et un libellé explicite (« Brouillon v2 », « Active v1 — figée ») — `modele`
+(bordure neutre), `brouillon` (pointillé neutre), `active` (ciel), `archivee` (pierre) ;
+`badge-figee` (pointillé, cadenas) pour une version figée. Jamais de vert ni de rouge : une
+grille n'est ni favorable ni défavorable. L'indicateur « Somme des pondérations : X / 100 »
+passe en ambre tant que la somme ne vaut pas 100 (activation impossible).
+
 ### 2.4 Gravité des anomalies
 
 | Gravité | Classe | Couleurs | Liseré de carte |

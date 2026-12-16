@@ -2,12 +2,66 @@ from django.urls import path
 
 from apps.adequation import views as adequation_views
 
-from . import anomalie_views, lecture_views, lot_views, offre_views, spontanee_views, views
+from . import (
+    anomalie_views,
+    grille_views,
+    lecture_views,
+    lot_views,
+    offre_views,
+    spontanee_views,
+    views,
+)
 
 app_name = "recruitment"
 
 urlpatterns = [
     path("concours/<int:pk>/", views.concours_detail, name="concours_detail"),
+    # Grilles d'évaluation (KAN-47, lot 1).
+    path(
+        "concours/<int:concours_pk>/grille/",
+        grille_views.grille_modele,
+        name="grille_modele",
+    ),
+    path(
+        "concours/<int:concours_pk>/grille/enregistrer/",
+        grille_views.grille_modele_enregistrer,
+        name="grille_modele_enregistrer",
+    ),
+    path(
+        "concours/<int:concours_pk>/grille/somme/",
+        grille_views.grille_somme,
+        name="grille_somme",
+    ),
+    path(
+        "concours/<int:concours_pk>/grilles/initialiser/",
+        grille_views.grilles_initialiser,
+        name="grilles_initialiser",
+    ),
+    path(
+        "concours/<int:concours_pk>/postes/<int:poste_pk>/grille/",
+        grille_views.grille_poste,
+        name="grille_poste",
+    ),
+    path(
+        "concours/<int:concours_pk>/postes/<int:poste_pk>/grille/initialiser/",
+        grille_views.grille_poste_initialiser,
+        name="grille_poste_initialiser",
+    ),
+    path(
+        "concours/<int:concours_pk>/postes/<int:poste_pk>/grille/nouvelle-version/",
+        grille_views.grille_poste_nouvelle_version,
+        name="grille_poste_nouvelle_version",
+    ),
+    path(
+        "concours/<int:concours_pk>/postes/<int:poste_pk>/grille/<int:grille_pk>/enregistrer/",
+        grille_views.grille_poste_enregistrer,
+        name="grille_poste_enregistrer",
+    ),
+    path(
+        "concours/<int:concours_pk>/postes/<int:poste_pk>/grille/<int:grille_pk>/activer/",
+        grille_views.grille_poste_activer,
+        name="grille_poste_activer",
+    ),
     path(
         "concours/<int:concours_pk>/postes/<int:poste_pk>/candidatures/",
         views.poste_candidatures,

@@ -214,6 +214,8 @@ SYNC_DISPARITIONS_MAX_POURCENT = env.int("SYNC_DISPARITIONS_MAX_POURCENT", defau
 LOT_TAILLE_MAX = env.int("LOT_TAILLE_MAX", default=500)
 LOT_ELIGIBILITE_SYNC_MAX = env.int("LOT_ELIGIBILITE_SYNC_MAX", default=50)
 LOT_JETON_DUREE = 30 * 60
+# Grilles d'évaluation (KAN-47, règle 8) : nombre maximal de critères par grille.
+GRILLE_CRITERES_MAX = env.int("GRILLE_CRITERES_MAX", default=10)
 
 # Visionneuse des pièces (KAN-12) : taille maximale lue en mémoire et délai de lecture (s).
 PIECE_VIEWER_MAX_BYTES = env.int("PIECE_VIEWER_MAX_BYTES", default=20 * 1024 * 1024)

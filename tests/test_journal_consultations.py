@@ -385,7 +385,13 @@ def _objets_admin(c42, piece7, admin1):
     verification = VerificationEligibilite.objects.create(
         candidature=c42, resultat=Verdict.A_VERIFIER, details={}, moteur_version="1.0.0"
     )
-    grille = GrilleEvaluation.objects.create(nom="Grille fictive")
+    # KAN-47 : une grille notée est une version de la grille d'un poste.
+    grille = GrilleEvaluation.objects.create(
+        nom="Grille fictive",
+        concours_id=c42.poste_concours.concours_id,
+        poste_concours=c42.poste_concours,
+        statut=GrilleEvaluation.Statut.ACTIVE,
+    )
     score = Score.objects.create(
         candidature=c42, grille=grille, note_globale=12, origine=Score.Origine.values[0]
     )
