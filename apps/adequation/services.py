@@ -481,6 +481,8 @@ def _analyser(analyse: AnalyseAdequation, client: AIClient) -> None:
             )
         except AIError as exc:
             analyse.appel_ia = exc.appel
+            if exc.appel is not None:  # KAN-21 : modèle qui a refusé en dernier (repli)
+                analyse.modele = exc.appel.modele
             raise _Arret(Statut.ECHEC, exc.code) from exc
         analyse.appel_ia = appel
         analyse.modele = appel.modele  # modèle réellement utilisé (repli éventuel)

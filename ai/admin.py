@@ -15,11 +15,12 @@ class AppelIAAdmin(ConsultationLoggingAdminMixin, admin.ModelAdmin):
         "tache",
         "modele",
         "repli",
+        "refus",
         "prompt_version",
         "statut",
         "duree_ms",
     )
-    list_filter = ("tache", "modele", "repli", "statut")
+    list_filter = ("tache", "modele", "repli", "refus", "statut")
     raw_id_fields = ("piece", "candidature")
 
     def get_readonly_fields(self, request, obj=None):

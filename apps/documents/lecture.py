@@ -349,7 +349,12 @@ def _noms_connus(piece: Piece) -> tuple[list[str], dict[str, list[str]]]:
 
 
 def _lire_contenu(piece: Piece) -> bytes:
-    from integrations.site_source.base import CleNonAutorisee, get_source, lire_piece
+    from integrations.site_source.base import (
+        CleNonAutorisee,
+        PieceTooLarge,
+        get_source,
+        lire_piece,
+    )
 
     max_bytes = settings.AI_PIECE_MAX_BYTES
     if piece.taille is not None and piece.taille > max_bytes:
@@ -363,6 +368,8 @@ def _lire_contenu(piece: Piece) -> bytes:
         )
     except CleNonAutorisee as exc:
         raise _echec("cle_non_autorisee") from exc
+    except PieceTooLarge as exc:  # lecture bornée par la source (KAN-36)
+        raise _ignoree("trop_volumineuse") from exc
     except FileNotFoundError as exc:
         raise _echec("introuvable") from exc
     except Exception as exc:  # noqa: BLE001 — toute erreur de la source
@@ -827,6 +834,8 @@ def executer_lecture(extraction_id: int, *, client: AIClient | None = None) -> E
             )
         except AIError as exc:
             extraction.appel_ia = exc.appel
+            if exc.appel is not None:  # KAN-21 : modèle qui a refusé en dernier (repli)
+                extraction.modele = exc.appel.modele
             raise _echec(exc.code, str(exc)[:500]) from exc
         extraction.appel_ia = appel
         extraction.modele = appel.modele  # modèle réellement utilisé (repli éventuel)

@@ -24,6 +24,22 @@ class CleNonAutorisee(PermissionError):
     """Clé d'objet hors de la liste blanche de lecture (KAN-46, règle 78)."""
 
 
+class PieceTooLarge(ValueError):
+    """Pièce plus grande que le ``max_bytes`` demandé à ``read_piece`` (KAN-36).
+
+    ``size`` : taille en octets si la source la connaît (taille annoncée par le stockage ou
+    octets lus), ``None`` si elle sait seulement que la borne est dépassée. Jamais la clé
+    d'objet dans le message : un chemin du site peut contenir la CIN."""
+
+    def __init__(self, size: int | None = None):
+        self.size = size
+        super().__init__(
+            "Pièce trop volumineuse."
+            if size is None
+            else f"Pièce trop volumineuse ({size} octets)."
+        )
+
+
 class SiteSource(ABC):
     """Source de données du site. Toutes les implémentations sont en lecture seule."""
 
@@ -77,10 +93,11 @@ class SiteSource(ABC):
     ) -> bytes:
         """Lit le contenu d'une pièce à la demande (aucune copie permanente).
 
-        ``max_bytes`` : les implémentations réseau (Spaces, API) ne doivent pas charger plus que
-        cette taille (lever une erreur ou renvoyer plus de ``max_bytes`` octets pour signaler le
-        dépassement). ``timeout`` (secondes) : délai de lecture ; un dépassement lève
-        ``TimeoutError``. ``FileNotFoundError`` si la clé est inconnue de la source.
+        ``max_bytes`` (KAN-36) : la source ne charge jamais plus de ``max_bytes + 1`` octets et
+        lève ``PieceTooLarge(size)`` si la pièce dépasse (taille annoncée par le stockage
+        vérifiée avant toute lecture quand elle est connue). ``timeout`` (secondes) : délai de
+        lecture ; un dépassement lève ``TimeoutError``. ``FileNotFoundError`` si la clé est
+        inconnue de la source.
         """
 
 

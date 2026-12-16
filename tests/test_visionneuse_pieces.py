@@ -611,6 +611,56 @@ def test_ca19_taille_inconnue_contenu_trop_grand(client, direction_user, cand, f
     assert single_entry(p).metadata["resultat"] == "trop_volumineuse"
 
 
+@pytest.mark.parametrize("params", [{}, {"telechargement": 1}])
+def test_kan36_source_leve_piece_too_large(client, direction_user, cand, fake, settings, params):
+    """KAN-36 — La source refuse de charger au-delà de ``max_bytes`` : 422, message avec la
+    taille annoncée, journal ``trop_volumineuse`` ; jamais 503."""
+    from integrations.site_source.base import PieceTooLarge
+
+    fake.exc = PieceTooLarge(25 * 1024 * 1024)
+    p = piece(cand, taille=None)
+    response = get(client, direction_user, contenu_url(p, **params))
+    assert response.status_code == 422
+    text = response.content.decode()
+    assert "taille : 25 Mo" in text and "maximum : 20 Mo" in text
+    assert fake.calls[0]["max_bytes"] == settings.PIECE_VIEWER_MAX_BYTES
+    entry = single_entry(p)
+    assert entry.metadata["resultat"] == "trop_volumineuse"
+    assert entry.metadata["taille"] == 25 * 1024 * 1024
+
+
+def test_kan36_piece_too_large_taille_inconnue(client, direction_user, cand, fake):
+    from integrations.site_source.base import PieceTooLarge
+
+    fake.exc = PieceTooLarge(None)
+    p = piece(cand, taille=None)
+    response = get(client, direction_user, contenu_url(p))
+    assert response.status_code == 422
+    text = response.content.decode()
+    assert "Pièce trop volumineuse pour la visionneuse (maximum : 20 Mo)" in text
+    assert "taille :" not in text
+    assert "taille" not in single_entry(p).metadata
+
+
+def test_kan36_candidature_inexistante_journalisee(client, direction_user, cand, no_source):
+    """KAN-36 (optionnel) — Pièce existante demandée sous une candidature inexistante : 404,
+    ``access_denied`` ``candidature_inexistante``, source non appelée. Pièce inexistante :
+    404 sans journal."""
+    p = piece(cand)
+    response = get(client, direction_user, contenu_url(p, 999999))
+    assert response.status_code == 404
+    assert not no_source.called
+    entry = JournalAudit.objects.get(action=AuditAction.ACCESS_DENIED)
+    assert entry.metadata["refus"] == "candidature_inexistante"
+    assert entry.metadata["candidature_id"] == 999999 and entry.metadata["piece_id"] == p.pk
+    assert p.nom_fichier not in entry.object_repr
+    response = get(
+        client, direction_user, reverse("recruitment:piece_contenu", args=[999999, 999998])
+    )
+    assert response.status_code == 404
+    assert JournalAudit.objects.filter(action=AuditAction.ACCESS_DENIED).count() == 1
+
+
 def test_ca20_fichier_vide(client, direction_user, cand, fake):
     """CA20 — 0 octet : 422 « Le fichier reçu est vide », journal ``vide``."""
     fake.content = b""

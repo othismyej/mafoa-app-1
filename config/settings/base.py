@@ -176,8 +176,28 @@ STORAGES = {
     "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"},
 }
 
+# --- Cache (KAN-19) ---------------------------------------------------------
+# Redis partagé par tous les processus : les compteurs de limitation des tentatives
+# d'allauth (connexion, échecs, MFA, mot de passe oublié) survivent aux redémarrages et ne
+# sont pas multipliés par le nombre de processus. Aucune pièce n'y est jamais mise (KAN-12).
+REDIS_URL = env("REDIS_URL", default="redis://localhost:6379/0")
+# Une variable présente mais vide (cas de .env.example) vaut « non définie ».
+REDIS_CACHE_URL = env("REDIS_CACHE_URL", default="").strip() or REDIS_URL
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.redis.RedisCache",
+        "LOCATION": REDIS_CACHE_URL,
+        "KEY_PREFIX": "mafoa",
+        "TIMEOUT": 300,
+        # Redis indisponible : les vues limitées (connexion, TOTP, mot de passe oublié) échouent
+        # en erreur, sans contourner la limite (« fail closed »). Délais courts pour ne pas
+        # bloquer les processus web jusqu'au délai de gunicorn.
+        "OPTIONS": {"socket_connect_timeout": 3, "socket_timeout": 3},
+    }
+}
+
 # --- Celery -----------------------------------------------------------------
-CELERY_BROKER_URL = env("REDIS_URL", default="redis://localhost:6379/0")
+CELERY_BROKER_URL = REDIS_URL
 CELERY_RESULT_BACKEND = CELERY_BROKER_URL
 CELERY_TASK_ACKS_LATE = True
 CELERY_TASK_TIME_LIMIT = 15 * 60
@@ -200,6 +220,9 @@ GRILLE_CRITERES_MAX = env.int("GRILLE_CRITERES_MAX", default=10)
 # Visionneuse des pièces (KAN-12) : taille maximale lue en mémoire et délai de lecture (s).
 PIECE_VIEWER_MAX_BYTES = env.int("PIECE_VIEWER_MAX_BYTES", default=20 * 1024 * 1024)
 PIECE_SOURCE_TIMEOUT = env.float("PIECE_SOURCE_TIMEOUT", default=10.0)
+# Synchronisation (KAN-36) : taille maximale lue pour calculer l'empreinte d'une pièce ; au-delà,
+# la pièce est importée sans empreinte (``PieceTooLarge``) et la synchronisation continue.
+PIECE_SYNC_MAX_BYTES = env.int("PIECE_SYNC_MAX_BYTES", default=50 * 1024 * 1024)
 
 # Candidatures spontanées (KAN-39, loi 09-08) : durée de conservation en mois, à compter de la
 # date de candidature (ou de la dernière mise à jour à la source). Purge effective : KAN-31.
