@@ -117,7 +117,9 @@ def test_ca3_codes_totp_errones_limites(limites, direction_user):
     assert "_auth_user_id" in client.session
 
 
-def test_ca2_debloquer_connexions_ne_supprime_que_les_compteurs(limites, direction_user):
+def test_ca2_debloquer_connexions_ne_supprime_que_les_compteurs(
+    limites, direction_user, admin_user
+):
     """Le déblocage ne vide pas le cache entier (qui partage la base Redis de Celery)."""
     from django.core.management import call_command
 
@@ -131,6 +133,22 @@ def test_ca2_debloquer_connexions_ne_supprime_que_les_compteurs(limites, directi
     entree = JournalAudit.objects.filter(metadata__operation="debloquer_connexions").get()
     assert entree.metadata["motif"] == "Test de déblocage"
     assert entree.metadata["compteurs"] > 0
+    # KAN-18 : acteur = compte admin actif, contexte d'exécution tracé.
+    assert entree.actor == admin_user
+    assert entree.metadata["utilisateur_systeme"] and entree.metadata["machine"]
+
+
+@pytest.mark.parametrize("acteur", ["direction@example.com", "inconnu@example.com", ""])
+def test_debloquer_connexions_exige_un_admin_actif(limites, direction_user, acteur):
+    """KAN-18 : --acteur doit être un compte administrateur actif ; rien n'est supprimé sinon."""
+    from django.core.management import CommandError, call_command
+
+    for _ in range(6):
+        _connexion(Client(), direction_user.email, "mauvais")
+    with pytest.raises(CommandError, match="administrateur actif"):
+        call_command("debloquer_connexions", acteur=acteur, motif="Test")
+    assert _bloquee(_connexion(Client(), direction_user.email, "mauvais"))
+    assert not JournalAudit.objects.filter(metadata__operation="debloquer_connexions").exists()
 
 
 def test_ca1_cache_redis_delais_courts():

@@ -138,10 +138,28 @@ uv run python manage.py reinitialiser_totp --email admin@example.com --acteur ad
 - **Chiffrement** : secrets TOTP et graines des codes de récupération chiffrés en base (Fernet).
   `MFA_ENCRYPTION_KEY` est **obligatoire en production** (générer avec
   `uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`) ;
-  en local, vide = clé dérivée de `DJANGO_SECRET_KEY`. La perdre rend tous les TOTP
-  inutilisables. Rotation : nouvelle clé dans `MFA_ENCRYPTION_KEY`, ancienne dans
-  `MFA_ENCRYPTION_KEYS_ANCIENNES`, puis
-  `uv run python manage.py rechiffrer_mfa --acteur admin@example.com`.
+  en local, vide = clé dérivée de `DJANGO_SECRET_KEY`.
+  - **Sauvegarder la clé hors de la base** (gestionnaire de secrets de l'hébergeur ou coffre
+    de mots de passe de la direction), jamais dans le dépôt ni à côté des sauvegardes de la
+    base : une sauvegarde de base et sa clé réunies livrent les secrets.
+  - **Perte de la clé** : tous les secrets deviennent indéchiffrables ; plus personne ne peut
+    se connecter avec son TOTP. Il faut alors définir une nouvelle clé et réinitialiser le TOTP
+    de chaque compte (`reinitialiser_totp`), qui réactive le sien à la connexion suivante.
+  - **Rotation** : nouvelle clé dans `MFA_ENCRYPTION_KEY`, ancienne dans
+    `MFA_ENCRYPTION_KEYS_ANCIENNES`, puis
+    `uv run python manage.py rechiffrer_mfa --acteur admin@example.com` ; retirer ensuite
+    l'ancienne clé.
+  - **Après chaque déploiement** (après `migrate`) : contrôle sans écriture, code de sortie 1
+    s'il reste des secrets en clair :
+
+```bash
+uv run python manage.py rechiffrer_mfa --verifier
+```
+
+Les commandes `reinitialiser_totp`, `rechiffrer_mfa` et `debloquer_connexions` exigent
+`--acteur` = un compte administrateur actif ; le journal enregistre ce compte, l'utilisateur
+système et la machine. Avec `reinitialiser_totp`, un admin ne peut viser son propre compte
+que s'il est le seul administrateur actif (cas tracé).
 
 ### Limitation des tentatives de connexion (KAN-19)
 

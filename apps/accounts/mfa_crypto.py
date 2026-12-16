@@ -114,3 +114,17 @@ def appliquer(authentificateurs, transformation) -> int:
             auth.save(update_fields=["data"])
             nombre += 1
     return nombre
+
+
+def compter_en_clair(authentificateurs) -> int:
+    """Nombre de valeurs secrètes sans préfixe ``fernet:`` (lecture seule)."""
+    nombre = 0
+    for auth in authentificateurs:
+        data = auth.data or {}
+        for champ in CHAMPS_SECRETS.get(auth.type, ()):
+            if isinstance(data.get(champ), str) and not est_chiffre(data[champ]):
+                nombre += 1
+        for valeur in data.get(CHAMP_LISTE_SECRETS) or []:
+            if isinstance(valeur, str) and not est_chiffre(valeur):
+                nombre += 1
+    return nombre

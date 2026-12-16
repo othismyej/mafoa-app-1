@@ -3,28 +3,18 @@
 Pour le cas où aucun autre administrateur ne peut le faire depuis l'administration des comptes
 (par exemple le seul administrateur a perdu son téléphone). Mêmes effets et même trace que
 l'action de l'administration (origine « commande ») ; aucun secret n'est affiché ni journalisé.
+Un administrateur ne peut se réinitialiser lui-même que s'il est le seul administrateur actif.
 """
-
-import getpass
-import socket
 
 from django.core.management.base import BaseCommand, CommandError
 
-from apps.accounts.mfa_reset import ReinitialisationRefusee, reinitialiser_totp
-from apps.accounts.models import Role, User
-
-
-def contexte_execution() -> dict[str, str]:
-    """Utilisateur système et machine qui lancent la commande (traçabilité)."""
-    try:
-        utilisateur = getpass.getuser()
-    except Exception:  # noqa: BLE001 — variable d'environnement absente, uid sans nom…
-        utilisateur = "inconnu"
-    try:
-        machine = socket.gethostname()
-    except Exception:  # noqa: BLE001
-        machine = "inconnue"
-    return {"utilisateur_systeme": utilisateur[:150], "machine": machine[:255]}
+from apps.accounts.management.operateur import (
+    AIDE_ACTEUR,
+    compte_admin_actif,
+    contexte_execution,
+)
+from apps.accounts.mfa_reset import ReinitialisationRefusee, est_seul_admin, reinitialiser_totp
+from apps.accounts.models import User
 
 
 class Command(BaseCommand):
@@ -38,23 +28,25 @@ class Command(BaseCommand):
         parser.add_argument(
             "--acteur",
             required=True,
-            help="E-mail d'un compte administrateur actif (le vôtre ; le même que --email si "
-            "vous êtes le seul administrateur).",
+            help=AIDE_ACTEUR + " Le même que --email seulement si vous êtes le seul "
+            "administrateur actif.",
         )
         parser.add_argument("--motif", required=True, help="Motif de la réinitialisation.")
 
     def handle(self, *args, email, acteur, motif, **options):
-        compte_acteur = User.objects.filter(
-            email__iexact=acteur.strip(), role=Role.ADMIN, is_active=True
-        ).first()
-        if not acteur.strip() or compte_acteur is None:
-            raise CommandError(
-                f"--acteur {acteur!r} ne correspond à aucun compte administrateur actif."
-            )
+        compte_acteur = compte_admin_actif(acteur)
         try:
             cible = User.objects.get(email__iexact=email.strip())
         except User.DoesNotExist:
             raise CommandError(f"Aucun compte pour {email}.") from None
+        contexte = contexte_execution()
+        if cible.pk == compte_acteur.pk:
+            if not est_seul_admin(compte_acteur):
+                raise CommandError(
+                    "Un administrateur ne peut pas réinitialiser sa propre double "
+                    "authentification : demandez-le à un autre administrateur."
+                )
+            contexte["auto_reinitialisation_seul_admin"] = True
         try:
             resultat = reinitialiser_totp(
                 cible,
@@ -62,7 +54,7 @@ class Command(BaseCommand):
                 origine="commande",
                 acteur=compte_acteur,
                 acteur_repr=f"commande reinitialiser_totp ({compte_acteur.email})"[:255],
-                contexte=contexte_execution(),
+                contexte=contexte,
             )
         except ReinitialisationRefusee as exc:
             raise CommandError(str(exc)) from None

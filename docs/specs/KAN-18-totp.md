@@ -120,9 +120,11 @@ administrateur puisse réinitialiser ma double authentification de façon tracé
 18. Commande de secours (accès serveur) :
     `manage.py reinitialiser_totp --email <compte> --acteur <email d'un admin> --motif "<motif>"`,
     mêmes effets et même journalisation que la règle 14 (origine `commande`). `--acteur` doit
-    être un **compte administrateur actif** (rattaché comme acteur de l'entrée ; le seul admin
-    peut se désigner lui-même) ; le journal ajoute l'utilisateur système et le nom de la
-    machine. Erreur explicite si l'acteur n'est pas un admin actif, si le compte est inconnu,
+    être un **compte administrateur actif** (rattaché comme acteur de l'entrée) ; le journal
+    ajoute l'utilisateur système et le nom de la machine. Un admin ne peut viser **son propre
+    compte** que s'il est le **seul administrateur actif** ; ce cas est tracé
+    (`auto_reinitialisation_seul_admin`), sinon la commande refuse. Même contrôle de
+    `--acteur` et même contexte pour `rechiffrer_mfa` et `debloquer_connexions` (KAN-19). Erreur explicite si l'acteur n'est pas un admin actif, si le compte est inconnu,
     sans double authentification, ou si le motif est vide.
 
 ### Chiffrement des secrets en base
@@ -137,7 +139,10 @@ administrateur puisse réinitialiser ma double authentification de façon tracé
 21. Rotation : nouvelle clé dans `MFA_ENCRYPTION_KEY`, anciennes dans
     `MFA_ENCRYPTION_KEYS_ANCIENNES` (lisibles), puis `manage.py rechiffrer_mfa --acteur …`
     (journalisée) ; les anciennes clés peuvent ensuite être retirées. Une valeur indéchiffrable
-    produit une erreur explicite (jamais une acceptation).
+    produit une erreur explicite (jamais une acceptation). `rechiffrer_mfa --verifier` (à
+    lancer après chaque déploiement) compte les secrets encore en clair, n'écrit rien et sort
+    avec le code 1 s'il y en a. La clé est sauvegardée hors de la base (gestionnaire de
+    secrets) ; sa perte impose de réinitialiser le TOTP de tous les comptes.
 22. Migration de données `accounts.0002` : chiffre les authentificateurs existants, sans
     rechiffrer ce qui l'est déjà (idempotente) ; réversible (retour en clair).
 
@@ -167,18 +172,22 @@ administrateur puisse réinitialiser ma double authentification de façon tracé
   message renvoie à la commande `reinitialiser_totp`.
 - **CA11** — La commande `reinitialiser_totp` produit les mêmes effets et la même trace
   (origine `commande`, acteur = compte admin, utilisateur système et machine) ; elle échoue
-  proprement (acteur non admin, inactif ou inconnu, compte inconnu, sans TOTP, motif vide).
+  proprement (acteur non admin, inactif ou inconnu, compte inconnu, sans TOTP, motif vide,
+  auto-réinitialisation alors qu'un autre admin actif existe) ; l'auto-réinitialisation du seul
+  admin est tracée. `rechiffrer_mfa` et `debloquer_connexions` exigent aussi un admin actif.
 - **CA12** — Aucun journal ne contient de secret TOTP ni de code (TOTP ou de récupération).
 - **CA13** — Un admin sans ré-authentification récente est redirigé vers la ré-authentification
   (affichage comme soumission) ; rien n'est supprimé avant.
 - **CA14** — Après activation, `Authenticator.data` ne contient ni le secret TOTP ni les codes
   en clair ; activation, connexion par TOTP et par code de récupération fonctionnent ; la
   migration chiffre l'existant (idempotente, réversible) ; la rotation fonctionne ; la clé est
-  exigée en production.
+  exigée en production ; `rechiffrer_mfa --verifier` détecte les secrets en clair sans rien
+  écrire (code de sortie 1).
 - **CA15** — Le marqueur post-activation est propre à l'utilisateur et à la session, retiré par
   « J'ai conservé mes codes » ; une autre session du même utilisateur exige la
   ré-authentification ; le fichier téléchargé est en `text/plain; charset=utf-8` et
-  `Cache-Control: no-store`.
+  `Cache-Control: no-store` ; activation et téléchargement sont bien servis par les vues
+  ajustées de l'application (et non celles d'allauth).
 
 ## Cas limites et erreurs
 

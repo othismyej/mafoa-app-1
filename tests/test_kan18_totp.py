@@ -625,7 +625,7 @@ def test_ca11_acteur_doit_etre_un_admin_actif(admin_user, acteur):
 
 
 def test_ca11_contexte_d_execution_tolere_les_erreurs(admin_user, monkeypatch):
-    from apps.accounts.management.commands import reinitialiser_totp as commande
+    from apps.accounts.management import operateur as commande
 
     def echec():
         raise OSError("pas d'utilisateur")
@@ -776,6 +776,7 @@ def test_ca14_rotation_des_cles(settings, capsys):
         mfa_crypto.dechiffrer(totp.data["secret"])
     settings.MFA_ENCRYPTION_KEYS_ANCIENNES = [ancienne]
     assert mfa_crypto.dechiffrer(totp.data["secret"]) == secret
+    make_user("admin@example.com", Role.ADMIN, mfa=False)  # aucun secret à rechiffrer
     call_command("rechiffrer_mfa", acteur="admin@example.com")
     assert "1 authentificateur(s) rechiffré(s)" in capsys.readouterr().out
     settings.MFA_ENCRYPTION_KEYS_ANCIENNES = []
@@ -783,6 +784,7 @@ def test_ca14_rotation_des_cles(settings, capsys):
     assert mfa_crypto.dechiffrer(totp.data["secret"]) == secret
     entree = JournalAudit.objects.get(metadata__operation="rechiffrer_mfa")
     assert secret not in entrees_texte() and entree.metadata["authentificateurs"] == 1
+    assert entree.actor.email == "admin@example.com" and entree.metadata["machine"]
 
 
 def test_ca14_migration_chiffre_l_existant_idempotente_et_reversible(heure_figee):
@@ -841,3 +843,69 @@ def test_ca14_cle_obligatoire_en_production_et_cle_invalide_refusee(monkeypatch)
         monkeypatch.undo()
         importlib.reload(base)
         importlib.reload(prod)
+
+
+@pytest.mark.parametrize("acteur", [None, "direction@example.com", "inconnu@example.com"])
+def test_rechiffrer_mfa_exige_un_admin_actif(acteur):
+    make_user("direction@example.com", Role.DIRECTION)
+    options = {"acteur": acteur} if acteur else {}
+    with pytest.raises(CommandError, match="acteur"):
+        call_command("rechiffrer_mfa", **options)
+    assert not JournalAudit.objects.filter(metadata__operation="rechiffrer_mfa").exists()
+
+
+def test_rechiffrer_mfa_verifier_compte_les_secrets_en_clair(capsys):
+    user, _ = utilisateur_avec_totp("verif@example.com")
+    call_command("rechiffrer_mfa", "--verifier")
+    assert "Aucun secret" in capsys.readouterr().out
+    totp = Authenticator.objects.get(user=user, type=Authenticator.Type.TOTP)
+    Authenticator.objects.filter(pk=totp.pk).update(data={"secret": generate_totp_secret()})
+    rc = Authenticator.objects.create(user=user, type="recovery_codes", data={})
+    Authenticator.objects.filter(pk=rc.pk).update(
+        data={"seed": "ab" * 40, "used_mask": 0, "migrated_codes": ["12345678"]}
+    )
+    avant = list(Authenticator.objects.order_by("pk").values_list("data", flat=True))
+    with pytest.raises(CommandError, match="3 secret") as erreur:
+        call_command("rechiffrer_mfa", "--verifier")
+    assert erreur.value.returncode == 1
+    # Rien n'est écrit, ni dans la base ni au journal.
+    assert list(Authenticator.objects.order_by("pk").values_list("data", flat=True)) == avant
+    assert not JournalAudit.objects.exists()
+
+
+def test_vues_mfa_ajustees_resolues_avant_allauth():
+    from django.urls import resolve
+
+    from apps.accounts import mfa_views
+
+    activation = resolve(reverse("mfa_activate_totp")).func
+    telechargement = resolve(reverse("mfa_download_recovery_codes")).func
+    assert activation.view_class is mfa_views.ActivationTOTPView
+    assert telechargement.view_class is mfa_views.TelechargementCodesView
+
+
+def test_ca11_commande_auto_reinitialisation_refusee_s_il_existe_un_autre_admin(admin_user):
+    make_user("admin-bis@example.com", Role.ADMIN)
+    with pytest.raises(CommandError, match="autre administrateur"):
+        call_command(
+            "reinitialiser_totp", email=admin_user.email, acteur=admin_user.email, motif="Perte"
+        )
+    assert Authenticator.objects.filter(user=admin_user).exists()
+    assert not JournalAudit.objects.filter(action=AuditAction.MFA_RESET).exists()
+
+
+def test_ca11_commande_auto_reinitialisation_du_seul_admin_tracee(admin_user):
+    call_command(
+        "reinitialiser_totp", email=admin_user.email, acteur=admin_user.email, motif="Perte"
+    )
+    entree = JournalAudit.objects.get(action=AuditAction.MFA_RESET)
+    assert entree.actor == admin_user
+    assert entree.metadata["auto_reinitialisation_seul_admin"] is True
+    assert not Authenticator.objects.filter(user=admin_user).exists()
+
+
+def test_ca11_commande_reinitialisation_d_un_autre_sans_marque_d_auto(admin_user):
+    cible, _ = utilisateur_avec_totp("autre-cible@example.com")
+    call_command("reinitialiser_totp", email=cible.email, acteur=admin_user.email, motif="Perte")
+    entree = JournalAudit.objects.get(action=AuditAction.MFA_RESET)
+    assert "auto_reinitialisation_seul_admin" not in entree.metadata

@@ -8,6 +8,11 @@ cache : par défaut le cache partage la base Redis de Celery, et ``cache.clear()
 from django.core.cache import cache
 from django.core.management.base import BaseCommand
 
+from apps.accounts.management.operateur import (
+    AIDE_ACTEUR,
+    compte_admin_actif,
+    contexte_execution,
+)
 from apps.audit.models import AuditAction
 from apps.audit.services import log
 
@@ -38,15 +43,23 @@ class Command(BaseCommand):
     help = "Lève les limitations de tentatives de connexion (compteurs allauth uniquement)."
 
     def add_arguments(self, parser):
-        parser.add_argument("--acteur", required=True, help="E-mail de l'administrateur.")
+        parser.add_argument("--acteur", required=True, help=AIDE_ACTEUR)
         parser.add_argument("--motif", required=True, help="Motif du déblocage.")
 
     def handle(self, *args, acteur, motif, **options):
+        # Contrôlé avant toute suppression (KAN-18) : acteur = compte admin actif.
+        compte = compte_admin_actif(acteur)
         nombre = supprimer_compteurs()
         log(
             AuditAction.UPDATE,
-            actor_repr=f"commande debloquer_connexions ({acteur})",
+            actor=compte,
+            actor_repr=f"commande debloquer_connexions ({compte.email})"[:255],
             object_repr="Limitation des tentatives de connexion",
-            metadata={"operation": "debloquer_connexions", "compteurs": nombre, "motif": motif},
+            metadata={
+                "operation": "debloquer_connexions",
+                "compteurs": nombre,
+                "motif": motif,
+                **contexte_execution(),
+            },
         )
         self.stdout.write(f"{nombre} compteur(s) de limitation supprimé(s).")
