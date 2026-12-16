@@ -2,6 +2,7 @@ from allauth.account.decorators import secure_admin_login
 from django.contrib import admin
 from django.urls import include, path
 
+from apps.accounts import mfa_views
 from apps.accounts import views as account_views
 
 admin.site.site_header = "Mafoa AI — Administration"
@@ -16,6 +17,15 @@ urlpatterns = [
     path("", include("apps.recruitment.urls")),
     path("", include("apps.audit.urls")),
     path("", include("apps.exports.urls")),
+    # KAN-18 : vues MFA ajustées, sur les chemins d'allauth (résolues avant lui ; les noms
+    # d'URL d'allauth restent utilisés pour reverse()).
+    path("accounts/2fa/totp/activate/", mfa_views.activate_totp),
+    path("accounts/2fa/recovery-codes/download/", mfa_views.download_recovery_codes),
+    path(
+        "accounts/2fa/recovery-codes/conserves/",
+        mfa_views.codes_conserves,
+        name="mfa_codes_conserves",
+    ),
     path("accounts/", include("allauth.urls")),
     path("admin/", admin.site.urls),
     path("i18n/", include("django.conf.urls.i18n")),

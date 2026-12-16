@@ -78,9 +78,13 @@ administrateur puisse réinitialiser ma double authentification de façon tracé
    10 codes à 8 chiffres, générés automatiquement à l'activation du TOTP.
 8. Juste après l'activation, l'utilisateur est conduit à la page des codes, qui l'invite à les
    conserver hors du téléphone (impression, gestionnaire de mots de passe) et propose
-   « Télécharger » et « Imprimer » ; dans les 5 minutes qui suivent l'activation, dans la même
-   session, cette page ne redemande pas d'authentification. Les codes restent consultables
-   ensuite depuis « Sécurité », **après nouvelle authentification** (comportement d'allauth,
+   « Télécharger » (fichier `text/plain; charset=utf-8`, jamais mis en cache : `no-store`) et
+   « Imprimer ». Une fois l'activation **réussie**, la session reçoit un marqueur
+   `{user_id, at}` : pendant 5 minutes, pour **ce même utilisateur dans cette même session**,
+   la consultation et le téléchargement des codes ne redemandent pas d'authentification (la
+   régénération, si). Le bouton « J'ai conservé mes codes » (POST) retire le marqueur. Toute
+   autre session, ou après ce délai : nouvelle authentification. Les codes restent ensuite
+   consultables depuis « Sécurité » après nouvelle authentification (comportement d'allauth,
    `MFA_RECOVERY_CODES_SHOW_ONCE = False`).
 9. Chaque code de récupération n'est utilisable **qu'une fois**, à la place d'un code TOTP lors
    de la connexion. La page de saisie du code le rappelle.
@@ -96,8 +100,11 @@ administrateur puisse réinitialiser ma double authentification de façon tracé
 12. Action « Réinitialiser la double authentification » sur la fiche d'un utilisateur dans
     l'administration des comptes, **réservée au rôle admin** (contrôle côté serveur ; tout autre
     rôle reçoit un 403 journalisé `access_denied`).
-13. Un formulaire de confirmation exige un **motif** (obligatoire, 500 caractères au plus) et
-    une case « Je confirme… » cochée. Rien n'est modifié sur un simple affichage (`GET`).
+13. L'admin doit s'être **ré-authentifié récemment** (mot de passe ou code, 5 minutes,
+    mécanisme d'allauth) pour afficher ou soumettre le formulaire ; sinon il est redirigé vers
+    la ré-authentification et sa soumission reprend ensuite. Le formulaire exige un **motif**
+    (obligatoire, 500 caractères au plus) et une case « Je confirme… » cochée. Rien n'est
+    modifié sur un simple affichage (`GET`).
 14. La réinitialisation, en une transaction :
     - supprime tous les authentificateurs de l'utilisateur (TOTP et codes de récupération) ;
     - **invalide toutes ses sessions actives** (il est déconnecté partout) ;
@@ -111,9 +118,28 @@ administrateur puisse réinitialiser ma double authentification de façon tracé
 17. Un utilisateur sans double authentification active : l'action est refusée avec un message
     (rien à réinitialiser).
 18. Commande de secours (accès serveur) :
-    `manage.py reinitialiser_totp --email <compte> --acteur <email de l'opérateur> --motif "<motif>"`,
-    mêmes effets et même journalisation que la règle 14 (origine `commande`), erreur explicite
-    si le compte est inconnu, sans double authentification, ou si le motif est vide.
+    `manage.py reinitialiser_totp --email <compte> --acteur <email d'un admin> --motif "<motif>"`,
+    mêmes effets et même journalisation que la règle 14 (origine `commande`). `--acteur` doit
+    être un **compte administrateur actif** (rattaché comme acteur de l'entrée ; le seul admin
+    peut se désigner lui-même) ; le journal ajoute l'utilisateur système et le nom de la
+    machine. Erreur explicite si l'acteur n'est pas un admin actif, si le compte est inconnu,
+    sans double authentification, ou si le motif est vide.
+
+### Chiffrement des secrets en base
+
+19. Le secret TOTP et la graine des codes de récupération (et d'éventuels codes importés) sont
+    **chiffrés** dans `mfa_authenticator.data` (Fernet, préfixe `fernet:`), via l'adaptateur
+    MFA. Aucune valeur en clair en base.
+20. Clé dédiée `MFA_ENCRYPTION_KEY` (variable d'environnement) : **obligatoire en production**
+    (démarrage refusé sinon) ; vide en développement et en test, une clé dérivée de
+    `SECRET_KEY` est utilisée (documenté dans `.env.example`). Une clé mal formée empêche le
+    démarrage.
+21. Rotation : nouvelle clé dans `MFA_ENCRYPTION_KEY`, anciennes dans
+    `MFA_ENCRYPTION_KEYS_ANCIENNES` (lisibles), puis `manage.py rechiffrer_mfa --acteur …`
+    (journalisée) ; les anciennes clés peuvent ensuite être retirées. Une valeur indéchiffrable
+    produit une erreur explicite (jamais une acceptation).
+22. Migration de données `accounts.0002` : chiffre les authentificateurs existants, sans
+    rechiffrer ce qui l'est déjà (idempotente) ; réversible (retour en clair).
 
 ## Critères d'acceptation
 
@@ -140,8 +166,19 @@ administrateur puisse réinitialiser ma double authentification de façon tracé
 - **CA10** — Un admin ne peut pas réinitialiser son propre TOTP ; s'il est le seul admin, le
   message renvoie à la commande `reinitialiser_totp`.
 - **CA11** — La commande `reinitialiser_totp` produit les mêmes effets et la même trace
-  (origine `commande`) ; elle échoue proprement (compte inconnu, sans TOTP, motif vide).
+  (origine `commande`, acteur = compte admin, utilisateur système et machine) ; elle échoue
+  proprement (acteur non admin, inactif ou inconnu, compte inconnu, sans TOTP, motif vide).
 - **CA12** — Aucun journal ne contient de secret TOTP ni de code (TOTP ou de récupération).
+- **CA13** — Un admin sans ré-authentification récente est redirigé vers la ré-authentification
+  (affichage comme soumission) ; rien n'est supprimé avant.
+- **CA14** — Après activation, `Authenticator.data` ne contient ni le secret TOTP ni les codes
+  en clair ; activation, connexion par TOTP et par code de récupération fonctionnent ; la
+  migration chiffre l'existant (idempotente, réversible) ; la rotation fonctionne ; la clé est
+  exigée en production.
+- **CA15** — Le marqueur post-activation est propre à l'utilisateur et à la session, retiré par
+  « J'ai conservé mes codes » ; une autre session du même utilisateur exige la
+  ré-authentification ; le fichier téléchargé est en `text/plain; charset=utf-8` et
+  `Cache-Control: no-store`.
 
 ## Cas limites et erreurs
 
@@ -180,3 +217,12 @@ Décisions par défaut appliquées, **à confirmer** par le Product Owner :
 - [ ] Journalisation des codes refusés (`mfa_failed`) : utile au diagnostic et à la détection
       d'attaques, au prix d'un volume de journal un peu plus élevé.
 - [ ] Pas d'email à l'utilisateur lors d'une réinitialisation (à prévoir avec l'envoi d'emails).
+- [ ] **Réinitialiser aussi le mot de passe** de la cible lors d'une réinitialisation du TOTP
+      (suggestion de la relecture conformité) : **non fait**. Le mécanisme d'invitation
+      n'accepte que des comptes nouveaux, et la réinitialisation par email d'allauth suppose un
+      envoi d'emails non encore mis en place ; rendre le mot de passe inutilisable bloquerait
+      la personne sans canal pour en choisir un. À trancher (ex. invitation de « réactivation »
+      sur le compte existant).
+- [ ] Marqueur post-activation (5 minutes, même session) dispensant de ré-authentification pour
+      voir les codes juste après l'activation.
+- [ ] Ré-authentification de l'admin exigée avant toute réinitialisation (5 minutes).

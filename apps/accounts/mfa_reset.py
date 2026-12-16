@@ -89,10 +89,12 @@ def reinitialiser_totp(
     acteur: User | None = None,
     acteur_repr: str = "",
     request=None,
+    contexte: dict | None = None,
 ) -> ResultatReinitialisation:
     """Supprime les authentificateurs de ``cible``, invalide ses sessions et journalise.
 
     ``origine`` : ``"admin"`` (administration des comptes) ou ``"commande"``.
+    ``contexte`` : métadonnées d'exécution ajoutées au journal (utilisateur système, machine).
     """
     motif = (motif or "").strip()
     if not motif:
@@ -121,6 +123,7 @@ def reinitialiser_totp(
             "motif": motif,
             "types_supprimes": types,
             "sessions_invalidees": sessions,
+            **(contexte or {}),
         },
     )
     return ResultatReinitialisation(types_supprimes=types, sessions_invalidees=sessions)

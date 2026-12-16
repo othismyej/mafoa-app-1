@@ -128,11 +128,20 @@ Les permissions sont vérifiées côté serveur (`apps/accounts/permissions.py`)
 - **Téléphone perdu** : un admin ouvre la fiche de l'utilisateur dans **Administration →
   Utilisateurs** puis « Réinitialiser la double authentification » (motif obligatoire,
   journalisé ; l'utilisateur est déconnecté partout et réactive son TOTP à la connexion
-  suivante). Un admin ne peut pas se réinitialiser lui-même ; s'il est le seul admin :
+  suivante). L'admin doit s'être ré-authentifié dans les 5 minutes. Un admin ne peut pas se
+  réinitialiser lui-même ; s'il est le seul admin (`--acteur` : compte admin actif) :
 
 ```bash
 uv run python manage.py reinitialiser_totp --email admin@example.com --acteur admin@example.com --motif "Téléphone perdu"
 ```
+
+- **Chiffrement** : secrets TOTP et graines des codes de récupération chiffrés en base (Fernet).
+  `MFA_ENCRYPTION_KEY` est **obligatoire en production** (générer avec
+  `uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`) ;
+  en local, vide = clé dérivée de `DJANGO_SECRET_KEY`. La perdre rend tous les TOTP
+  inutilisables. Rotation : nouvelle clé dans `MFA_ENCRYPTION_KEY`, ancienne dans
+  `MFA_ENCRYPTION_KEYS_ANCIENNES`, puis
+  `uv run python manage.py rechiffrer_mfa --acteur admin@example.com`.
 
 ### Limitation des tentatives de connexion (KAN-19)
 

@@ -1,6 +1,3 @@
-import time
-
-from allauth.core import context
 from allauth.mfa.models import Authenticator
 from allauth.mfa.totp.forms import ActivateTOTPForm
 from allauth.mfa.totp.internal import auth as totp_auth
@@ -79,8 +76,4 @@ class ActivationTOTPForm(ActivateTOTPForm):
     def clean_code(self) -> str:
         code = super().clean_code()
         marquer_code_totp_utilise(self.user, code)
-        # Les codes de récupération s'affichent ensuite sans nouvelle authentification (règle 8).
-        from .adapters import TOTP_ACTIVATED_SESSION_KEY
-
-        context.request.session[TOTP_ACTIVATED_SESSION_KEY] = time.time()
         return code

@@ -312,7 +312,7 @@ def test_ca5_sans_nouvelle_authentification_seulement_juste_apres_l_activation(
     assert reverse("account_reauthenticate") in response.url
     # Hors de la fenêtre (ou dans une autre session) : nouvelle authentification exigée.
     session = client.session
-    session[TOTP_ACTIVATED_SESSION_KEY] = session[TOTP_ACTIVATED_SESSION_KEY] - 301
+    session[TOTP_ACTIVATED_SESSION_KEY]["at"] -= 301
     session.save()
     response = client.get(reverse("mfa_view_recovery_codes"))
     assert response.status_code == 302
@@ -395,6 +395,13 @@ def test_page_de_connexion_mentionne_les_codes_de_recuperation(client, direction
 # --------------------------------------------------------------------------------------------
 
 
+def admin_reauthentifie(client, admin):
+    """Connexion puis ré-authentification récente par mot de passe (règle 13)."""
+    client.force_login(admin)
+    response = client.post(reverse("account_reauthenticate"), {"password": PASSWORD})
+    assert response.status_code == 302
+
+
 def url_reinit(user):
     return reverse("admin:accounts_user_reinitialiser_totp", args=[user.pk])
 
@@ -438,7 +445,7 @@ def test_ca7_non_connecte_redirige_vers_la_connexion(client):
 )
 def test_ca8_motif_et_confirmation_obligatoires(client, admin_user, donnees):
     cible, _ = utilisateur_avec_totp("cible3@example.com")
-    client.force_login(admin_user)
+    admin_reauthentifie(client, admin_user)
     response = client.post(url_reinit(cible), donnees)
     assert response.status_code == 200
     assert response.context["form"].errors
@@ -448,7 +455,7 @@ def test_ca8_motif_et_confirmation_obligatoires(client, admin_user, donnees):
 
 def test_ca8_affichage_sans_effet(client, admin_user):
     cible, _ = utilisateur_avec_totp("cible4@example.com")
-    client.force_login(admin_user)
+    admin_reauthentifie(client, admin_user)
     response = client.get(url_reinit(cible))
     assert response.status_code == 200
     contenu = response.content.decode()
@@ -480,7 +487,7 @@ def test_ca9_reinitialisation_complete(client, admin_user, heure_figee):
     client_autre = Client()
     client_autre.force_login(autre)
 
-    client.force_login(admin_user)
+    admin_reauthentifie(client, admin_user)
     response = client.post(url_reinit(cible), DONNEES_VALIDES)
     assert response.status_code == 302
     assert response.url == reverse("admin:accounts_user_change", args=[cible.pk])
@@ -518,7 +525,7 @@ def _messages(response):
 
 def test_ca10_un_admin_ne_peut_pas_reinitialiser_son_propre_totp(client, admin_user):
     make_user("admin-bis@example.com", Role.ADMIN)
-    client.force_login(admin_user)
+    admin_reauthentifie(client, admin_user)
     response = client.post(url_reinit(admin_user), DONNEES_VALIDES, follow=True)
     assert "un autre administrateur" in _messages(response)
     assert Authenticator.objects.filter(user=admin_user).exists()
@@ -530,7 +537,7 @@ def test_ca10_seul_admin_renvoye_a_la_commande(client, admin_user):
     ancien = make_user("ancien-admin@example.com", Role.ADMIN)
     ancien.is_active = False
     ancien.save()
-    client.force_login(admin_user)
+    admin_reauthentifie(client, admin_user)
     response = client.post(url_reinit(admin_user), DONNEES_VALIDES, follow=True)
     assert "reinitialiser_totp" in _messages(response)
     assert Authenticator.objects.filter(user=admin_user).exists()
@@ -538,7 +545,7 @@ def test_ca10_seul_admin_renvoye_a_la_commande(client, admin_user):
 
 def test_reinitialisation_sans_double_authentification_refusee(client, admin_user):
     cible = make_user("sans-totp@example.com", Role.DIRECTION, mfa=False)
-    client.force_login(admin_user)
+    admin_reauthentifie(client, admin_user)
     response = client.post(url_reinit(cible), DONNEES_VALIDES, follow=True)
     assert "rien à réinitialiser" in _messages(response)
     assert not JournalAudit.objects.filter(action=AuditAction.MFA_RESET).exists()
@@ -563,15 +570,17 @@ def test_ca11_commande_reinitialiser_totp(admin_user, capsys):
     call_command(
         "reinitialiser_totp",
         email="ADMIN@example.com",
-        acteur="exploitation@example.com",
+        acteur="admin@example.com",
         motif="Seul administrateur, téléphone perdu",
     )
     assert "réinitialisée" in capsys.readouterr().out
     assert not Authenticator.objects.filter(user=admin_user).exists()
     assert autre.get(reverse("dashboard")).status_code == 302
     entree = JournalAudit.objects.get(action=AuditAction.MFA_RESET)
-    assert entree.actor is None
-    assert "exploitation@example.com" in entree.actor_repr
+    assert entree.actor == admin_user
+    assert "admin@example.com" in entree.actor_repr
+    assert entree.metadata["utilisateur_systeme"]
+    assert entree.metadata["machine"]
     assert entree.object_id == str(admin_user.pk)
     assert entree.metadata["origine"] == "commande"
     assert entree.metadata["motif"] == "Seul administrateur, téléphone perdu"
@@ -588,6 +597,7 @@ def test_ca11_commande_reinitialiser_totp(admin_user, capsys):
     ],
 )
 def test_ca11_commande_erreurs(options, message):
+    make_user("exploitation@example.com", Role.ADMIN)
     make_user("sans@example.com", Role.DIRECTION, mfa=False)
     make_user("avec@example.com", Role.DIRECTION)
     with pytest.raises(CommandError, match=message):
@@ -599,3 +609,235 @@ def test_ca11_commande_erreurs(options, message):
 def test_ca11_commande_arguments_obligatoires():
     with pytest.raises(CommandError):
         call_command("reinitialiser_totp", "--email", "avec@example.com")
+
+
+@pytest.mark.parametrize("acteur", ["direction@example.com", "ancien@example.com", "x@example.com"])
+def test_ca11_acteur_doit_etre_un_admin_actif(admin_user, acteur):
+    make_user("direction@example.com", Role.DIRECTION)
+    ancien = make_user("ancien@example.com", Role.ADMIN)
+    ancien.is_active = False
+    ancien.save()
+    cible, _ = utilisateur_avec_totp("cible-cmd@example.com")
+    with pytest.raises(CommandError, match="administrateur actif"):
+        call_command("reinitialiser_totp", email=cible.email, acteur=acteur, motif="Perte")
+    assert Authenticator.objects.filter(user=cible).exists()
+    assert not JournalAudit.objects.filter(action=AuditAction.MFA_RESET).exists()
+
+
+def test_ca11_contexte_d_execution_tolere_les_erreurs(admin_user, monkeypatch):
+    from apps.accounts.management.commands import reinitialiser_totp as commande
+
+    def echec():
+        raise OSError("pas d'utilisateur")
+
+    monkeypatch.setattr(commande.getpass, "getuser", echec)
+    monkeypatch.setattr(commande.socket, "gethostname", echec)
+    cible, _ = utilisateur_avec_totp("cible-ctx@example.com")
+    call_command("reinitialiser_totp", email=cible.email, acteur=admin_user.email, motif="Perte")
+    entree = JournalAudit.objects.get(action=AuditAction.MFA_RESET)
+    assert entree.metadata["utilisateur_systeme"] == "inconnu"
+    assert entree.metadata["machine"] == "inconnue"
+
+
+# --------------------------------------------------------------------------------------------
+# CA13 — Ré-authentification de l'admin avant la réinitialisation
+# --------------------------------------------------------------------------------------------
+
+
+def test_ca13_reinitialisation_exige_une_reauthentification(client, admin_user):
+    cible, _ = utilisateur_avec_totp("cible-reauth@example.com")
+    client.force_login(admin_user)
+    response = client.get(url_reinit(cible))
+    assert response.status_code == 302
+    assert reverse("account_reauthenticate") in response.url
+    response = client.post(url_reinit(cible), DONNEES_VALIDES)
+    assert response.status_code == 302
+    assert reverse("account_reauthenticate") in response.url
+    assert Authenticator.objects.filter(user=cible).exists()
+    # Mauvais mot de passe : toujours rien.
+    client.post(reverse("account_reauthenticate"), {"password": "faux"})
+    assert Authenticator.objects.filter(user=cible).exists()
+    # Après ré-authentification, la soumission aboutit.
+    client.post(reverse("account_reauthenticate"), {"password": PASSWORD})
+    response = client.post(url_reinit(cible), DONNEES_VALIDES)
+    assert response.status_code == 302
+    assert not Authenticator.objects.filter(user=cible).exists()
+
+
+# --------------------------------------------------------------------------------------------
+# CA5 (compléments) — fenêtre après activation, fichier téléchargé
+# --------------------------------------------------------------------------------------------
+
+
+def test_ca5_fenetre_liee_a_l_utilisateur_et_a_la_session(
+    client, heure_figee, django_capture_on_commit_callbacks
+):
+    from apps.accounts.adapters import TOTP_ACTIVATED_SESSION_KEY
+
+    user = make_user("marqueur@example.com", Role.DIRECTION, mfa=False)
+    activer_par_l_ecran(client, user, django_capture_on_commit_callbacks)
+    marqueur = client.session[TOTP_ACTIVATED_SESSION_KEY]
+    assert marqueur["user_id"] == user.pk and marqueur["at"]
+    assert client.get(reverse("mfa_view_recovery_codes")).status_code == 200
+    # Autre session du même utilisateur : ré-authentification exigée.
+    autre = Client()
+    autre.force_login(user)
+    r = autre.get(reverse("mfa_view_recovery_codes"))
+    assert r.status_code == 302 and reverse("account_reauthenticate") in r.url
+    # Marqueur d'un autre utilisateur : sans effet.
+    session = client.session
+    session[TOTP_ACTIVATED_SESSION_KEY]["user_id"] = user.pk + 1000
+    session.save()
+    r = client.get(reverse("mfa_view_recovery_codes"))
+    assert r.status_code == 302 and reverse("account_reauthenticate") in r.url
+
+
+def test_ca5_j_ai_conserve_mes_codes_referme_la_fenetre(
+    client, heure_figee, django_capture_on_commit_callbacks
+):
+    from apps.accounts.adapters import TOTP_ACTIVATED_SESSION_KEY
+
+    user = make_user("conserve@example.com", Role.DIRECTION, mfa=False)
+    activer_par_l_ecran(client, user, django_capture_on_commit_callbacks)
+    page = client.get(reverse("mfa_view_recovery_codes")).content.decode()
+    assert reverse("mfa_codes_conserves") in page
+    assert client.get(reverse("mfa_codes_conserves")).status_code == 405
+    response = client.post(reverse("mfa_codes_conserves"))
+    assert response.status_code == 302 and response.url == reverse("dashboard")
+    assert TOTP_ACTIVATED_SESSION_KEY not in client.session
+    r = client.get(reverse("mfa_view_recovery_codes"))
+    assert r.status_code == 302 and reverse("account_reauthenticate") in r.url
+
+
+def test_ca5_fichier_telecharge_sans_cache_et_en_utf8(
+    client, heure_figee, django_capture_on_commit_callbacks
+):
+    user = make_user("fichier@example.com", Role.DIRECTION, mfa=False)
+    activer_par_l_ecran(client, user, django_capture_on_commit_callbacks)
+    fichier = client.get(reverse("mfa_download_recovery_codes"))
+    assert fichier.status_code == 200
+    assert fichier["Content-Type"] == "text/plain; charset=utf-8"
+    assert "no-store" in fichier["Cache-Control"]
+    assert "récupération" in fichier.content.decode("utf-8")
+
+
+# --------------------------------------------------------------------------------------------
+# CA14 — Secrets chiffrés en base
+# --------------------------------------------------------------------------------------------
+
+
+def _donnees_brutes(user) -> str:
+    return json.dumps(list(Authenticator.objects.filter(user=user).values_list("data", flat=True)))
+
+
+def test_ca14_secrets_chiffres_apres_activation_et_tout_fonctionne(
+    client, heure_figee, django_capture_on_commit_callbacks
+):
+    user = make_user("chiffre@example.com", Role.DIRECTION, mfa=False)
+    response, secret = activer_par_l_ecran(client, user, django_capture_on_commit_callbacks)
+    assert response.status_code == 302
+    totp = Authenticator.objects.get(user=user, type=Authenticator.Type.TOTP)
+    rc = Authenticator.objects.get(user=user, type=Authenticator.Type.RECOVERY_CODES)
+    assert totp.data["secret"].startswith("fernet:")
+    assert rc.data["seed"].startswith("fernet:")
+    brut = _donnees_brutes(user)
+    assert secret not in brut
+    codes = rc.wrap().get_unused_codes()
+    assert not any(code in brut for code in codes)
+    deconnexion(client)
+    assert connexion(client, user, code_totp(secret, 1)).status_code == 302
+    deconnexion(client)
+    assert connexion(client, user, codes[0]).status_code == 302
+
+
+def test_ca14_cle_derivee_de_secret_key_en_developpement(settings):
+    from apps.accounts import mfa_crypto
+
+    settings.MFA_ENCRYPTION_KEY = ""
+    valeur = mfa_crypto.chiffrer("JBSWY3DPEHPK3PXP")
+    assert valeur.startswith("fernet:") and "JBSWY3DPEHPK3PXP" not in valeur
+    assert mfa_crypto.dechiffrer(valeur) == "JBSWY3DPEHPK3PXP"
+    settings.MFA_ENCRYPTION_KEY = mfa_crypto.cle_derivee(settings.SECRET_KEY)
+    assert mfa_crypto.dechiffrer(valeur) == "JBSWY3DPEHPK3PXP"
+
+
+def test_ca14_rotation_des_cles(settings, capsys):
+    from cryptography.fernet import Fernet
+
+    from apps.accounts import mfa_crypto
+
+    ancienne = settings.MFA_ENCRYPTION_KEY
+    user, secret = utilisateur_avec_totp("rotation@example.com")
+    nouvelle = Fernet.generate_key().decode()
+    settings.MFA_ENCRYPTION_KEY = nouvelle
+    totp = Authenticator.objects.get(user=user, type=Authenticator.Type.TOTP)
+    # Sans l'ancienne clé : indéchiffrable, erreur explicite.
+    with pytest.raises(ImproperlyConfigured, match="MFA_ENCRYPTION_KEYS_ANCIENNES"):
+        mfa_crypto.dechiffrer(totp.data["secret"])
+    settings.MFA_ENCRYPTION_KEYS_ANCIENNES = [ancienne]
+    assert mfa_crypto.dechiffrer(totp.data["secret"]) == secret
+    call_command("rechiffrer_mfa", acteur="admin@example.com")
+    assert "1 authentificateur(s) rechiffré(s)" in capsys.readouterr().out
+    settings.MFA_ENCRYPTION_KEYS_ANCIENNES = []
+    totp.refresh_from_db()
+    assert mfa_crypto.dechiffrer(totp.data["secret"]) == secret
+    entree = JournalAudit.objects.get(metadata__operation="rechiffrer_mfa")
+    assert secret not in entrees_texte() and entree.metadata["authentificateurs"] == 1
+
+
+def test_ca14_migration_chiffre_l_existant_idempotente_et_reversible(heure_figee):
+    from django.apps import apps as registre
+    from django.db import connection
+
+    from apps.accounts import mfa_crypto
+
+    migration = importlib.import_module("apps.accounts.migrations.0002_kan18_chiffrer_secrets_mfa")
+    editeur = SimpleNamespace(connection=connection)
+    user = make_user("ancien-format@example.com", Role.DIRECTION, mfa=False)
+    secret = generate_totp_secret()
+    graine = "ab" * 40
+    # Données au format antérieur (en clair), écrites sans passer par l'adaptateur.
+    totp = Authenticator.objects.create(user=user, type="totp", data={"secret": "x"})
+    rc = Authenticator.objects.create(
+        user=user, type="recovery_codes", data={"seed": "x", "used_mask": 0}
+    )
+    Authenticator.objects.filter(pk=totp.pk).update(data={"secret": secret})
+    Authenticator.objects.filter(pk=rc.pk).update(data={"seed": graine, "used_mask": 0})
+
+    migration.chiffrer(registre, editeur)
+    totp.refresh_from_db()
+    rc.refresh_from_db()
+    assert totp.data["secret"].startswith("fernet:") and secret not in _donnees_brutes(user)
+    assert rc.data["seed"].startswith("fernet:") and rc.data["used_mask"] == 0
+    assert mfa_crypto.dechiffrer(totp.data["secret"]) == secret
+    assert mfa_crypto.dechiffrer(rc.data["seed"]) == graine
+    # Idempotente : rien n'est rechiffré au second passage.
+    avant = (totp.data, rc.data)
+    migration.chiffrer(registre, editeur)
+    totp.refresh_from_db()
+    rc.refresh_from_db()
+    assert (totp.data, rc.data) == avant
+    # Fonctionne après migration.
+    assert totp.wrap().validate_code(code_totp(secret)) is True
+    # Réversible.
+    migration.dechiffrer(registre, editeur)
+    totp.refresh_from_db()
+    rc.refresh_from_db()
+    assert totp.data["secret"] == secret and rc.data["seed"] == graine
+
+
+def test_ca14_cle_obligatoire_en_production_et_cle_invalide_refusee(monkeypatch):
+    base = importlib.import_module("config.settings.base")
+    prod = importlib.import_module("config.settings.prod")
+    try:
+        monkeypatch.setenv("MFA_ENCRYPTION_KEY", "")
+        importlib.reload(base)
+        with pytest.raises(ImproperlyConfigured, match="obligatoire en production"):
+            importlib.reload(prod)
+        monkeypatch.setenv("MFA_ENCRYPTION_KEY", "pas-une-cle")
+        with pytest.raises(ImproperlyConfigured, match="clé Fernet invalide"):
+            importlib.reload(base)
+    finally:
+        monkeypatch.undo()
+        importlib.reload(base)
+        importlib.reload(prod)

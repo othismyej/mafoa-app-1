@@ -22,6 +22,7 @@ COPY . .
 # Fichiers statiques (manifeste WhiteNoise) générés à la construction de l'image.
 # Valeurs factices : aucune base ni aucun secret n'est utilisé par collectstatic.
 RUN DJANGO_SECRET_KEY=collectstatic-only DATABASE_URL=sqlite:///:memory: \
+    MFA_ENCRYPTION_KEY=Y29sbGVjdHN0YXRpYy1vbmx5LW5vdC1hLXNlY3JldCE= \
     python manage.py collectstatic --noinput --settings=config.settings.prod
 
 RUN useradd --create-home --uid 1000 mafoa && chown -R mafoa /app

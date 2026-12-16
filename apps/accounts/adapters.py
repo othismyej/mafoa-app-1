@@ -5,6 +5,7 @@ from allauth.account.internal.flows.login import get_authentication_records
 from allauth.core import context
 from allauth.mfa.adapter import DefaultMFAAdapter
 from allauth.mfa.utils import is_mfa_enabled
+from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 
 FIRST_SETUP_WINDOW_SECONDS = 300
@@ -13,14 +14,30 @@ TOTP_ACTIVATED_SESSION_KEY = "mafoa.mfa.totp_activated_at"
 RECOVERY_CODES_VIEWS = ("mfa_view_recovery_codes", "mfa_download_recovery_codes")
 
 
+def mark_totp_activated(request) -> None:
+    """Posée par la vue d'activation, après la réussite de l'activation (règle 8)."""
+    request.session[TOTP_ACTIVATED_SESSION_KEY] = {"user_id": request.user.pk, "at": time.time()}
+
+
+def clear_totp_activated(request) -> None:
+    request.session.pop(TOTP_ACTIVATED_SESSION_KEY, None)
+
+
 def _just_activated_totp(request) -> bool:
-    activated_at = request.session.get(TOTP_ACTIVATED_SESSION_KEY)
-    return bool(activated_at) and time.time() - activated_at < FIRST_SETUP_WINDOW_SECONDS
+    marker = request.session.get(TOTP_ACTIVATED_SESSION_KEY)
+    if not isinstance(marker, dict):
+        return False
+    try:
+        same_user = int(marker.get("user_id")) == request.user.pk
+        elapsed = time.time() - float(marker.get("at"))
+    except (TypeError, ValueError):
+        return False
+    return same_user and 0 <= elapsed < FIRST_SETUP_WINDOW_SECONDS
 
 
 def _is_recovery_codes_view(request) -> bool:
-    match = getattr(request, "resolver_match", None)
-    return match is not None and match.url_name in RECOVERY_CODES_VIEWS
+    # Par chemin : le téléchargement est servi par une vue de l'app montée sans nom d'URL.
+    return request.path_info in {reverse(name) for name in RECOVERY_CODES_VIEWS}
 
 
 class AccountAdapter(DefaultAccountAdapter):
@@ -67,3 +84,13 @@ class MFAAdapter(DefaultMFAAdapter):
             "(un code déjà utilisé n’est plus accepté)."
         ),
     }
+
+    def encrypt(self, text: str) -> str:
+        from .mfa_crypto import chiffrer
+
+        return chiffrer(text)
+
+    def decrypt(self, encrypted_text: str) -> str:
+        from .mfa_crypto import dechiffrer
+
+        return dechiffrer(encrypted_text)

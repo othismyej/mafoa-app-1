@@ -1,7 +1,9 @@
 """Settings de production : HTTPS obligatoire, cookies sécurisés, HSTS."""
 
+from django.core.exceptions import ImproperlyConfigured
+
 from .base import *  # noqa: F403
-from .base import env
+from .base import MFA_ENCRYPTION_KEY, env
 
 DEBUG = False
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
@@ -16,3 +18,10 @@ DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="no-reply@example.com")
 
 # Double authentification toujours obligatoire en production, quelle que soit la configuration.
 MFA_REQUIRED = True
+
+# Secrets de double authentification chiffrés avec une clé dédiée (KAN-18) : jamais la clé
+# dérivée de SECRET_KEY en production.
+if not MFA_ENCRYPTION_KEY:
+    raise ImproperlyConfigured(
+        "MFA_ENCRYPTION_KEY est obligatoire en production (voir .env.example)."
+    )

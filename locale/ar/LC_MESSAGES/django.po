@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-16 21:31+0000\n"
+"POT-Creation-Date: 2026-12-16 21:45+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -18,14 +18,14 @@ msgstr ""
 "Plural-Forms: nplurals=6; plural=n==0 ? 0 : n==1 ? 1 : n==2 ? 2 : n%100>=3 "
 "&& n%100<=10 ? 3 : n%100>=11 && n%100<=99 ? 4 : 5;\n"
 
-#: apps/accounts/adapters.py:65
+#: apps/accounts/adapters.py:82
 msgid ""
 "Code refusé. Vérifiez que la date et l’heure de votre téléphone sont réglées "
 "automatiquement, puis saisissez le code actuellement affiché par "
 "l’application (un code déjà utilisé n’est plus accepté)."
 msgstr ""
 
-#: apps/accounts/forms.py:62
+#: apps/accounts/forms.py:59
 msgid "Code à 6 chiffres affiché par l’application"
 msgstr ""
 
@@ -2391,11 +2391,11 @@ msgstr ""
 msgid "Générer de nouveaux codes"
 msgstr ""
 
-#: templates/mfa/recovery_codes/index.html:31
+#: templates/mfa/recovery_codes/index.html:34
 msgid "J’ai conservé mes codes"
 msgstr ""
 
-#: templates/mfa/recovery_codes/index.html:33
+#: templates/mfa/recovery_codes/index.html:36
 msgid "Générer de nouveaux codes rend les anciens inutilisables."
 msgstr ""
 

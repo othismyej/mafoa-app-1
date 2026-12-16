@@ -28,7 +28,10 @@ puis consultables après nouvelle authentification. Téléchargement, impression
     {% if can_generate_codes %}
       <a href="{% url 'mfa_generate_recovery_codes' %}" class="btn-secondary">{% translate "Générer de nouveaux codes" %}</a>
     {% endif %}
-    <a href="{% url 'dashboard' %}" class="btn-primary">{% translate "J’ai conservé mes codes" %}</a>
   </div>
+  <form method="post" action="{% url 'mfa_codes_conserves' %}" class="no-print">
+    {% csrf_token %}
+    <button type="submit">{% translate "J’ai conservé mes codes" %}</button>
+  </form>
   <p class="hint no-print">{% translate "Générer de nouveaux codes rend les anciens inutilisables." %}</p>
 {% endblock content %}

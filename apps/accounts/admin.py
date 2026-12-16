@@ -1,4 +1,6 @@
+from allauth.account.internal.flows.reauthentication import is_reauthentication_required
 from allauth.account.models import EmailAddress
+from allauth.core.exceptions import ReauthenticationRequired
 from django import forms
 from django.contrib import admin, messages
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
@@ -108,6 +110,10 @@ class UserAdmin(BaseUserAdmin):
             )
         cible = get_object_or_404(User, pk=user_id)
         fiche = reverse("admin:accounts_user_change", args=[cible.pk])
+        # Ré-authentification récente de l'admin exigée (mot de passe ou code), y compris pour
+        # afficher le formulaire ; une soumission interrompue reprend après la saisie.
+        if is_reauthentication_required(request, app=""):
+            raise ReauthenticationRequired()
         try:
             verifier_reinitialisation_admin(request.user, cible)
         except ReinitialisationRefusee as exc:

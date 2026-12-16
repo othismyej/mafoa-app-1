@@ -6,6 +6,7 @@ Tous les secrets proviennent des variables d'environnement (voir .env.example).
 from pathlib import Path
 
 import environ
+from cryptography.fernet import Fernet
 from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
@@ -135,6 +136,23 @@ if MFA_TOTP_TOLERANCE not in (0, 1, 2):
 # ré-authentification et téléchargeables (KAN-18, règle 8).
 MFA_RECOVERY_CODE_COUNT = 10
 MFA_RECOVERY_CODES_SHOW_ONCE = False
+# Chiffrement en base des secrets TOTP et des graines des codes de récupération (KAN-18,
+# Fernet, voir apps/accounts/mfa_crypto.py). Clé dédiée, obligatoire en production (prod.py) ;
+# vide en développement et en test : clé dérivée de SECRET_KEY. Rotation : nouvelle clé dans
+# MFA_ENCRYPTION_KEY, anciennes dans MFA_ENCRYPTION_KEYS_ANCIENNES, puis
+# « manage.py rechiffrer_mfa ».
+MFA_ENCRYPTION_KEY = env("MFA_ENCRYPTION_KEY", default="").strip()
+MFA_ENCRYPTION_KEYS_ANCIENNES = [
+    c.strip() for c in env.list("MFA_ENCRYPTION_KEYS_ANCIENNES", default=[]) if c.strip()
+]
+for _cle in [MFA_ENCRYPTION_KEY, *MFA_ENCRYPTION_KEYS_ANCIENNES]:
+    if _cle:
+        try:
+            Fernet(_cle)
+        except (ValueError, TypeError) as _exc:
+            raise ImproperlyConfigured(
+                "MFA_ENCRYPTION_KEY / MFA_ENCRYPTION_KEYS_ANCIENNES : clé Fernet invalide."
+            ) from _exc
 
 # Nombre de proxys de confiance devant l'application (load balancer…). 0 = aucun :
 # l'en-tête X-Forwarded-For, falsifiable, est alors ignoré (audit et limitation des tentatives).
