@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-16 21:26+0000\n"
+"POT-Creation-Date: 2026-12-16 21:59+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -39,22 +39,25 @@ msgid "Écartée (contrôle de conformité)"
 msgstr ""
 
 #: apps/adequation/models.py:26 apps/documents/presenters.py:100
+#: apps/evaluation/notation_presenters.py:30
 #: templates/adequation/_consulter.html:1
 #: templates/recruitment/_spontanees_resultats.html:43
 msgid "CV"
 msgstr ""
 
 #: apps/adequation/models.py:27 apps/evaluation/anomalies/presentation.py:148
+#: apps/evaluation/notation_presenters.py:75
+#: templates/evaluation/_note_grille.html:110
 msgid "Données déclarées"
 msgstr ""
 
-#: apps/adequation/presenters.py:28
+#: apps/adequation/presenters.py:28 apps/evaluation/notation_presenters.py:24
 msgid "Évalué"
 msgstr ""
 
 #: apps/adequation/presenters.py:29 apps/adequation/presenters.py:38
-#: apps/recruitment/filters.py:38 apps/recruitment/models.py:604
-#: templates/components/verdict.html:4
+#: apps/evaluation/notation_presenters.py:26 apps/recruitment/filters.py:38
+#: apps/recruitment/models.py:604 templates/components/verdict.html:4
 #: templates/recruitment/_offres_tableau.html:8
 #: templates/recruitment/concours_detail.html:48
 msgid "À vérifier"
@@ -68,7 +71,8 @@ msgstr ""
 msgid "Calcul déterministe"
 msgstr ""
 
-#: apps/adequation/presenters.py:32
+#: apps/adequation/presenters.py:32 templates/evaluation/_note_grille.html:99
+#: templates/evaluation/_note_grille.html:102
 msgid "Proposition IA"
 msgstr ""
 
@@ -227,7 +231,7 @@ msgid "Pièce"
 msgstr ""
 
 #: apps/audit/filters.py:35 apps/recruitment/spontanee_views.py:27
-#: apps/recruitment/views.py:143
+#: apps/recruitment/views.py:144
 msgid "Candidat"
 msgstr ""
 
@@ -482,11 +486,11 @@ msgstr ""
 msgid "en cours"
 msgstr ""
 
-#: apps/documents/presenters.py:101
+#: apps/documents/presenters.py:101 apps/evaluation/notation_presenters.py:31
 msgid "Diplôme"
 msgstr ""
 
-#: apps/documents/presenters.py:102
+#: apps/documents/presenters.py:102 apps/evaluation/notation_presenters.py:32
 msgid "Attestation de travail"
 msgstr ""
 
@@ -976,6 +980,199 @@ msgstr[3] ""
 msgstr[4] ""
 msgstr[5] ""
 
+#: apps/evaluation/notation.py:89
+msgid ""
+"Aide à la décision, pas une décision : cette note ne modifie pas le statut "
+"de la candidature. La décision reste humaine et motivée."
+msgstr ""
+
+#: apps/evaluation/notation.py:127
+msgid ""
+"La notation sur grille ne concerne que les candidatures à un poste de "
+"concours."
+msgstr ""
+
+#: apps/evaluation/notation.py:130
+msgid "Notation IA indisponible : service non configuré."
+msgstr ""
+
+#: apps/evaluation/notation.py:131
+msgid "Une notation est déjà en cours pour cette candidature."
+msgstr ""
+
+#: apps/evaluation/notation.py:136 templates/evaluation/_note_grille.html:39
+msgid ""
+"La note actuelle est à jour ; une nouvelle notation sera créée et remplacera "
+"l’affichage."
+msgstr ""
+
+#: apps/evaluation/notation.py:143
+msgid "Candidature retirée du site"
+msgstr ""
+
+#: apps/evaluation/notation.py:144
+msgid "Aucune grille active pour ce poste"
+msgstr ""
+
+#: apps/evaluation/notation.py:145
+msgid "Candidature non éligible ou rejetée : notation non proposée"
+msgstr ""
+
+#: apps/evaluation/notation.py:146
+msgid "Éligibilité non vérifiée"
+msgstr ""
+
+#: apps/evaluation/notation.py:148
+msgid "Classée non éligible par le moteur : statuez d’abord sur l’éligibilité"
+msgstr ""
+
+#: apps/evaluation/notation.py:151
+msgid ""
+"Le concours est terminé : les notations et corrections sont en lecture seule."
+msgstr ""
+
+#: apps/evaluation/notation.py:157
+msgid "pages numérisées non lues"
+msgstr ""
+
+#: apps/evaluation/notation.py:158
+msgid "lecture en échec"
+msgstr ""
+
+#: apps/evaluation/notation.py:159
+msgid "lecture ignorée"
+msgstr ""
+
+#: apps/evaluation/notation.py:160
+msgid "Délai dépassé : la notation n’a pas abouti ; vous pouvez la relancer."
+msgstr ""
+
+#: apps/evaluation/notation.py:162
+msgid ""
+"Résultat écarté par le contrôle de conformité. Relancez la notation ; si le "
+"problème persiste, signalez-le à un administrateur."
+msgstr ""
+
+#: apps/evaluation/notation.py:166
+msgid ""
+"Dossier trop volumineux pour la notation automatique : notez manuellement."
+msgstr ""
+
+#: apps/evaluation/notation.py:168
+msgid "File de traitement indisponible : relancez la notation."
+msgstr ""
+
+#: apps/evaluation/notation.py:170
+msgid ""
+"La notation n’a pas abouti à la suite d’une erreur interne : vous pouvez la "
+"relancer."
+msgstr ""
+
+#: apps/evaluation/notation.py:173
+msgid ""
+"La personne qui a lancé la notation n’y est plus autorisée : relancez-la."
+msgstr ""
+
+#: apps/evaluation/notation.py:175
+msgid "Grille non conforme : corrigez la grille avant de noter."
+msgstr ""
+
+#: apps/evaluation/notation.py:176
+msgid "Le concours est terminé : la notation n’a pas été exécutée."
+msgstr ""
+
+#: apps/evaluation/notation.py:181
+msgid ""
+"Contenu suspect dans le dossier (instructions adressées à l’IA) : les notes "
+"proposées sont à vérifier."
+msgstr ""
+
+#: apps/evaluation/notation.py:185
+msgid ""
+"Note non calculable : aucun document lisible ni aucune donnée déclarée utile "
+"aux critères."
+msgstr ""
+
+#: apps/evaluation/notation.py:190
+msgid "déclaratif (données déclarées seules)"
+msgstr ""
+
+#: apps/evaluation/notation.py:191
+msgid "Lecture peu fiable : vérifiez la pièce dans la visionneuse"
+msgstr ""
+
+#: apps/evaluation/notation.py:877
+#, python-format
+msgid ""
+"Grille non conforme : corrigez le critère « %(libelle)s » avant de noter."
+msgstr ""
+
+#: apps/evaluation/notation.py:1375 apps/evaluation/notation.py:1385
+#, python-format
+msgid "Saisissez une note entre 0 et %(max)s, avec 2 décimales au plus."
+msgstr ""
+
+#: apps/evaluation/notation.py:1381
+msgid "Note invalide."
+msgstr ""
+
+#: apps/evaluation/notation.py:1405
+#, python-format
+msgid "Le motif est obligatoire (%(min)d à %(max)d caractères)."
+msgstr ""
+
+#: apps/evaluation/notation.py:1456
+msgid ""
+"Seule la notation courante (terminée) peut être corrigée : une notation "
+"antérieure, échouée ou écartée ne se corrige pas."
+msgstr ""
+
+#: apps/evaluation/notation.py:1467
+msgid "Critère inconnu pour cette notation."
+msgstr ""
+
+#: apps/evaluation/notation.py:1482
+msgid ""
+"Une autre correction a été enregistrée entre-temps : vérifiez la note à jour."
+msgstr ""
+
+#: apps/evaluation/notation.py:1488
+msgid "Aucune modification."
+msgstr ""
+
+#: apps/evaluation/notation_presenters.py:25
+#: templates/evaluation/_note_grille.html:140
+msgid "Non évaluable"
+msgstr ""
+
+#: apps/evaluation/notation_presenters.py:27
+msgid "Non évalué"
+msgstr ""
+
+#: apps/evaluation/notation_presenters.py:33
+msgid "Dossier combiné"
+msgstr ""
+
+#: apps/evaluation/notation_presenters.py:36
+#, python-format
+msgid "Grille modifiée depuis cette notation (version %(v)s active)."
+msgstr ""
+
+#: apps/evaluation/notation_presenters.py:37
+msgid "Le dossier a changé depuis cette notation."
+msgstr ""
+
+#: apps/evaluation/notation_presenters.py:39
+msgid ""
+"Notation faite avec une version antérieure : relancez-la pour un résultat à "
+"jour."
+msgstr ""
+
+#: apps/evaluation/notation_presenters.py:136
+#, python-format
+msgid "pièce n° %(n)s (%(type)s) : %(motif)s"
+msgstr ""
+
 #: apps/evaluation/services.py:283
 msgid "Une décision est toujours prise par un utilisateur identifié."
 msgstr ""
@@ -999,7 +1196,7 @@ msgid "Poste"
 msgstr ""
 
 #: apps/exports/candidatures.py:67 apps/recruitment/spontanee_views.py:28
-#: apps/recruitment/views.py:144
+#: apps/recruitment/views.py:145
 msgid "Date de candidature"
 msgstr ""
 
@@ -1658,11 +1855,23 @@ msgstr ""
 msgid "Actualité"
 msgstr ""
 
+#: apps/recruitment/notation_views.py:110
+msgid "Notation sur la grille lancée."
+msgstr ""
+
+#: apps/recruitment/notation_views.py:137
+msgid "Notation manuelle créée : saisissez chaque note avec son motif."
+msgstr ""
+
+#: apps/recruitment/notation_views.py:211
+msgid "Note corrigée et inscrite au journal."
+msgstr ""
+
 #: apps/recruitment/presenters.py:25
 msgid "Date manquante"
 msgstr ""
 
-#: apps/recruitment/presenters.py:94
+#: apps/recruitment/presenters.py:94 templates/evaluation/_note_grille.html:110
 #, python-format
 msgid "Pièce n° %(n)s"
 msgstr ""
@@ -1689,7 +1898,7 @@ msgstr ""
 msgid "Pièces"
 msgstr ""
 
-#: apps/recruitment/spontanee_views.py:33 apps/recruitment/views.py:145
+#: apps/recruitment/spontanee_views.py:33 apps/recruitment/views.py:146
 #: templates/dashboard/index.html:42
 #: templates/evaluation/grille_editeur.html:236
 #: templates/recruitment/_candidatures_filtres.html:16
@@ -1701,7 +1910,7 @@ msgstr ""
 msgid "Statut"
 msgstr ""
 
-#: apps/recruitment/spontanee_views.py:34 apps/recruitment/views.py:147
+#: apps/recruitment/spontanee_views.py:34 apps/recruitment/views.py:148
 #: templates/recruitment/_anomalies.html:5
 #: templates/recruitment/_candidatures_filtres.html:32
 #: templates/recruitment/_spontanees_filtres.html:69
@@ -1722,72 +1931,72 @@ msgstr ""
 msgid "Non précisée"
 msgstr ""
 
-#: apps/recruitment/views.py:146
+#: apps/recruitment/views.py:147
 #: templates/recruitment/_candidatures_filtres.html:24
 msgid "Verdict d’éligibilité"
 msgstr ""
 
-#: apps/recruitment/views.py:149
+#: apps/recruitment/views.py:150
 msgid "Adéquation"
 msgstr ""
 
-#: apps/recruitment/views.py:327
+#: apps/recruitment/views.py:334
 msgid "Le concours est terminé : aucune décision n’est possible."
 msgstr ""
 
-#: apps/recruitment/views.py:331
+#: apps/recruitment/views.py:338
 msgid ""
 "Dossier spontané hors périmètre : aucune nouvelle décision n’est possible. "
 "Les décisions antérieures restent dans l’historique."
 msgstr ""
 
-#: apps/recruitment/views.py:429 apps/recruitment/views.py:431
+#: apps/recruitment/views.py:436 apps/recruitment/views.py:438
 msgid "Décision enregistrée."
 msgstr ""
 
-#: apps/recruitment/views.py:476
+#: apps/recruitment/views.py:483
 msgid ""
 "La source des pièces est momentanément indisponible. Réessayez dans quelques "
 "instants."
 msgstr ""
 
-#: apps/recruitment/views.py:478
+#: apps/recruitment/views.py:485
 msgid "Fichier introuvable à la source."
 msgstr ""
 
-#: apps/recruitment/views.py:479
+#: apps/recruitment/views.py:486
 msgid "Le fichier reçu est vide."
 msgstr ""
 
-#: apps/recruitment/views.py:481
+#: apps/recruitment/views.py:488
 msgid ""
 "Aperçu impossible : le contenu ne correspond pas à un type affichable. "
 "Utilisez « Télécharger »."
 msgstr ""
 
-#: apps/recruitment/views.py:485
+#: apps/recruitment/views.py:492
 msgid ""
 "Le fichier a été modifié à la source depuis sa réception (empreinte "
 "différente). Une anomalie a été enregistrée. Vous pouvez le télécharger pour "
 "l’examiner."
 msgstr ""
 
-#: apps/recruitment/views.py:488
+#: apps/recruitment/views.py:495
 msgid "Pièce introuvable."
 msgstr ""
 
-#: apps/recruitment/views.py:490
+#: apps/recruitment/views.py:497
 msgid ""
 "Lecture refusée : l’emplacement de ce fichier n’est pas autorisé (seuls les "
 "dossiers de candidature et les CV sont lus)."
 msgstr ""
 
-#: apps/recruitment/views.py:596
+#: apps/recruitment/views.py:603
 #, python-format
 msgid "Pièce trop volumineuse pour la visionneuse (maximum : %(max)s Mo)."
 msgstr ""
 
-#: apps/recruitment/views.py:601
+#: apps/recruitment/views.py:608
 #, python-format
 msgid ""
 "Pièce trop volumineuse pour la visionneuse (taille : %(taille)s Mo ; "
@@ -1808,6 +2017,7 @@ msgid "Send me a sign-in code"
 msgstr ""
 
 #: templates/adequation/_consulter.html:1
+#: templates/evaluation/_note_grille.html:110
 #: templates/recruitment/candidature_detail.html:224
 #: templates/recruitment/candidature_detail.html:245
 msgid "Consulter"
@@ -1856,6 +2066,7 @@ msgstr ""
 
 #: templates/adequation/_section.html:46
 #: templates/adequation/lot_confirmation.html:24
+#: templates/evaluation/_note_grille.html:43
 #: templates/evaluation/grilles_initialiser.html:25
 msgid "Annuler"
 msgstr ""
@@ -1918,6 +2129,7 @@ msgid "pondération %(p)s"
 msgstr ""
 
 #: templates/adequation/_section.html:88
+#: templates/evaluation/_note_grille.html:95
 #, python-format
 msgid "contribution %(c)s pt"
 msgstr ""
@@ -2687,6 +2899,230 @@ msgstr ""
 
 #: templates/evaluation/_grilles_concours.html:35
 msgid "Ouvrir la grille"
+msgstr ""
+
+#: templates/evaluation/_note_grille.html:11
+msgid "Note sur grille"
+msgstr ""
+
+#: templates/evaluation/_note_grille.html:19
+msgid "Notation en cours…"
+msgstr ""
+
+#: templates/evaluation/_note_grille.html:20
+msgid "Lecture du dossier par l’IA en cours ; la notation suivra."
+msgstr ""
+
+#: templates/evaluation/_note_grille.html:27
+msgid ""
+"Notation IA indisponible : service non configuré. La notation manuelle reste "
+"possible."
+msgstr ""
+
+#: templates/evaluation/_note_grille.html:30
+msgid ""
+"La notation précédente n’a pas abouti dans le délai : vous pouvez la "
+"relancer."
+msgstr ""
+
+#: templates/evaluation/_note_grille.html:33
+msgid "Notation écartée"
+msgstr ""
+
+#: templates/evaluation/_note_grille.html:33
+msgid "Notation en échec"
+msgstr ""
+
+#: templates/evaluation/_note_grille.html:40
+#, python-format
+msgid ""
+"%(n)s note corrigée ne sera pas reprise : elle reste consultable dans "
+"l’historique."
+msgid_plural ""
+"%(n)s notes corrigées ne seront pas reprises : elles restent consultables "
+"dans l’historique."
+msgstr[0] ""
+msgstr[1] ""
+msgstr[2] ""
+msgstr[3] ""
+msgstr[4] ""
+msgstr[5] ""
+
+#: templates/evaluation/_note_grille.html:42
+msgid "Confirmer la notation manuelle"
+msgstr ""
+
+#: templates/evaluation/_note_grille.html:42
+msgid "Confirmer la nouvelle notation"
+msgstr ""
+
+#: templates/evaluation/_note_grille.html:50
+msgid "Relancer la notation"
+msgstr ""
+
+#: templates/evaluation/_note_grille.html:50
+msgid "Noter sur la grille"
+msgstr ""
+
+#: templates/evaluation/_note_grille.html:54
+msgid "Noter manuellement"
+msgstr ""
+
+#: templates/evaluation/_note_grille.html:68
+msgid "Dossier lu partiellement : les pièces suivantes n’ont pas été envoyées."
+msgstr ""
+
+#: templates/evaluation/_note_grille.html:75
+msgid "Note IA"
+msgstr ""
+
+#: templates/evaluation/_note_grille.html:76
+msgid "Note retenue"
+msgstr ""
+
+#: templates/evaluation/_note_grille.html:76
+#: templates/evaluation/_note_grille.html:81
+msgid "Note non calculable"
+msgstr ""
+
+#: templates/evaluation/_note_grille.html:77
+#: templates/evaluation/_note_grille.html:167
+#, python-format
+msgid "%(n)s note corrigée"
+msgid_plural "%(n)s notes corrigées"
+msgstr[0] ""
+msgstr[1] ""
+msgstr[2] ""
+msgstr[3] ""
+msgstr[4] ""
+msgstr[5] ""
+
+#: templates/evaluation/_note_grille.html:79
+#, python-format
+msgid "calculée sur %(n)s %% des pondérations"
+msgstr ""
+
+#: templates/evaluation/_note_grille.html:84
+msgid "Note partielle : plusieurs critères ne sont pas évalués"
+msgstr ""
+
+#: templates/evaluation/_note_grille.html:86
+msgid "Notes par critère"
+msgstr ""
+
+#: templates/evaluation/_note_grille.html:91
+#, python-format
+msgid "pondération %(p)s · barème %(b)s"
+msgstr ""
+
+#: templates/evaluation/_note_grille.html:100
+#, python-format
+msgid "niveau %(n)s / %(m)s « %(lib)s »"
+msgstr ""
+
+#: templates/evaluation/_note_grille.html:101
+msgid "Origine de la note retenue"
+msgstr ""
+
+#: templates/evaluation/_note_grille.html:102
+#, python-format
+msgid "Corrigée par %(qui)s le %(date)s"
+msgstr ""
+
+#: templates/evaluation/_note_grille.html:102
+msgid "Saisie humaine"
+msgstr ""
+
+#: templates/evaluation/_note_grille.html:103
+msgid "Motif de la correction"
+msgstr ""
+
+#: templates/evaluation/_note_grille.html:104
+msgid "Justification de l’IA"
+msgstr ""
+
+#: templates/evaluation/_note_grille.html:105
+#: templates/recruitment/candidature_detail.html:150
+msgid "Raison"
+msgstr ""
+
+#: templates/evaluation/_note_grille.html:115
+#, python-format
+msgid "%(n)s correction"
+msgid_plural "%(n)s corrections"
+msgstr[0] ""
+msgstr[1] ""
+msgstr[2] ""
+msgstr[3] ""
+msgstr[4] ""
+msgstr[5] ""
+
+#: templates/evaluation/_note_grille.html:119
+msgid "non évaluable"
+msgstr ""
+
+#: templates/evaluation/_note_grille.html:128
+msgid "Corriger la note"
+msgstr ""
+
+#: templates/evaluation/_note_grille.html:135
+msgid "Nouvelle valeur"
+msgstr ""
+
+#: templates/evaluation/_note_grille.html:136
+#: templates/evaluation/_note_grille.html:137
+msgid "Note"
+msgstr ""
+
+#: templates/evaluation/_note_grille.html:139
+#, python-format
+msgid "0 à %(b)s, 2 décimales au plus"
+msgstr ""
+
+#: templates/evaluation/_note_grille.html:142
+msgid "Motif (obligatoire)"
+msgstr ""
+
+#: templates/evaluation/_note_grille.html:144
+msgid "Enregistrer la correction"
+msgstr ""
+
+#: templates/evaluation/_note_grille.html:153
+#, python-format
+msgid ""
+"Notation du %(date)s, lancée par %(qui)s · grille v%(v)s · modèle %(modele)s "
+"· prompt v%(prompt)s · calcul v%(calc)s · lexiques v%(lex)s"
+msgstr ""
+
+#: templates/evaluation/_note_grille.html:155
+#, python-format
+msgid "%(n)s extrait écarté faute de source vérifiable"
+msgid_plural "%(n)s extraits écartés faute de source vérifiable"
+msgstr[0] ""
+msgstr[1] ""
+msgstr[2] ""
+msgstr[3] ""
+msgstr[4] ""
+msgstr[5] ""
+
+#: templates/evaluation/_note_grille.html:161
+#, python-format
+msgid "%(n)s notation précédente"
+msgid_plural "%(n)s notations précédentes"
+msgstr[0] ""
+msgstr[1] ""
+msgstr[2] ""
+msgstr[3] ""
+msgstr[4] ""
+msgstr[5] ""
+
+#: templates/evaluation/_note_grille.html:166
+#, python-format
+msgid "grille v%(v)s"
+msgstr ""
+
+#: templates/evaluation/_note_grille.html:170
+msgid "Les notations plus anciennes ne sont pas affichées."
 msgstr ""
 
 #: templates/evaluation/grille_editeur.html:8
@@ -4206,10 +4642,6 @@ msgstr ""
 msgid "extrait non sourcé"
 msgstr ""
 
-#: templates/recruitment/candidature_detail.html:150
-msgid "Raison"
-msgstr ""
-
 #: templates/recruitment/candidature_detail.html:160
 #, python-format
 msgid "%(n)s vérification précédente"
@@ -4238,10 +4670,6 @@ msgstr[5] ""
 
 #: templates/recruitment/candidature_detail.html:170
 msgid "Éligibilité non encore vérifiée"
-msgstr ""
-
-#: templates/recruitment/candidature_detail.html:172
-msgid "Score sur grille : non disponible"
 msgstr ""
 
 #: templates/recruitment/candidature_detail.html:190

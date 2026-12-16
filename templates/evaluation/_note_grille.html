@@ -1,0 +1,174 @@
+{% load i18n %}
+{% comment %}
+Note sur grille (KAN-47, règle 45). Aide à la décision : aucun libellé de recommandation, aucune
+couleur rouge / verte associée à la note. Pendant une notation active, le fragment est rafraîchi
+toutes les 3 s et n'affiche que l'état (aucune donnée du dossier). Toutes les saisies et sorties
+de l'IA sont échappées (aucun filtre « safe »).
+{% endcomment %}
+<section id="note-grille" class="card" aria-labelledby="titre-note-grille" data-note-grille
+  {% if ng_active %}hx-get="{% url 'recruitment:notation_etat' c.pk %}" hx-trigger="every 3s" hx-swap="outerHTML" data-note-grille-polling{% endif %}>
+  <div class="card-header">
+    <h2 id="titre-note-grille" class="section-title flex items-center gap-2">{% include "components/icon.html" with name="scale" size="h-5 w-5 text-ink-500" %}{% translate "Note sur grille" %}</h2>
+  </div>
+  <div class="card-body space-y-5" aria-live="polite">
+  <p class="rounded-control border border-ink-200 bg-ink-50 px-4 py-3 text-sm font-medium text-ink-800" data-aide-decision>{{ ng_aide }}</p>
+
+  {% if ng_message %}{% include "components/alert.html" with message=ng_message tone=ng_message_ton %}{% endif %}
+
+  {% if ng_active %}
+  <p class="flex flex-wrap items-center gap-2 text-sm text-ink-800" data-note-grille-en-cours><span class="badge badge-en_analyse">{% translate "Notation en cours…" %}</span>
+    {% if ng_active.attente_lecture %}<span class="meta" data-note-grille-attente-lecture>{% translate "Lecture du dossier par l’IA en cours ; la notation suivra." %}</span>{% endif %}</p>
+  {% else %}
+
+  {% if not ng_notabilite.ok %}
+  <p class="text-sm text-ink-700" data-note-grille-non-notable="{{ ng_notabilite.code }}">{{ ng_notabilite.motif }}</p>
+  {% endif %}
+  {% if not ng_ia and not ng_lecture_seule %}
+  <div class="alert alert-warning" role="note" data-note-grille-ia-indisponible>{% include "components/icon.html" with name="alert" size="alert-icon" %}<p>{% translate "Notation IA indisponible : service non configuré. La notation manuelle reste possible." %}</p></div>
+  {% endif %}
+  {% if ng_expiree %}
+  <p class="text-sm text-amber-800" data-note-grille-expiree>{% translate "La notation précédente n’a pas abouti dans le délai : vous pouvez la relancer." %}</p>
+  {% endif %}
+  {% if ng_derniere and ng_motif %}
+  <div class="alert alert-warning" role="note" data-note-grille-motif="{{ ng_derniere.statut }}">{% include "components/icon.html" with name="alert" size="alert-icon" %}<p>{% if ng_derniere.statut == "ecartee" %}{% translate "Notation écartée" %}{% else %}{% translate "Notation en échec" %}{% endif %} : {{ ng_motif }}</p></div>
+  {% endif %}
+
+  {% if ng_confirmation %}{% with conf=ng_confirmation %}
+  <form method="post" action="{% if conf.action == 'manuel' %}{% url 'recruitment:notation_manuelle' c.pk %}{% else %}{% url 'recruitment:notation_lancer' c.pk %}{% endif %}" hx-post="{% if conf.action == 'manuel' %}{% url 'recruitment:notation_manuelle' c.pk %}{% else %}{% url 'recruitment:notation_lancer' c.pk %}{% endif %}" hx-target="#note-grille" hx-swap="outerHTML" class="space-y-3 rounded-control border border-amber-300 bg-amber-50/40 px-4 py-3 text-sm" data-note-grille-form data-note-grille-confirmation>
+    {% csrf_token %}<input type="hidden" name="confirmer" value="1">
+    {% if conf.a_jour %}<p class="text-ink-900">{% translate "La note actuelle est à jour ; une nouvelle notation sera créée et remplacera l’affichage." %}</p>{% endif %}
+    {% if conf.nb_corrections %}<p class="font-medium text-ink-900" data-corrections-perdues>{% blocktranslate count n=conf.nb_corrections %}{{ n }} note corrigée ne sera pas reprise : elle reste consultable dans l’historique.{% plural %}{{ n }} notes corrigées ne seront pas reprises : elles restent consultables dans l’historique.{% endblocktranslate %}</p>{% endif %}
+    <div class="flex flex-wrap items-center gap-2">
+      <button type="submit" class="btn-secondary btn-sm min-h-10" data-note-grille-confirmer>{% if conf.action == "manuel" %}{% translate "Confirmer la notation manuelle" %}{% else %}{% translate "Confirmer la nouvelle notation" %}{% endif %}</button>
+      <a href="{% url 'recruitment:candidature_detail' c.pk %}" class="btn-ghost btn-sm min-h-10">{% translate "Annuler" %}</a>
+    </div>
+  </form>
+  {% endwith %}{% elif not ng_lecture_seule %}
+  <div class="flex flex-wrap items-center gap-2">
+    <form method="post" action="{% url 'recruitment:notation_lancer' c.pk %}" hx-post="{% url 'recruitment:notation_lancer' c.pk %}" hx-target="#note-grille" hx-swap="outerHTML" data-note-grille-form>
+      {% csrf_token %}
+      <button type="submit" class="btn-secondary btn-sm min-h-10" data-note-grille-lancer{% if not ng_peut_lancer %} disabled{% endif %}>{% if ng_relance %}{% translate "Relancer la notation" %}{% else %}{% translate "Noter sur la grille" %}{% endif %}</button>
+    </form>
+    <form method="post" action="{% url 'recruitment:notation_manuelle' c.pk %}" hx-post="{% url 'recruitment:notation_manuelle' c.pk %}" hx-target="#note-grille" hx-swap="outerHTML" data-note-grille-form>
+      {% csrf_token %}
+      <button type="submit" class="btn-ghost btn-sm min-h-10" data-note-grille-manuel{% if not ng_peut_manuel %} disabled{% endif %}>{% translate "Noter manuellement" %}</button>
+    </form>
+  </div>
+  {% endif %}
+  {% endif %}
+
+  {% if ng_courant and not ng_active %}{% with s=ng_courant %}
+  {% for p in ng_perimee %}
+  <div class="alert alert-warning" role="note" data-note-grille-perimee>{% include "components/icon.html" with name="alert" size="alert-icon" %}<p>{{ p }}</p></div>
+  {% endfor %}
+  {% for m in ng_mentions %}
+  <div class="alert alert-warning" role="note" data-note-grille-mention>{% include "components/icon.html" with name="alert" size="alert-icon" %}<p>{{ m }}</p></div>
+  {% endfor %}
+  {% if ng_lecture_partielle %}
+  <div class="alert alert-warning" role="note" data-note-grille-lecture-partielle>{% include "components/icon.html" with name="alert" size="alert-icon" %}<div><p>{% translate "Dossier lu partiellement : les pièces suivantes n’ont pas été envoyées." %}</p>
+    <ul class="mt-1 list-disc ps-5">{% for x in ng_lecture_partielle %}<li>{{ x }}</li>{% endfor %}</ul></div></div>
+  {% endif %}
+
+  <div class="flex flex-wrap items-center gap-x-6 gap-y-3 rounded-control border border-ink-200 px-4 py-4" data-note-grille-entete>
+    {% if s.note_retenue is not None or s.note_globale is not None %}
+    <p class="text-sm text-ink-800">
+      <span data-note-ia>{% translate "Note IA" %} : {% if s.note_globale is not None %}<span class="font-semibold tabular-nums text-ink-900" dir="ltr">{{ s.note_globale|floatformat:1 }} / 100</span>{% else %}—{% endif %}</span>
+      · <span data-note-retenue>{% translate "Note retenue" %} : {% if s.note_retenue is not None %}<span class="font-display text-2xl font-semibold tabular-nums text-ink-900" dir="ltr">{{ s.note_retenue|floatformat:1 }} / 100</span>{% else %}{% translate "Note non calculable" %}{% endif %}</span>
+      {% if ng_nb_corriges %}<span class="meta" data-notes-corrigees>({% blocktranslate count n=ng_nb_corriges %}{{ n }} note corrigée{% plural %}{{ n }} notes corrigées{% endblocktranslate %})</span>{% endif %}
+    </p>
+    <p class="meta" data-couverture>{% blocktranslate with n=s.couverture_retenue|default_if_none:0 %}calculée sur {{ n }} % des pondérations{% endblocktranslate %}</p>
+    {% else %}
+    <p class="font-display text-lg font-semibold text-ink-900" data-note-non-calculable>{% translate "Note non calculable" %}</p>
+    {% endif %}
+  </div>
+  {% if ng_partielle %}<p class="text-sm font-medium text-amber-800" data-note-partielle>{% translate "Note partielle : plusieurs critères ne sont pas évalués" %}</p>{% endif %}
+
+  <ol class="space-y-3" aria-label="{% translate 'Notes par critère' %}" data-note-grille-criteres>
+    {% for r in ng_lignes %}{% with l=r.ligne k=r.critere %}
+    <li class="rounded-control border p-4 text-sm {% if l.etat_retenu == 'a_verifier' %}border-amber-300 bg-amber-50/40{% else %}border-ink-200{% endif %}" data-critere-note="{{ r.code }}" data-etat="{{ l.etat_retenu }}">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <span class="font-display font-semibold text-ink-900">{{ k.libelle }}
+          <span class="meta ms-1 font-normal">· {% blocktranslate with p=k.ponderation|floatformat:"-2" b=k.bareme_max|floatformat:"-2" %}pondération {{ p }} · barème {{ b }}{% endblocktranslate %}</span></span>
+        <span class="flex flex-wrap items-center gap-2">
+          <span class="badge badge-plain {% if l.etat_retenu == 'a_verifier' %}badge-a_verifier{% elif l.etat_retenu == 'evalue' %}badge-neutre{% else %}badge-non_evaluee{% endif %}" data-etat-retenu>{{ r.etat_retenu_label }}</span>
+          {% if r.note_retenue is not None %}<span class="font-semibold tabular-nums text-ink-900" dir="ltr" data-note-critere>{{ r.note_retenue|floatformat:2 }} / {{ k.bareme_max|floatformat:"-2" }}</span>
+          {% if r.contribution is not None %}<span class="meta tabular-nums" dir="ltr">· {% blocktranslate with c=r.contribution|floatformat:1 %}contribution {{ c }} pt{% endblocktranslate %}</span>{% endif %}{% endif %}
+        </span>
+      </div>
+      <dl class="mt-3 grid gap-3 sm:grid-cols-2">
+        <div><dt class="meta font-medium uppercase tracking-wide">{% translate "Proposition IA" %}</dt>
+          <dd class="mt-0.5 text-ink-900" data-proposition-ia>{{ r.etat_ia_label }}{% if r.note_ia is not None %} · <span class="tabular-nums" dir="ltr">{{ r.note_ia|floatformat:2 }}</span>{% endif %}{% if r.niveau.libelle %} · {% blocktranslate with n=l.niveau_ia m=r.niveau_max lib=r.niveau.libelle %}niveau {{ n }} / {{ m }} « {{ lib }} »{% endblocktranslate %}{% endif %}</dd></div>
+        <div><dt class="meta font-medium uppercase tracking-wide">{% translate "Origine de la note retenue" %}</dt>
+          <dd class="mt-0.5 text-ink-900" data-origine-note>{% if r.derniere_correction %}{% blocktranslate with qui=r.derniere_correction.auteur date=r.derniere_correction.created_at|date:"d/m/Y H:i" %}Corrigée par {{ qui }} le {{ date }}{% endblocktranslate %}{% elif s.origine == "humain" %}{% translate "Saisie humaine" %}{% else %}{% translate "Proposition IA" %}{% endif %}</dd></div>
+        {% if r.derniere_correction %}<div class="sm:col-span-2"><dt class="meta font-medium uppercase tracking-wide">{% translate "Motif de la correction" %}</dt><dd class="mt-0.5 text-ink-800" data-motif-correction>{{ r.derniere_correction.motif }}</dd></div>{% endif %}
+        {% if l.justification %}<div class="sm:col-span-2"><dt class="meta font-medium uppercase tracking-wide">{% translate "Justification de l’IA" %}</dt><dd class="mt-0.5 text-ink-800" data-justification>{{ l.justification }}</dd></div>{% endif %}
+        {% if l.raison %}<div class="sm:col-span-2"><dt class="meta font-medium uppercase tracking-wide">{% translate "Raison" %}</dt><dd class="mt-0.5 text-ink-800" data-raison>{{ l.raison }}</dd></div>{% endif %}
+      </dl>
+      {% for m in r.mentions %}<p class="mt-2 text-xs font-medium text-amber-800" data-mention>{{ m }}</p>{% endfor %}
+      {% for x in r.extraits %}
+      <blockquote class="mt-2 border-s-2 border-ink-300 ps-3 text-xs italic text-ink-700" data-extrait>« {{ x.citation }} »
+        <span class="not-italic text-ink-600">— {% if x.declare %}{% translate "Données déclarées" %}{% else %}{% blocktranslate with n=x.piece_id %}Pièce n° {{ n }}{% endblocktranslate %}{% if x.pages %} p. <span dir="ltr">{{ x.pages }}</span>{% endif %}{% if x.type_label %} ({{ x.type_label }}){% endif %}{% if x.piece_id %} <a href="{% url 'recruitment:piece_contenu' c.pk x.piece_id %}" target="_blank" rel="noopener" hx-get="{% url 'recruitment:piece_visionneuse' c.pk x.piece_id %}" hx-target="#visionneuse" class="link" data-consulter-extrait="{{ x.piece_id }}">{% translate "Consulter" %}</a>{% endif %}{% endif %}</span></blockquote>
+      {% endfor %}
+
+      {% if r.corrections %}
+      <details class="mt-3 rounded-control border border-ink-100 px-3 py-2 text-xs" data-historique-corrections>
+        <summary class="link">{% blocktranslate count n=r.corrections|length %}{{ n }} correction{% plural %}{{ n }} corrections{% endblocktranslate %}</summary>
+        <ul class="mt-2 space-y-2">
+          {% for h in r.corrections %}
+          <li data-correction="{{ h.pk }}"><span class="tabular-nums text-ink-700">{{ h.created_at|date:"d/m/Y H:i" }}</span> · {{ h.auteur }} ·
+            <span class="tabular-nums" dir="ltr">{% if h.note_avant is not None %}{{ h.note_avant|floatformat:2 }}{% else %}—{% endif %} → {% if h.note_apres is not None %}{{ h.note_apres|floatformat:2 }}{% else %}{% translate "non évaluable" %}{% endif %}</span>
+            <p class="mt-0.5 text-ink-800">{{ h.motif }}</p></li>
+          {% endfor %}
+        </ul>
+      </details>
+      {% endif %}
+
+      {% if not ng_lecture_seule %}
+      <details class="mt-3"{% if r.erreur %} open{% endif %} data-correction-details>
+        <summary class="link text-sm">{% translate "Corriger la note" %}</summary>
+        <form method="post" action="{% url 'recruitment:notation_corriger' c.pk s.pk %}" hx-post="{% url 'recruitment:notation_corriger' c.pk s.pk %}" hx-target="#note-grille" hx-swap="outerHTML" class="mt-2 space-y-3" data-note-grille-form data-correction-form="{{ r.code }}">
+          {% csrf_token %}
+          <input type="hidden" name="critere" value="{{ r.code }}">
+          <input type="hidden" name="derniere_correction" value="{{ r.derniere_correction_id }}">
+          {% if r.erreur %}<p class="field-error" role="alert" id="erreur-correction-{{ r.code }}">{{ r.erreur }}</p>{% endif %}
+          <fieldset class="flex flex-wrap items-end gap-4">
+            <legend class="sr-only">{% translate "Nouvelle valeur" %}</legend>
+            <label class="flex items-center gap-2 text-sm"><input type="radio" name="mode" value="note"{% if not r.valeurs.non_evaluable %} checked{% endif %}> {% translate "Note" %}</label>
+            <label class="text-sm"><span class="sr-only">{% translate "Note" %}</span>
+              <input type="text" inputmode="decimal" name="note" value="{{ r.valeurs.note|default:'' }}" class="field-input w-28 tabular-nums" dir="ltr" maxlength="10" aria-describedby="aide-note-{{ r.code }}"></label>
+            <span class="meta" id="aide-note-{{ r.code }}">{% blocktranslate with b=k.bareme_max|floatformat:"-2" %}0 à {{ b }}, 2 décimales au plus{% endblocktranslate %}</span>
+            <label class="flex items-center gap-2 text-sm"><input type="radio" name="mode" value="non_evaluable"{% if r.valeurs.non_evaluable %} checked{% endif %}> {% translate "Non évaluable" %}</label>
+          </fieldset>
+          <label class="block text-sm"><span class="field-label">{% translate "Motif (obligatoire)" %}</span>
+            <textarea name="motif" rows="2" minlength="10" maxlength="{{ ng_motif_max }}" required class="field-input mt-1">{{ r.valeurs.motif|default:'' }}</textarea></label>
+          <button type="submit" class="btn-secondary btn-sm min-h-10">{% translate "Enregistrer la correction" %}</button>
+        </form>
+      </details>
+      {% endif %}
+    </li>
+    {% endwith %}{% endfor %}
+  </ol>
+
+  <p class="border-t border-ink-100 pt-3 text-xs text-ink-600" data-note-grille-pied>
+    {% blocktranslate with date=s.terminee_le|date:"d/m/Y H:i" qui=s.auteur|default:"—" v=s.grille.version modele=s.modele|default:"—" prompt=s.prompt_version|default:"—" calc=s.calcul_version|default:"—" lex=s.lexiques_version|default:"—" %}Notation du {{ date }}, lancée par {{ qui }} · grille v{{ v }} · modèle {{ modele }} · prompt v{{ prompt }} · calcul v{{ calc }} · lexiques v{{ lex }}{% endblocktranslate %}
+    · {{ s.get_origine_display }}
+    {% if s.nb_extraits_ecartes %} · {% blocktranslate count n=s.nb_extraits_ecartes %}{{ n }} extrait écarté faute de source vérifiable{% plural %}{{ n }} extraits écartés faute de source vérifiable{% endblocktranslate %}{% endif %}
+  </p>
+  {% endwith %}{% endif %}
+
+  {% if ng_precedentes and not ng_active %}
+  <details class="rounded-control border border-ink-200 px-4 py-3 text-sm" data-note-grille-historique>
+    <summary class="link">{% blocktranslate count n=ng_precedentes|length %}{{ n }} notation précédente{% plural %}{{ n }} notations précédentes{% endblocktranslate %}</summary>
+    <ul class="mt-3 space-y-2">
+      {% for p in ng_precedentes %}
+      <li class="flex flex-wrap items-center gap-2" data-notation-precedente="{{ p.pk }}"><span class="tabular-nums text-ink-700">{{ p.created_at|date:"d/m/Y H:i" }}</span>
+        <strong>{{ p.get_statut_display }}</strong>
+        <span class="meta">· {% blocktranslate with v=p.grille.version %}grille v{{ v }}{% endblocktranslate %} · {{ p.get_origine_display }}</span>
+        {% if p.statut == "terminee" %}<span class="tabular-nums" dir="ltr">{% if p.note_retenue is not None %}{{ p.note_retenue|floatformat:1 }} / 100{% else %}—{% endif %}</span>{% if p.nb_corrections %}<span class="meta">({% blocktranslate count n=p.nb_corrections %}{{ n }} note corrigée{% plural %}{{ n }} notes corrigées{% endblocktranslate %})</span>{% endif %}{% endif %}</li>
+      {% endfor %}
+    </ul>
+    {% if ng_precedentes_masquees %}<p class="mt-2 text-xs text-ink-600">{% translate "Les notations plus anciennes ne sont pas affichées." %}</p>{% endif %}
+  </details>
+  {% endif %}
+  </div>
+</section>

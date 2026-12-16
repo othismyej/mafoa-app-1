@@ -1189,10 +1189,10 @@ def test_ca42_pas_de_bloc_eligibilite(client, dir1, ref):
     html = get(client, dir1, fiche(ref.S1)).content.decode()
     assert 'id="titre-eligibilite"' not in html
     assert "Éligibilité non encore vérifiée" not in html
-    assert "data-ecart" not in html and "Score sur grille" not in html
+    assert "data-ecart" not in html and "Note sur grille" not in html
     assert "Candidature sans poste ni offre : aucune vérification d’éligibilité." in html
     html_c1 = client.get(fiche(ref.C1)).content.decode()
-    assert 'id="titre-eligibilite"' in html_c1 and "Score sur grille" in html_c1
+    assert 'id="titre-eligibilite"' in html_c1 and "Note sur grille" in html_c1
     assert "data-souhaits" not in html_c1 and "data-autres-candidatures" not in html_c1
 
 
