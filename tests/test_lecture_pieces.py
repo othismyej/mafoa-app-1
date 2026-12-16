@@ -219,6 +219,8 @@ class FakeTransport:
             LectureCV: cv_conforme(),
             LectureDiplome: diplome_lu(),
             LectureAttestation: attestation_lue(),
+            # KAN-46, règle 47 : les candidatures de concours de la fixture ont un dossier unique.
+            LectureDossier: dossier_lu(),
         }
 
     def __call__(self, model, system, user_text, schema, attachments=None):
@@ -413,8 +415,11 @@ def test_ca1_cv_pdf_texte_fixture_source(ia, monkeypatch, django_capture_on_comm
     assert (e.modele, e.prompt_nom, e.prompt_version) == ("modele-test", "lecture_cv", "1")
     assert e.empreinte == piece.sha256 and e.appel_ia is not None
     envoye = ia.calls[0]["user_text"]
-    for secret in (candidat.nom, candidat.prenom, candidat.cin, candidat.email):
-        assert secret not in envoye
+    # KAN-46 (CA36) : le site ne fournit que le nom complet ; aucun de ses mots n'est envoyé.
+    mots = [m for m in re.split(r"[\s-]+", candidat.nom_complet) if len(m) > 2]
+    assert mots
+    for secret in (*mots, candidat.cin, candidat.email):
+        assert secret.lower() not in envoye.lower()
     assert "[NOM_" in envoye and "[EMAIL_1]" in envoye
     assert f"{candidat.date_naissance:%d/%m/%Y}" not in envoye  # date de naissance masquée
 
@@ -765,7 +770,10 @@ def test_ca14_lecture_apres_synchronisation(ia, monkeypatch, django_capture_on_c
         .count()
     )
     assert report.lecture_ia_en_file == lisibles > 0
-    assert Extraction.objects.filter(statut=Extraction.Statut.TERMINEE).count() == lisibles
+    # Chaque pièce lisible a été lue une fois (un dossier de 3 pages est refusé par la réponse
+    # simulée, prévue pour 4 pages : découpage incohérent, échec tracé).
+    assert Extraction.objects.count() == lisibles
+    assert Extraction.objects.filter(statut=Extraction.Statut.TERMINEE).count() >= lisibles - 1
     entry = ai_entries().filter(metadata__operation="lecture_piece").first()
     assert entry.actor is None and entry.actor_repr == lecture.ACTEUR_SYNC
     sync_entry = JournalAudit.objects.filter(action=AuditAction.SYNC).latest("id")

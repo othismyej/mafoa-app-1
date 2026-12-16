@@ -120,8 +120,57 @@ def detecter_doublons(candidatures: list[Candidature], pieces: list[Piece]) -> R
                 )
             )
 
+    _meme_compte_concours(candidatures, resultat)
     _doublons_pieces(candidatures, pieces, resultat, seuil)
     return resultat
+
+
+def _un_seul_poste(c: Candidature) -> bool:
+    """Le concours de la candidature n'autorise qu'un poste par candidat (KAN-46, règle 26)."""
+    poste = c.poste_concours
+    return poste is not None and not poste.concours.plusieurs_postes_autorises
+
+
+def _meme_compte_concours(candidatures: list[Candidature], resultat: ResultatDoublons) -> None:
+    """KAN-46, règle 32 : un même compte ayant postulé à plusieurs postes d'un concours qui n'en
+    autorise qu'un. Une requête ; une anomalie haute sur chacune, liée à l'autre."""
+    visees = [c for c in candidatures if c.concours_id and _un_seul_poste(c)]
+    if not visees:
+        return
+    autres: dict[tuple[int, int], list[int]] = defaultdict(list)
+    for y_id, cand_id, concours_id in (
+        Candidature.objects.filter(
+            candidat_id__in={c.candidat_id for c in visees},
+            concours_id__in={c.concours_id for c in visees},
+        )
+        .order_by("id")
+        .values_list("id", "candidat_id", "concours_id")
+    ):
+        autres[(cand_id, concours_id)].append(y_id)
+    for x in visees:
+        for y_id in autres.get((x.candidat_id, x.concours_id), []):
+            if y_id == x.pk:
+                continue
+            resultat.liees.add(y_id)
+            resultat.constats[x.pk].append(
+                Constat(
+                    cle=f"plusieurs_postes_concours:meme_compte:cand={y_id}",
+                    type="plusieurs_postes_concours",
+                    code="meme_compte",
+                    gravite=HAUTE,
+                    description=(
+                        "Ce compte a aussi postulé à un autre poste de ce concours (candidature "
+                        f"#{y_id}). Le concours n'autorise qu'un poste par candidat."
+                    ),
+                    details={
+                        "source": "meme_compte",
+                        "candidature_liee_id": y_id,
+                        "cible_commune": "concours",
+                        "meme_poste": False,
+                    },
+                    candidature_liee_id=y_id,
+                )
+            )
 
 
 def _constat_compte(x: Candidature, y: Candidature, criteres: list[str]) -> Constat:
@@ -131,8 +180,15 @@ def _constat_compte(x: Candidature, y: Candidature, criteres: list[str]) -> Cons
         "criteres": criteres,
         "candidature_liee_id": y.pk,
     }
-    if x.concours_id and x.concours_id == y.concours_id:
-        meme_poste = x.poste_concours_id == y.poste_concours_id
+    meme_poste = x.poste_concours_id is not None and x.poste_concours_id == y.poste_concours_id
+    # KAN-46, règle 33 : dans un concours qui autorise plusieurs postes, seul le même poste
+    # relève de « plusieurs postes » ; un autre poste relève des doublons habituels.
+    if x.concours_id and x.concours_id == y.concours_id and (meme_poste or _un_seul_poste(x)):
+        regle = (
+            " Règle du site : un seul poste par concours."
+            if _un_seul_poste(x)
+            else " Règle du site : un seul dépôt par poste."
+        )
         return Constat(
             cle=f"plusieurs_postes_concours:cand={y.pk}",
             type="plusieurs_postes_concours",
@@ -141,7 +197,7 @@ def _constat_compte(x: Candidature, y: Candidature, criteres: list[str]) -> Cons
             description=(
                 f"Un autre compte candidat (rapproché par : {texte}) a aussi postulé à ce "
                 f"concours (candidature #{y.pk}, {'même poste' if meme_poste else 'autre poste'})."
-                " Règle du site : un seul poste par concours."
+                + regle
             ),
             details={**details, "cible_commune": "concours", "meme_poste": meme_poste},
             candidature_liee_id=y.pk,
@@ -189,8 +245,12 @@ def _constat_compte(x: Candidature, y: Candidature, criteres: list[str]) -> Cons
 def _doublons_pieces(candidatures, pieces, resultat: ResultatDoublons, seuil: int) -> None:
     """Pièces de même empreinte (règle 10) : une requête."""
     candidat_de = {c.pk: c.candidat_id for c in candidatures}
+    # KAN-46, règle 51 : seules les pièces courantes sont comparées (une version remplacée d'un
+    # CV n'est jamais un doublon de la version courante).
     a_controler = [
-        p for p in pieces if p.sha256 and p.taille != 0 and p.candidature_id in candidat_de
+        p
+        for p in pieces
+        if p.sha256 and p.taille != 0 and p.candidature_id in candidat_de and p.est_courante
     ]
     empreintes = {p.sha256 for p in a_controler}
     if not empreintes:
@@ -198,6 +258,7 @@ def _doublons_pieces(candidatures, pieces, resultat: ResultatDoublons, seuil: in
     groupes: dict[str, list[dict]] = defaultdict(list)
     for ligne in (
         Piece.objects.filter(sha256__in=empreintes)
+        .courantes()
         .exclude(taille=0)
         .values("id", "sha256", "type", "candidature_id", "candidature__candidat_id")
         .order_by("id")

@@ -75,6 +75,8 @@ class PosteConcoursDTO:
     fonction_libelle_site: str = ""
     etapes: list[EtapeDTO] = field(default_factory=list)
     types_diplome_acceptes: list[str] = field(default_factory=list)
+    # KAN-46, règle 47 : ``allow_documents`` (faux = candidature sans document).
+    documents_demandes: bool = True
 
 
 @dataclass(frozen=True)
@@ -133,16 +135,22 @@ class PublicationDTO:
 
 @dataclass(frozen=True)
 class CandidatDTO:
+    """Identité d'un compte candidat (KAN-46, règles 35 et 38).
+
+    ``nom_complet`` : nom complet tel que saisi sur le site (source de vérité). ``nom`` et
+    ``prenom`` : seulement si la source les fournit séparément de façon fiable (jamais le site).
+    Ni sexe, ni civilité, ni région, ni photo, ni adresse : jamais importés (règle 44).
+    """
+
     source_id: str
-    nom: str
-    prenom: str
-    email: str
-    telephone: str
-    date_naissance: date | None
-    cin: str
-    ville: str
-    region: str = ""
-    sexe: str = ""
+    nom_complet: str
+    email: str = ""
+    telephone: str = ""
+    date_naissance: date | None = None
+    cin: str = ""
+    ville: str = ""
+    nom: str = ""
+    prenom: str = ""
 
 
 @dataclass(frozen=True)
@@ -189,14 +197,30 @@ class CandidatureDTO:
     type: str | None = None
     souhaits: SouhaitsDTO | None = None
     date_mise_a_jour: datetime | None = None
+    #: KAN-46, règle 46 : empreinte SHA-256 des champs sources (diplôme, snapshot filtré, nom du
+    #: fichier « Documents »), calculée par la source ; vide : calculée sur les données déclarées.
+    empreinte_source: str = ""
+    #: Motif de refus posé par la source quand les données sont illisibles (règle 45,
+    #: ``donnees_illisibles``) : la candidature n'est pas importée, la synchronisation continue.
+    refus: str = ""
 
 
 @dataclass(frozen=True)
 class PieceDTO:
+    """Pièce d'une candidature (KAN-46, règles 47 et 48).
+
+    Concours : un seul dossier PDF (``type="dossier"``, ``CA-<uuid>-doc``). Offre ou spontanée :
+    le CV **courant** du profil, versionné (``<candidature>-cv-<version>``). ``nom_fichier`` est
+    le nom du fichier sur le site : il peut contenir la CIN et n'est **jamais** conservé ni
+    affiché (l'application garde un nom générique). ``version`` : 12 premiers hex du SHA-256 du
+    nom du fichier sur le site (opaque).
+    """
+
     source_id: str
     candidature_source_id: str
-    type: str  # cv | diplome | attestation_travail | lettre | autre
+    type: str  # dossier | cv (anciennes sources : diplome | attestation_travail | lettre | autre)
     nom_fichier: str
     storage_key: str
     content_type: str
     recue_le: datetime | None = None
+    version: str = ""

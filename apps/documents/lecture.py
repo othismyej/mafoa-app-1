@@ -228,7 +228,8 @@ def lancer_pour_candidature(candidature: Candidature, *, force: bool, user) -> R
         raise LectureIndisponible(
             "spontanee", _("Lecture des pièces non disponible pour une candidature spontanée.")
         )
-    pieces = list(candidature.pieces.filter(type__in=TYPES_LUS).order_by("type", "id"))
+    # Pièces courantes seulement (KAN-46, règle 49) : une version remplacée n'est pas relue.
+    pieces = list(candidature.pieces.filter(type__in=TYPES_LUS).courantes().order_by("type", "id"))
     return mettre_en_file(pieces, force=force, user=user)
 
 
@@ -238,6 +239,7 @@ def lancer_apres_synchronisation(piece_ids: list[int], *, actor=None) -> Rapport
         return None
     pieces = list(
         Piece.objects.filter(pk__in=piece_ids, type__in=TYPES_LUS)
+        .courantes()
         .exclude(candidature__type=Candidature.Type.SPONTANEE)
         .order_by("pk")
     )
@@ -321,8 +323,10 @@ def texte_pdf(content: bytes) -> TextePdf:
 def _noms_connus(piece: Piece) -> tuple[list[str], dict[str, list[str]]]:
     """Noms et date de naissance du candidat, masqués avant envoi (pseudonymisation)."""
     cand = piece.candidature.candidat
-    noms = [cand.nom, cand.prenom]
-    noms += [m for n in (cand.nom, cand.prenom) for m in re.split(r"[\s-]+", n or "") if len(m) > 2]
+    # KAN-46, règle 40 : nom et prénom s'ils sont fiables, sinon le nom complet saisi ; puis
+    # chacun des mots (plus de 2 lettres) du nom complet, du nom et du prénom.
+    noms = [cand.nom, cand.prenom] if cand.noms_fiables else [cand.nom_complet]
+    noms += [m for n in cand.mots_du_nom for m in re.split(r"[\s-]+", n or "") if len(m) > 2]
     valeurs: dict[str, list[str]] = {}
     # Identifiants connus du candidat, masqués même sous une forme que les motifs ne
     # reconnaissent pas (casse, séparateurs).

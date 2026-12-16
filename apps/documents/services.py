@@ -87,6 +87,7 @@ def _pieces_lues(candidature: Candidature) -> list[Piece]:
     )
     return list(
         Piece.objects.filter(candidature_id=candidature.pk, type__in=TYPES_LUS)
+        .courantes()  # KAN-46, règle 49 : jamais une version remplacée ou absente du site
         .order_by("type", "id")
         .prefetch_related(Prefetch("extractions", queryset=terminees, to_attr="_terminees"))
     )

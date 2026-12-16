@@ -13,6 +13,7 @@ from apps.evaluation.eligibility.levels import NiveauEtudes
 
 from .normalization import (
     identity_key,
+    nom_de_reference,
     normalize_cin,
     normalize_email,
     normalize_name,
@@ -292,6 +293,12 @@ class PosteConcours(
         blank=True,
         help_text="Critère indicatif, non interprété par le moteur d'éligibilité.",
     )
+    # KAN-46, règle 47 : ``allow_documents`` du site ; faux = candidature sans document.
+    documents_demandes = models.BooleanField(
+        "documents demandés",
+        default=True,
+        help_text="Faux : le site ne demande aucun document (aucune pièce obligatoire).",
+    )
 
     class Meta:
         verbose_name = "poste de concours"
@@ -465,16 +472,31 @@ class OffreEmploi(
 class Candidat(SourceRefMixin, TimeStampedModel):
     """Identité et contacts d'un candidat.
 
-    ``sexe`` et ``region`` ne doivent JAMAIS servir de critère d'évaluation. Ils sont
-    conservés uniquement pour le contrôle des écarts (biais) prévu en vague 2.
+    ``nom_complet`` est la source de vérité (KAN-46, règle 35) : le site n'a qu'un champ « nom
+    complet », saisi librement. ``nom`` et ``prenom`` ne sont renseignés que si la source les
+    fournit séparément de façon fiable (jamais le site) ; aucun découpage automatique.
+
+    ``sexe`` et ``region`` ne doivent JAMAIS servir de critère d'évaluation. Réservés au contrôle
+    des écarts (biais) prévu en vague 2, ils ne sont plus alimentés par la synchronisation
+    (KAN-46, règle 38).
     """
 
     class Sexe(models.TextChoices):
         FEMME = "F", "Femme"
         HOMME = "M", "Homme"
 
-    nom = models.CharField("nom", max_length=150)
-    prenom = models.CharField("prénom", max_length=150)
+    nom_complet = models.CharField(
+        "nom complet",
+        max_length=255,
+        blank=True,
+        help_text="Nom complet tel que saisi sur le site (source de vérité).",
+    )
+    nom = models.CharField(
+        "nom", max_length=150, blank=True, help_text="Seulement si fourni séparément et fiable."
+    )
+    prenom = models.CharField(
+        "prénom", max_length=150, blank=True, help_text="Seulement si fourni séparément et fiable."
+    )
     email = models.EmailField("email", blank=True)
     telephone = models.CharField("téléphone", max_length=30, blank=True)
     date_naissance = models.DateField("date de naissance", null=True, blank=True)
@@ -497,21 +519,27 @@ class Candidat(SourceRefMixin, TimeStampedModel):
     class Meta:
         verbose_name = "candidat"
         verbose_name_plural = "candidats"
-        ordering = ["nom", "prenom"]
+        ordering = ["nom_normalise", "id"]
         constraints = [SourceRefMixin.unique_source_constraint("uniq_candidat_source")]
 
     def __str__(self) -> str:
-        return f"{self.nom.upper()} {self.prenom}"
+        return self.nom_affiche
 
     def save(self, *args, **kwargs):
+        self.nom_complet = (self.nom_complet or "").strip()
+        if not self.nom_complet and (self.nom or self.prenom):
+            # Source qui fournit nom et prénom séparés : le nom complet les reprend.
+            self.nom_complet = f"{self.prenom or ''} {self.nom or ''}".strip()
+        reference = nom_de_reference(self.nom_complet, self.nom, self.prenom)
         self.email_normalise = normalize_email(self.email)
         self.telephone_normalise = normalize_phone(self.telephone)
-        self.nom_normalise = normalize_name(self.nom, self.prenom)
-        self.cle_identite = identity_key(self.nom, self.prenom, self.date_naissance)
+        self.nom_normalise = normalize_name(reference)
+        self.cle_identite = identity_key(reference, "", self.date_naissance)
         self.cin_normalise = normalize_cin(self.cin)
         update_fields = kwargs.get("update_fields")
         if update_fields is not None:
             kwargs["update_fields"] = set(update_fields) | {
+                "nom_complet",
                 "email_normalise",
                 "telephone_normalise",
                 "nom_normalise",
@@ -519,6 +547,35 @@ class Candidat(SourceRefMixin, TimeStampedModel):
                 "cin_normalise",
             }
         super().save(*args, **kwargs)
+
+    @property
+    def noms_fiables(self) -> bool:
+        return bool((self.nom or "").strip() and (self.prenom or "").strip())
+
+    @property
+    def nom_affiche(self) -> str:
+        """« NOM Prénom » si nom et prénom sont fiables, sinon le nom complet tel que saisi,
+        sinon « Candidat #<id> » (règle 36)."""
+        if self.noms_fiables:
+            return f"{self.nom.strip().upper()} {self.prenom.strip()}"
+        if (self.nom_complet or "").strip():
+            return self.nom_complet.strip()
+        return f"Candidat #{self.pk}" if self.pk else "Candidat"
+
+    @property
+    def initiales(self) -> str:
+        """Deux premières lettres des deux premiers mots du nom affiché (avatar)."""
+        if self.noms_fiables:
+            mots = [self.prenom.strip(), self.nom.strip()]
+        else:
+            mots = (self.nom_complet or "").split()
+        return "".join(m[0] for m in mots[:2] if m).upper()
+
+    @property
+    def mots_du_nom(self) -> list[str]:
+        """Textes du nom à masquer ou pseudonymiser (KAN-46, règle 40) : nom complet, nom et
+        prénom s'ils existent."""
+        return [v for v in (self.nom_complet, self.nom, self.prenom) if (v or "").strip()]
 
 
 class CandidatureQuerySet(models.QuerySet):
@@ -574,7 +631,7 @@ class Candidature(SourceRefMixin, TimeStampedModel):
         on_delete=models.PROTECT,
         related_name="candidatures",
     )
-    # Dénormalisé depuis poste_concours pour garantir « un seul poste par concours ».
+    # Dénormalisé depuis poste_concours (filtres, détection « plusieurs postes », KAN-46).
     concours = models.ForeignKey(
         Concours,
         verbose_name="concours",
@@ -598,6 +655,21 @@ class Candidature(SourceRefMixin, TimeStampedModel):
     # Dernière exécution complète du détecteur d'anomalies pour ce dossier (KAN-42, règle 20).
     anomalies_verifiees_le = models.DateTimeField(
         "anomalies vérifiées le", null=True, blank=True, editable=False
+    )
+    # KAN-46, règle 46 : empreinte des champs sources (diplôme, snapshot filtré, nom du fichier
+    # « Documents ») et dernière modification constatée à la source après le premier import.
+    empreinte_source = models.CharField(
+        "empreinte des données sources", max_length=64, blank=True, editable=False
+    )
+    modifiee_source_le = models.DateTimeField(
+        "modifiée sur le site le",
+        null=True,
+        blank=True,
+        editable=False,
+        help_text="Dernière modification du dossier constatée sur le site après son dépôt.",
+    )
+    modifiee_source_apres_decision = models.BooleanField(
+        "modifiée après une décision humaine", default=False, editable=False
     )
 
     objects = CandidatureQuerySet.as_manager()
@@ -634,11 +706,13 @@ class Candidature(SourceRefMixin, TimeStampedModel):
                 name="candidature_statut_selon_type",
                 violation_error_message="Statut non permis pour ce type de candidature.",
             ),
+            # KAN-46, règle 30 : un dépôt par poste (``unique_together`` du site). Plusieurs
+            # postes d'un même concours sont permis : signalés par une anomalie (règle 32).
             models.UniqueConstraint(
-                fields=["candidat", "concours"],
-                condition=Q(concours__isnull=False),
-                name="uniq_candidature_un_poste_par_concours",
-                violation_error_message="Un candidat ne peut postuler qu'à un seul poste par concours.",
+                fields=["candidat", "poste_concours"],
+                condition=Q(poste_concours__isnull=False),
+                name="uniq_candidature_par_poste",
+                violation_error_message="Ce candidat a déjà postulé à ce poste.",
             ),
             models.UniqueConstraint(
                 fields=["candidat", "offre"],
@@ -760,8 +834,19 @@ class DetailsSpontanee(TimeStampedModel):
         super().save(*args, **kwargs)
 
 
+class PieceQuerySet(models.QuerySet):
+    def courantes(self):
+        """Pièces courantes (KAN-46, règle 49) : ni remplacées ni absentes du site."""
+        return self.filter(remplacee_le__isnull=True, absente_du_site_le__isnull=True)
+
+
 class Piece(SourceRefMixin, TimeStampedModel):
-    """Pièce jointe. Le fichier reste dans Spaces : seule la référence est stockée."""
+    """Pièce jointe. Le fichier reste dans Spaces : seule la référence est stockée.
+
+    ``nom_fichier`` est un nom **générique** (« Dossier de candidature.pdf », « CV.pdf ») : le
+    nom du fichier sur le site peut contenir la CIN, il n'est ni conservé ni affiché (KAN-46,
+    règles 47 et 48).
+    """
 
     class Type(models.TextChoices):
         CV = "cv", "CV"
@@ -788,6 +873,17 @@ class Piece(SourceRefMixin, TimeStampedModel):
     taille = models.PositiveIntegerField("taille (octets)", null=True, blank=True)
     sha256 = models.CharField("empreinte SHA-256", max_length=64, blank=True, db_index=True)
     recue_le = models.DateTimeField("reçue le", null=True, blank=True)
+    # KAN-46, règles 48, 49 et 67 : une pièce remplacée ou absente du site n'est plus courante
+    # (jamais supprimée : ses extractions et analyses restent consultables).
+    remplacee_le = models.DateTimeField(
+        "remplacée sur le site le",
+        null=True,
+        blank=True,
+        help_text="Version remplacée par une nouvelle version sur le site (CV).",
+    )
+    absente_du_site_le = models.DateTimeField("absente du site le", null=True, blank=True)
+
+    objects = PieceQuerySet.as_manager()
 
     class Meta:
         verbose_name = "pièce"
@@ -797,6 +893,10 @@ class Piece(SourceRefMixin, TimeStampedModel):
 
     def __str__(self) -> str:
         return f"{self.get_type_display()} — {self.nom_fichier}"
+
+    @property
+    def est_courante(self) -> bool:
+        return self.remplacee_le is None and self.absente_du_site_le is None
 
 
 class ReferentielSite(models.Model):

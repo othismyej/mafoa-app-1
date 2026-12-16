@@ -273,7 +273,10 @@ def test_ca2_filtres_de_la_liste_toutes_pages(client, dir1, ref):
 def test_ca3_identite_formation_experiences(client, dir1, ref):
     _, wb = download(client, dir1, poste_url(ref["p1"]))
     a = table(wb.active)[0]
-    assert a["Nom"] == "Amrani" and a["Prénom"] == "Salma"
+    # KAN-46, règle 41 : une seule colonne « Nom et prénom » (« NOM Prénom »).
+    assert a["Nom et prénom"] == "AMRANI Salma"
+    assert "Nom" not in a and "Prénom" not in a
+    assert a["Présence sur le site"] == "Présente"
     assert a["CIN"] == "QX123456"
     assert a["Date de naissance"] == datetime(1991, 7, 13)
     assert a["Email"] == "salma.fictive@example.org"
@@ -478,7 +481,7 @@ def test_ca15_neutralisation_formules_et_controle(client, dir1, ref, admin1):
     c = new_candidature(
         ref["p1"],
         S.RECUE,
-        new_candidat(nom='=HYPERLINK("x")', prenom="@SUM(A1)"),
+        new_candidat(nom_complet='=HYPERLINK("x") @SUM(A1)', nom="", prenom=""),
         when=at(2026, 2, 5),
     )
     Decision.objects.create(
@@ -486,8 +489,7 @@ def test_ca15_neutralisation_formules_et_controle(client, dir1, ref, admin1):
     )
     _, wb = download(client, dir1, poste_url(ref["p1"]))
     ligne = table(wb.active)[-1]
-    assert ligne["Nom"] == '\'=HYPERLINK("x")'
-    assert ligne["Prénom"] == "'@SUM(A1)"
+    assert ligne["Nom et prénom"] == '\'=HYPERLINK("x") @SUM(A1)'
     assert ligne["Motif de la décision"] == "'-Motif� avec contrôle fictif"
     for ws in wb.worksheets:
         for row in ws.iter_rows():

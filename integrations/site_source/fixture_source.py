@@ -15,10 +15,22 @@ Cas volontairement piégés pour tester le traitement :
 
 Identifiants (KAN-46, règles 1 et 3) : les données sont générées avec les anciens identifiants
 fictifs (``C-NORD-2026``, ``A-0012``…) puis converties au format du site par la fonction pure
-``identifiant_fixture`` (uuid5 d'un espace de noms fictif, entiers dérivés). Les anciennes pièces
-séparées gardent l'identifiant ``<candidature>-ancien-<type>`` (règle 4) jusqu'au lot 2 (dossier
-unique, CV versionné). ``identifiants_herites=True`` (tests de migration seulement) rend les
-anciens identifiants.
+``identifiant_fixture`` (uuid5 d'un espace de noms fictif, entiers dérivés).
+``identifiants_herites=True`` (tests de migration seulement) rend l'**ancienne** fixture :
+anciens identifiants, nom et prénom séparés, pièces séparées (CV, diplôme, attestation, lettre).
+
+Format du site (KAN-46, lot 2) : chaque compte a un profil **brut** (nom complet en un seul champ,
+civilité, adresse, région, LinkedIn, salaire, photo, « À propos »… : clés sensibles présentes pour
+prouver le filtrage) ; chaque candidature porte les champs du diplôme (concours) et un snapshot
+au format réel (libellés, dates ``JJ/MM/AAAA`` et ISO mélangées, valeurs ``null``, clé inconnue).
+Les données déclarées et l'identité sont construites par ``correspondance`` (liste
+d'autorisation). Pièces : **un seul PDF « Documents »** de 2 pages ou plus par candidature de
+concours (bordereau, CV, diplôme, attestation), aucune pièce pour le poste sans documents
+demandés (S-05) ; pour une offre ou une spontanée, le **CV courant** du profil, versionné (dont un
+DOC et, à la seconde synchronisation, un CV remplacé). Le concours Nord (formulaire simplifié,
+un seul poste par candidat) a des listes vides ; le concours Sud (plusieurs postes autorisés) des
+listes remplies. Cas ajoutés : un compte ayant postulé à deux postes du concours Nord, un compte
+ayant postulé à deux offres avec le même CV.
 
 Référentiels (KAN-46, lot 1) : codes de niveau du site (dont ``Plus Bac+5``, ``NIVEAU_BAC+2``,
 ``SANS``), tranches d'expérience, fonctions hiérarchiques (dont Cadre, Employé) et une famille de
@@ -29,9 +41,11 @@ référentiels sont **fictifs**, sauf Cadre (47) et Employé (48), à confirmer.
 
 from __future__ import annotations
 
+import hashlib
 import io
 import random
-from dataclasses import dataclass, field, replace
+import uuid
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from functools import cached_property
@@ -42,7 +56,7 @@ from reportlab.pdfgen import canvas
 
 from apps.evaluation.eligibility import referentiels
 
-from . import identifiants
+from . import correspondance, identifiants
 from .base import SiteSource
 from .dto import (
     CandidatDTO,
@@ -175,6 +189,8 @@ class _Poste:
     code_niveau: str = ""
     heure_limite: time | None = None
     types_diplome: list[str] = field(default_factory=list)
+    #: ``allow_documents`` du site (KAN-46, règle 47).
+    documents: bool = True
 
 
 CONCOURS_DEF = [
@@ -290,6 +306,7 @@ CONCOURS_DEF = [
                 [],
                 None,
                 nombre=5,
+                documents=False,  # candidature sans document (KAN-46, règle 47)
             ),
         ],
     },
@@ -638,6 +655,7 @@ class FixtureSource(SiteSource):
                         fonction_libelle_site=libelle_fonction,
                         etapes=list(ETAPES_NORD) if c["id"] == "C-NORD-2026" else [],
                         types_diplome_acceptes=list(p.types_diplome),
+                        documents_demandes=p.documents,
                     )
                 )
         return result
@@ -717,9 +735,8 @@ class FixtureSource(SiteSource):
     def _dataset(self):
         rng = random.Random(self.seed)
         postes = [(c, p) for c in CONCOURS_DEF for p in c["postes"]]
-        candidats: list[CandidatDTO] = []
-        candidatures: list[CandidatureDTO] = []
-        pieces: list[PieceDTO] = []
+        self._comptes: dict[str, _Compte] = {}
+        candidatures: list[_Application] = []
         self._pdf_specs: dict[str, dict] = {}
 
         def add_candidat(
@@ -731,21 +748,22 @@ class FixtureSource(SiteSource):
             email: str,
             tel: str,
             ville: tuple[str, str],
-        ) -> CandidatDTO:
-            dto = CandidatDTO(
-                source_id=f"U-{idx:04d}",
+            nom_complet: str = "",
+        ) -> _Compte:
+            compte = _Compte(
+                idx=idx,
                 nom=nom,
                 prenom=prenom,
+                sexe=sexe,
+                naissance=naissance,
                 email=email,
                 telephone=tel,
-                date_naissance=naissance,
-                cin=f"ZZ{100000 + idx * 37:06d}",
                 ville=ville[0],
                 region=ville[1],
-                sexe=sexe,
+                nom_complet=nom_complet or f"{prenom} {nom}",
             )
-            candidats.append(dto)
-            return dto
+            self._comptes[compte.source_id] = compte
+            return compte
 
         for i in range(1, self.nb_candidats + 1):
             sexe = rng.choice("FM")
@@ -754,35 +772,45 @@ class FixtureSource(SiteSource):
             naissance = date(rng.randint(1972, 2000), rng.randint(1, 12), rng.randint(1, 28))
             email = f"{_slug(prenom)}.{_slug(nom)}{i}@example.com".replace("-", "")
             tel = f"06 00 {rng.randint(10, 99)} {rng.randint(10, 99)} {i:02d}"[:17]
-            cand = add_candidat(i, nom, prenom, sexe, naissance, email, tel, rng.choice(VILLES))
+            ville = rng.choice(VILLES)
+            cand = add_candidat(
+                i,
+                nom,
+                prenom,
+                sexe,
+                naissance,
+                email,
+                tel,
+                ville,
+                _nom_complet_site(i, nom, prenom),
+            )
 
             if i % 9 == 0:
                 cible = ("offre", OFFRES_DEF[(i // 9) % 2])
             else:
                 cible = ("poste", postes[(i * 7) % len(postes)])
             scenario = self._pick_scenario(rng)
-            self._add_application(rng, cand, cible, scenario, candidatures, pieces, i)
+            self._add_application(rng, cand, cible, scenario, candidatures, i)
 
-        # Doublon 1 : même personne, second compte (email différent, téléphone formaté autrement),
-        # postule à un autre poste du même concours.
-        orig = candidats[2]
+        # Doublon 1 : même personne, second compte (email différent, téléphone formaté autrement,
+        # nom complet saisi « NOM Prénom »), postule à un autre poste du même concours.
+        orig = self._comptes["U-0003"]
         dup = add_candidat(
             self.nb_candidats + 1,
             orig.nom.upper(),
             orig.prenom,
             orig.sexe,
-            orig.date_naissance,
+            orig.naissance,
             f"{_slug(orig.prenom)}.pro@example.org",
             "+212 6" + orig.telephone[2:].replace(" ", ""),
             (orig.ville, orig.region),
+            nom_complet=f"{orig.nom.upper()} {orig.prenom}",
         )
-        orig_app = next(a for a in candidatures if a.candidat_source_id == orig.source_id)
-        if orig_app.poste_source_id:
+        orig_app = next(a for a in candidatures if a.compte.source_id == orig.source_id)
+        if orig_app.poste is not None:
+            concours_orig = orig_app.concours
             same_concours = [
-                (c, p)
-                for c, p in postes
-                if f"P-{p.ref}" != orig_app.poste_source_id
-                and any(f"P-{q.ref}" == orig_app.poste_source_id for q in c["postes"])
+                (c, p) for c, p in postes if c is concours_orig and p is not orig_app.poste
             ]
             dup_cible = ("poste", same_concours[0])
         else:
@@ -793,40 +821,30 @@ class FixtureSource(SiteSource):
             dup_cible,
             "eligible",
             candidatures,
-            pieces,
             self.nb_candidats + 1,
-            share_cv_with=orig_app.source_id,
+            share_cv_with=orig_app,
         )
 
         # Doublon 2 : même email à la casse près, autre concours (inscription en double).
-        orig2 = candidats[10]
+        orig2 = self._comptes["U-0011"]
         dup2 = add_candidat(
             self.nb_candidats + 2,
             orig2.nom,
             orig2.prenom,
             orig2.sexe,
-            orig2.date_naissance,
+            orig2.naissance,
             orig2.email.upper(),
             orig2.telephone,
             (orig2.ville, orig2.region),
         )
         self._add_application(
-            rng,
-            dup2,
-            ("poste", postes[-1]),
-            "eligible",
-            candidatures,
-            pieces,
-            self.nb_candidats + 2,
+            rng, dup2, ("poste", postes[-1]), "eligible", candidatures, self.nb_candidats + 2
         )
 
         # Candidatures spontanées (KAN-39) : après tout le reste, sans tirage aléatoire.
-        existant = next(
-            c
-            for c in candidats
-            if any(a.candidat_source_id == c.source_id and a.poste_source_id for a in candidatures)
-        )
-        par_candidature: dict[str, CandidatDTO] = {}
+        existant = next(a.compte for a in candidatures if a.poste is not None)
+        par_candidature: dict[str, _Compte] = {}
+        spontanees = []
         for k, spec in enumerate(SPONTANEES_DEF):
             if spec.get("meme_que"):
                 cand = par_candidature[spec["meme_que"]]
@@ -846,10 +864,217 @@ class FixtureSource(SiteSource):
                     (ville, region),
                 )
             par_candidature[spec["id"]] = cand
-            self._add_spontanee(spec, cand, candidatures, pieces)
-        return candidats, candidatures, pieces
+            spontanees.append((spec, cand))
 
-    def _add_spontanee(self, spec, cand, candidatures, pieces):
+        # Cas ajoutés au lot 2 de KAN-46 (absents de l'ancienne fixture, aléa séparé : les
+        # données ci-dessus sont inchangées).
+        if not self.identifiants_herites:
+            rng2 = random.Random(self.seed + 1)
+            # Un compte ayant postulé à deux postes du concours Nord (un seul poste autorisé).
+            app = next(
+                a for a in candidatures if a.poste is not None and a.concours["id"] == "C-NORD-2026"
+            )
+            autre = next((c, p) for c, p in postes if c is app.concours and p is not app.poste)
+            self._add_application(
+                rng2, app.compte, ("poste", autre), "eligible", candidatures, 9001
+            )
+            # Un compte ayant postulé à deux offres avec le même CV (aucune anomalie, règle 51).
+            app = next(a for a in candidatures if a.offre is not None)
+            self._add_application(
+                rng2, app.compte, ("offre", OFFRES_DEF[2]), "eligible", candidatures, 9002
+            )
+
+        for spec, cand in spontanees:
+            self._add_spontanee(spec, cand, candidatures)
+        return candidatures
+
+    # --- Profils, snapshots et pièces au format du site ---------------------
+
+    def _profil(self, compte: _Compte, app: _Application | None) -> dict:
+        """Profil courant **brut** d'un compte (clés sensibles comprises, jamais importées)."""
+        idx = compte.idx
+        profil = {
+            "full_name": compte.nom_complet,
+            "gender": "MME" if compte.sexe == "F" else "M",
+            "email": compte.email,
+            "phone_number": compte.telephone,
+            "cin": compte.cin,
+            "birth_date": compte.naissance.isoformat(),
+            "linkedin_url": f"https://linkedin.example/in/profil-fictif-{idx}",
+            "address": f"{idx} rue Fictive, quartier Exemple",
+            "city": compte.ville,
+            "country": "Maroc",
+            "region": compte.region,
+            "current_salary": "6000-10000",
+            "job_search_country": "Maroc",
+            "bio": "Profil fictif généré pour les tests.",
+            "profile_picture": f"profile_picture/u-{compte.dossier}/photo.jpg",
+            "education_level": None,
+            "experience_level": None,
+            "current_job_title": None,
+            "current_function": None,
+            "current_sector": None,
+        }
+        if app is not None:
+            profil["education_level"] = app.code_niveau
+            profil["experience_level"] = app.tranche
+            if app.experiences:
+                dernier = app.experiences[-1]
+                profil["current_job_title"] = dernier["poste"]
+                profil["current_sector"] = SECTEURS.get(app.secteur)
+        return profil
+
+    def _snapshot(self, app: _Application) -> dict:
+        """Snapshot du profil au format réel (libellés, dates mélangées, ``null``, clés
+        sensibles et une clé inconnue)."""
+        compte = app.compte
+        profil = self._profil(compte, app)
+        concours = app.concours
+        simplifie = concours is not None and concours["simplifie"]
+        snapshot = {
+            **{k: v for k, v in profil.items() if k not in ("profile_picture", "bio")},
+            "birth_date": f"{compte.naissance:%d/%m/%Y}"
+            if concours is not None
+            else compte.naissance.isoformat(),
+            "education_level": referentiels.libelle_niveau_site(app.code_niveau).replace("+", " +")
+            if referentiels.code_niveau_connu(app.code_niveau)
+            else app.code_niveau,
+            "experience_level": referentiels.libelle_tranche(app.tranche) if app.tranche else None,
+            "current_function": None,
+            "current_sector": app.secteur if profil["current_sector"] else None,
+            "education_field": app.formation["specialite"] or None,
+            "nouvelle_cle": "valeur future ignorée",
+            "languages": [],
+            "certificates": [],
+            "work_experiences": [],
+            "educations": [],
+        }
+        if simplifie:
+            return snapshot  # formulaire simplifié : listes vides
+        f = app.formation
+        snapshot["educations"] = [
+            {
+                "institution": f["etablissement"],
+                "degree": f["intitule"],
+                "field_of_study": f["specialite"] or None,
+                "start_date": f"01/09/{f['annee_obtention'] - 2}",
+                "end_date": f"{f['annee_obtention']}-07-01",
+            }
+        ]
+        snapshot["work_experiences"] = [
+            {
+                "job_title": e["poste"],
+                "company": e["employeur"],
+                "function": None,
+                "sector": app.secteur,
+                "start_date": e["debut"],
+                "end_date": e["fin"],
+                "city": compte.ville,
+                "country": "Maroc",
+            }
+            for e in app.experiences
+        ]
+        snapshot["languages"] = [
+            {"language": "ARABIC", "proficiency": "Courant"},
+            {"language": "FRENCH", "proficiency": "Courant"},
+        ]
+        if compte.idx % 3 == 0:
+            snapshot["certificates"] = [
+                {
+                    "certificate_name": "Certification fictive en gestion de projet",
+                    "institution": "Organisme Fictif de Certification",
+                    "issue_date": "2022-05-10",
+                }
+            ]
+        return snapshot
+
+    def _champs_concours(self, app: _Application) -> dict:
+        """Champs du diplôme d'une candidature à un concours (formulaire du site)."""
+        f = app.formation
+        idx = app.idx
+        return {
+            "current_diplome": f["intitule"],
+            "diplome_name": f["specialite"] or None,
+            "diplome_date": date(f["annee_obtention"], 7, 1),
+            "sector_id": SECTEURS.get(app.secteur),
+            "other_diplomes": "Licence professionnelle (fictive)" if idx % 10 == 0 else None,
+            "mention": MENTIONS_SITE[idx % len(MENTIONS_SITE)],
+            "etablissement": f["etablissement"],
+            "city": VILLES[idx % len(VILLES)][0],
+            "country": "Maroc",
+        }
+
+    @staticmethod
+    def _refs() -> dict:
+        refs = {("secteur", i): libelle for libelle, i in SECTEURS.items()}
+        refs.update({("fonction", i): libelle for libelle, i in FONCTIONS_SITE.items()})
+        return refs
+
+    def _cv(self, compte: _Compte, version: int = 1) -> tuple[str, str]:
+        """(nom du fichier en base, clé de stockage) du CV d'un compte."""
+        # Un CV Word (fréquent au site, non lu automatiquement).
+        ext = "doc" if compte.idx == 18 else "pdf"
+        if compte.idx == 27:
+            # Ancien chemin du site : le CIN figure dans le nom (jamais conservé ni journalisé).
+            nom = f"cv/user_{compte.cin}/cv_v{version}.{ext}"
+        else:
+            fichier = uuid.uuid5(identifiants.ESPACE_FIXTURE, f"cv:{compte.idx}:{version}")
+            nom = f"cv/u-{compte.dossier}/{fichier}.{ext}"
+        return nom, f"fixture://media/{nom}"
+
+    def _version_cv(self, compte: _Compte) -> int:
+        """Le CV du premier compte ayant postulé à une offre est remplacé à la seconde
+        synchronisation (règle 48)."""
+        return 2 if self.seconde_synchronisation and compte.idx == 9 else 1
+
+    def _piece_cv(self, app: _Application) -> PieceDTO:
+        compte = app.compte
+        version = self._version_cv(compte)
+        nom, key = self._cv(compte, version)
+        ext = nom.rsplit(".", 1)[-1]
+        self._pdf_specs[key] = {
+            "type": "cv",
+            "format": ext,
+            "candidat": compte,
+            "same_as": None,
+            "declared": app.declared,
+            "cible": app.cible_libelle,
+            "version": version,
+        }
+        return PieceDTO(
+            source_id=f"{app.source_id}-cv-{correspondance.version_fichier(nom)}",
+            candidature_source_id=app.source_id,
+            type="cv",
+            nom_fichier=nom,
+            storage_key=key,
+            content_type=correspondance.CONTENT_TYPES_CV[ext],
+            recue_le=app.date if version == 1 else datetime(2026, 12, 14, 9, 0, tzinfo=UTC),
+            version=correspondance.version_fichier(nom),
+        )
+
+    def _piece_dossier(self, app: _Application) -> PieceDTO | None:
+        if not app.poste.documents:
+            return None
+        key = f"fixture://media/{app.nom_dossier}"
+        self._pdf_specs[key] = {
+            "type": "dossier",
+            "contenu": app.contenu_dossier,
+            "candidat": app.compte,
+            "same_as": app.dossier_identique_a,
+            "declared": app.declared,
+            "cible": app.cible_libelle,
+        }
+        return PieceDTO(
+            source_id=f"{app.source_id}-doc",
+            candidature_source_id=app.source_id,
+            type="dossier",
+            nom_fichier=app.nom_dossier,
+            storage_key=key,
+            content_type="application/pdf",
+            recue_le=app.date,
+        )
+
+    def _add_spontanee(self, spec, cand, candidatures):
         declared = {
             "formation": [dict(_FORMATION_SP)],
             "experiences": [
@@ -861,19 +1086,19 @@ class FixtureSource(SiteSource):
                 }
             ],
         }
-        app_id = spec["id"]
-        candidatures.append(
-            CandidatureDTO(
-                source_id=app_id,
-                candidat_source_id=cand.source_id,
-                date_candidature=spec["date"],
-                donnees_declarees=declared,
-                type="spontanee",
-                souhaits=spec["souhaits"],
-            )
+        app = _Application(
+            ancien_id=spec["id"],
+            type="spontanee",
+            compte=cand,
+            date=spec["date"],
+            declared=declared,
+            idx=0,
+            souhaits=spec["souhaits"],
+            pieces_anciennes=tuple(spec["pieces"]),
         )
+        candidatures.append(app)
         for t in spec["pieces"]:
-            key = f"fixture://candidatures-spontanees/{app_id}/{t}.pdf"
+            key = f"fixture://candidatures-spontanees/{app.ancien_id}/{t}.pdf"
             self._pdf_specs[key] = {
                 "type": t,
                 "candidat": cand,
@@ -882,17 +1107,6 @@ class FixtureSource(SiteSource):
                 "cible": None,
                 "spontanee": True,
             }
-            pieces.append(
-                PieceDTO(
-                    source_id=f"F-{app_id}-{t}",
-                    candidature_source_id=app_id,
-                    type=t,
-                    nom_fichier=f"{t}_{_slug(cand.nom)}.pdf",
-                    storage_key=key,
-                    content_type="application/pdf",
-                    recue_le=spec["date"],
-                )
-            )
 
     @staticmethod
     def _pick_scenario(rng: random.Random) -> str:
@@ -907,13 +1121,12 @@ class FixtureSource(SiteSource):
     def _add_application(
         self,
         rng,
-        cand,
+        cand: _Compte,
         cible,
         scenario,
         candidatures,
-        pieces,
         idx,
-        share_cv_with: str | None = None,
+        share_cv_with: _Application | None = None,
     ):
         kind, obj = cible
         if kind == "poste":
@@ -964,52 +1177,51 @@ class FixtureSource(SiteSource):
             ],
             "experiences": experiences,
         }
-        app_id = f"A-{idx:04d}"
         submitted = datetime.combine(
             reference - timedelta(days=rng.randint(2, 40)), datetime.min.time(), tzinfo=UTC
         ) + timedelta(hours=rng.randint(8, 22), minutes=rng.randint(0, 59))
-        candidatures.append(
-            CandidatureDTO(
-                source_id=app_id,
-                candidat_source_id=cand.source_id,
-                date_candidature=submitted,
-                donnees_declarees=declared,
-                poste_source_id=f"P-{obj[1].ref}" if kind == "poste" else None,
-                offre_source_id=obj["id"] if kind == "offre" else None,
-                # Type explicite (KAN-39, règle 11) : jamais déduit côté source.
-                type="concours" if kind == "poste" else "offre",
-            )
-        )
 
-        # Pièces. Quelques dossiers incomplets (déterministes).
+        # Pièces : quelques dossiers incomplets (déterministes).
         types = ["cv", "lettre"]
         if idx % 11 != 0:
             types.append("diplome")
         if experiences and idx % 13 != 0:
             types.append("attestation_travail")
+        app = _Application(
+            ancien_id=f"A-{idx:04d}",
+            type="concours" if kind == "poste" else "offre",
+            compte=cand,
+            date=submitted,
+            declared=declared,
+            idx=idx,
+            concours=obj[0] if kind == "poste" else None,
+            poste=obj[1] if kind == "poste" else None,
+            offre=obj if kind == "offre" else None,
+            years=years,
+            niveau=niveau,
+            pieces_anciennes=tuple(types),
+            dossier_identique_a=(
+                f"fixture://media/{share_cv_with.nom_dossier}"
+                if share_cv_with is not None and share_cv_with.poste is not None
+                else None
+            ),
+        )
+        candidatures.append(app)
+
+        # Anciennes pièces séparées (ancienne fixture, ``identifiants_herites``) ; le CV partagé
+        # du doublon 1 reste identique à celui du compte d'origine.
         for t in types:
-            key = f"fixture://candidatures/{app_id}/{t}.pdf"
+            key = f"fixture://candidatures/{app.ancien_id}/{t}.pdf"
             spec_key = key
-            if t == "cv" and share_cv_with:
-                spec_key = f"fixture://candidatures/{share_cv_with}/cv.pdf"
+            if t == "cv" and share_cv_with is not None:
+                spec_key = f"fixture://candidatures/{share_cv_with.ancien_id}/cv.pdf"
             self._pdf_specs[key] = {
                 "type": t,
                 "candidat": cand if spec_key == key else None,
                 "same_as": spec_key if spec_key != key else None,
                 "declared": declared,
-                "cible": obj[1].intitule if kind == "poste" else obj["intitule"],
+                "cible": app.cible_libelle,
             }
-            pieces.append(
-                PieceDTO(
-                    source_id=f"F-{app_id}-{t}",
-                    candidature_source_id=app_id,
-                    type=t,
-                    nom_fichier=f"{t}_{_slug(cand.nom)}.pdf",
-                    storage_key=key,
-                    content_type="application/pdf",
-                    recue_le=submitted,
-                )
-            )
 
     @staticmethod
     def _build_experiences(rng: random.Random, reference: date, years: float) -> list[dict]:
@@ -1045,40 +1257,136 @@ class FixtureSource(SiteSource):
             )
         return experiences
 
-    def list_candidats(self, since=None):
-        return [replace(c, source_id=self._id(c.source_id)) for c in self._dataset[0]]
+    # --- Lecture -----------------------------------------------------------
 
-    def _types_candidatures(self) -> dict[str, str]:
-        return {a.source_id: a.type for a in self._dataset[1]}
+    def list_candidats(self, since=None):
+        self._dataset  # noqa: B018
+        result = []
+        for compte in self._comptes.values():
+            if self.identifiants_herites:
+                # Ancienne fixture : nom et prénom séparés (fiables).
+                result.append(
+                    CandidatDTO(
+                        source_id=compte.source_id,
+                        nom_complet=f"{compte.prenom} {compte.nom}",
+                        email=compte.email,
+                        telephone=compte.telephone,
+                        date_naissance=compte.naissance,
+                        cin=compte.cin,
+                        ville=compte.ville,
+                        nom=compte.nom,
+                        prenom=compte.prenom,
+                    )
+                )
+                continue
+            identite = correspondance.identite_candidat(
+                {"email": compte.email}, self._profil(compte, None)
+            )
+            result.append(CandidatDTO(source_id=self._id(compte.source_id), **identite))
+        return result
+
+    def _source_id(self, app: _Application) -> str:
+        return self._id(app.ancien_id, type_candidature=app.type)
 
     def list_candidatures(self, since=None):
-        return [
-            replace(
-                a,
-                source_id=self._id(a.source_id, type_candidature=a.type),
-                candidat_source_id=self._id(a.candidat_source_id),
-                poste_source_id=self._id(a.poste_source_id),
-                offre_source_id=self._id(a.offre_source_id),
-            )
-            for a in self._dataset[1]
-        ]
-
-    def list_pieces(self, since=None):
-        if self.identifiants_herites:
-            return list(self._dataset[2])
-        types = self._types_candidatures()
+        refs = self._refs()
         result = []
-        for p in self._dataset[2]:
-            candidature = self._id(
-                p.candidature_source_id, type_candidature=types[p.candidature_source_id]
-            )
+        for app in self._dataset:
+            app.source_id = self._source_id(app)
+            if self.identifiants_herites:
+                donnees, empreinte, refus = app.declared, "", ""
+            elif app.type == "spontanee":
+                donnees, empreinte, refus = correspondance.preparer_candidature(
+                    None, self._profil_spontanee(app), refs
+                )
+            elif app.type == "concours":
+                nom = app.nom_dossier if app.poste.documents else ""
+                donnees, empreinte, refus = correspondance.preparer_candidature(
+                    self._champs_concours(app), self._snapshot(app), refs, nom
+                )
+            else:
+                donnees, empreinte, refus = correspondance.preparer_candidature(
+                    None, self._snapshot(app), refs
+                )
             result.append(
-                replace(
-                    p,
-                    source_id=identifiants.identifiant_piece_ancienne(candidature, p.type),
-                    candidature_source_id=candidature,
+                CandidatureDTO(
+                    source_id=app.source_id,
+                    candidat_source_id=self._id(app.compte.source_id),
+                    date_candidature=app.date,
+                    donnees_declarees=donnees,
+                    poste_source_id=self._id(f"P-{app.poste.ref}") if app.poste else None,
+                    offre_source_id=self._id(app.offre["id"]) if app.offre else None,
+                    # Type explicite (KAN-39, règle 11) : jamais déduit côté source.
+                    type=app.type,
+                    souhaits=app.souhaits,
+                    empreinte_source=empreinte,
+                    refus=refus,
                 )
             )
+        return result
+
+    def _profil_spontanee(self, app: _Application) -> dict:
+        """Profil courant d'une candidature spontanée (codes et ids, comme au site)."""
+        f = app.declared["formation"][0]
+        e = app.declared["experiences"][0]
+        return {
+            **self._profil(app.compte, None),
+            "education_level": "Bac+5",
+            "experience_level": "5-10",
+            "current_job_title": e["poste"],
+            "current_function": FONCTIONS_SITE["Ingénieur"],
+            "current_sector": SECTEURS["Eau et assainissement"],
+            "educations": [
+                {
+                    "institution": f["etablissement"],
+                    "degree": f["intitule"],
+                    "field_of_study": f["specialite"],
+                    "start_date": f"{f['annee_obtention'] - 2}-09-01",
+                    "end_date": f"{f['annee_obtention']}-07-01",
+                }
+            ],
+            "work_experiences": [
+                {
+                    "job_title": e["poste"],
+                    "company": e["employeur"],
+                    "start_date": e["debut"],
+                    "end_date": e["fin"],
+                    "city": app.compte.ville,
+                }
+            ],
+        }
+
+    def list_pieces(self, since=None):
+        apps = self._dataset
+        if self.identifiants_herites:
+            return [
+                PieceDTO(
+                    source_id=f"F-{app.ancien_id}-{t}",
+                    candidature_source_id=app.ancien_id,
+                    type=t,
+                    nom_fichier=f"{t}_{_slug(app.compte.nom)}.pdf",
+                    storage_key=(
+                        f"fixture://candidatures-spontanees/{app.ancien_id}/{t}.pdf"
+                        if app.type == "spontanee"
+                        else f"fixture://candidatures/{app.ancien_id}/{t}.pdf"
+                    ),
+                    content_type="application/pdf",
+                    recue_le=app.date,
+                )
+                for app in apps
+                for t in app.pieces_anciennes
+            ]
+        result = []
+        for app in apps:
+            app.source_id = self._source_id(app)
+            if app.type == "concours":
+                piece = self._piece_dossier(app)
+            elif app.type == "spontanee" and "cv" not in app.pieces_anciennes:
+                piece = None  # profil sans CV
+            else:
+                piece = self._piece_cv(app)
+            if piece is not None:
+                result.append(piece)
         return result
 
     # --- Pièces PDF ------------------------------------------------------
@@ -1087,19 +1395,167 @@ class FixtureSource(SiteSource):
     ) -> bytes:
         # PDF générés en mémoire, quelques Ko : max_bytes et timeout sont sans objet ici.
         self._dataset  # noqa: B018  (initialise self._pdf_specs)
+        if storage_key not in self._pdf_specs and storage_key.startswith("fixture://media/"):
+            self.list_pieces()  # spécifications des dossiers et CV
         spec = self._pdf_specs.get(storage_key)
         if spec is None:
             raise FileNotFoundError(storage_key)
         if spec["same_as"]:
             return self.read_piece(spec["same_as"])
+        if spec["type"] == "dossier":
+            return _render_dossier(spec)
+        if spec.get("format") in ("doc", "docx"):
+            return _doc_fictif(spec)
         return _render_pdf(spec)
+
+
+MENTIONS_SITE = ("PASSABLE", "Assez_Bien", "BIEN", "TRES_BIEN")
+
+
+def _nom_complet_site(i: int, nom: str, prenom: str) -> str:
+    """Nom complet tel que saisi au site : « Prénom Nom », parfois « NOM Prénom » ou avec un
+    nom composé à tiret (aucun découpage n'est jamais fait à l'import)."""
+    if i % 4 == 0:
+        return f"{nom.upper()} {prenom}"
+    if i % 5 == 0 and " " in nom:
+        return f"{prenom} {nom.replace(' ', '-')}"
+    return f"{prenom} {nom}"
+
+
+@dataclass
+class _Compte:
+    idx: int
+    nom: str
+    prenom: str
+    sexe: str
+    naissance: date
+    email: str
+    telephone: str
+    ville: str
+    region: str
+    nom_complet: str
+
+    @property
+    def source_id(self) -> str:
+        return f"U-{self.idx:04d}"
+
+    @property
+    def cin(self) -> str:
+        return f"ZZ{100000 + self.idx * 37:06d}"
+
+    @property
+    def dossier(self) -> str:
+        """Dossier opaque du compte au site (``u-<24 hex>``, fictif)."""
+        return hashlib.sha256(f"compte-fictif-{self.idx}".encode()).hexdigest()[:24]
+
+
+@dataclass
+class _Application:
+    ancien_id: str
+    type: str
+    compte: _Compte
+    date: datetime
+    declared: dict
+    idx: int
+    concours: dict | None = None
+    poste: _Poste | None = None
+    offre: dict | None = None
+    years: float = 0.0
+    niveau: int | None = None
+    souhaits: SouhaitsDTO | None = None
+    pieces_anciennes: tuple[str, ...] = ()
+    dossier_identique_a: str | None = None
+    source_id: str = ""
+
+    @property
+    def cible_libelle(self) -> str | None:
+        if self.poste is not None:
+            return self.poste.intitule
+        return self.offre["intitule"] if self.offre else None
+
+    @property
+    def formation(self) -> dict:
+        return self.declared["formation"][0]
+
+    @property
+    def experiences(self) -> list[dict]:
+        return self.declared["experiences"]
+
+    @property
+    def secteur(self) -> str:
+        if self.poste is not None:
+            return self.poste.secteur
+        return self.offre["secteur"] if self.offre else ""
+
+    @property
+    def code_niveau(self) -> str:
+        """Niveau du profil (code du site) ; quelques libellés particuliers (règle 81)."""
+        speciaux = {5: "NIVEAU_BAC+2", 6: "Plus Bac+5", 7: "SANS", 8: "Baccalauréat international"}
+        if self.idx in speciaux:
+            return speciaux[self.idx]
+        return CODE_NIVEAU.get(self.niveau, "")
+
+    @property
+    def tranche(self) -> str:
+        if not self.experiences:
+            return ""
+        y = self.years
+        if y < 1:
+            return "<1"
+        if y < 3:
+            return "1-2"
+        if y < 5:
+            return "3-5"
+        return "5-10" if y <= 10 else ">10"
+
+    @property
+    def contenu_dossier(self) -> list[str]:
+        """Documents du PDF « Documents » (bordereau compris : toujours 2 pages ou plus)."""
+        types = ["bordereau", "cv"]
+        types += [t for t in ("diplome", "attestation_travail") if t in self.pieces_anciennes]
+        return types
+
+    @property
+    def nom_dossier(self) -> str:
+        concours, poste = self.concours, self.poste
+        dossier = f"user_{self.compte.cin}" if self.idx % 7 == 0 else f"u-{self.compte.dossier}"
+        fichier = uuid.uuid5(identifiants.ESPACE_FIXTURE, f"documents:{self.ancien_id}")
+        return (
+            f"concour_applications/{_slug(concours['intitule'])}/{_slug(poste.intitule)}/"
+            f"{dossier}/{fichier}.pdf"
+        )
+
+
+def _doc_fictif(spec: dict) -> bytes:
+    """CV « Word 97 » fictif : en-tête OLE seul (non lu automatiquement, KAN-41 Q10)."""
+    return b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + f"CV fictif {spec['candidat'].idx}".encode()
+
+
+def _render_dossier(spec: dict) -> bytes:
+    """Dossier « Documents » d'une candidature de concours : un PDF de plusieurs pages."""
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf, pagesize=A4, invariant=1)
+    c.setTitle("Dossier de candidature - document fictif")
+    for t in spec["contenu"]:
+        _dessiner_page(c, {**spec, "type": t})
+        c.showPage()
+    c.save()
+    return buf.getvalue()
 
 
 def _render_pdf(spec: dict) -> bytes:
     """PDF texte déterministe (``invariant=1`` : pas d'horodatage ni d'identifiant aléatoire)."""
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=A4, invariant=1)
-    cand: CandidatDTO = spec["candidat"]
+    c.setTitle(f"{spec['type']} - document fictif")
+    _dessiner_page(c, spec)
+    c.showPage()
+    c.save()
+    return buf.getvalue()
+
+
+def _dessiner_page(c, spec: dict) -> None:
+    cand: _Compte = spec["candidat"]
     declared = spec["declared"]
     width, height = A4
     y = height - 2.5 * cm
@@ -1110,14 +1566,19 @@ def _render_pdf(spec: dict) -> bytes:
         c.drawString(2 * cm, y, text)
         y -= gap * cm
 
-    c.setTitle(f"{spec['type']} - document fictif")
     line("DOCUMENT FICTIF — GÉNÉRÉ POUR LES TESTS", 8)
     t = spec["type"]
     nom_complet = f"{cand.prenom} {cand.nom}"
-    if t == "cv":
+    if t == "bordereau":
+        line("DOSSIER DE CANDIDATURE", 16, 1.2)
+        line(f"Poste : {spec['cible']}")
+        line("Pièces regroupées : " + ", ".join(x for x in spec["contenu"] if x != "bordereau"))
+    elif t == "cv":
         line("CURRICULUM VITAE", 16, 1)
         line(nom_complet, 13)
         line(f"{cand.email} — {cand.telephone} — {cand.ville}")
+        if spec.get("version", 1) > 1:
+            line("Version mise à jour")
         line("")
         line("FORMATION", 12)
         for f in declared["formation"]:
@@ -1132,7 +1593,7 @@ def _render_pdf(spec: dict) -> bytes:
         f = declared["formation"][0]
         line(f["etablissement"].upper(), 14, 1.2)
         line("DIPLÔME", 18, 1.2)
-        line(f"Décerné à {nom_complet}, né(e) le {cand.date_naissance:%d/%m/%Y}")
+        line(f"Décerné à {nom_complet}, né(e) le {cand.naissance:%d/%m/%Y}")
         line(f"Intitulé : {f['intitule']}")
         line(f"Niveau : {f['niveau']} — Spécialité : {f['specialite'] or 'générale'}")
         line(f"Année d'obtention : {f['annee_obtention']}")
@@ -1149,11 +1610,6 @@ def _render_pdf(spec: dict) -> bytes:
         if spec.get("spontanee"):
             line("Objet : Candidature spontanée")
             line("Madame, Monsieur, je vous adresse ma candidature spontanée pour votre vivier.")
-            c.showPage()
-            c.save()
-            return buf.getvalue()
+            return
         line(f"Objet : candidature au poste « {spec['cible']} »")
         line("Madame, Monsieur, je vous prie de trouver ci-joint mon dossier de candidature.")
-    c.showPage()
-    c.save()
-    return buf.getvalue()

@@ -935,7 +935,8 @@ def test_candidat_sans_prenom_et_nom_tres_long(client, direction_user, ref):
     assert response.status_code == 200
     root = parse(response)
     by_id = {int(r.attrs["data-candidature-id"]): r for r in rows(root)}
-    assert "SANSPRENOM" in tds(by_id[a.pk])[1].text()
+    # KAN-46, règle 36 : sans prénom, le nom complet est affiché tel que saisi.
+    assert "Sansprenom" in tds(by_id[a.pk])[1].text()
     full = f"{long_nom.upper()} Lina"
     titled = by_id[b.pk].find_all(lambda n: n.attrs.get("title") == full)
     assert titled, "nom complet attendu en infobulle"

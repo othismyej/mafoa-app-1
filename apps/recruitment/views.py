@@ -229,7 +229,9 @@ def _fiche_context(
     return {
         "c": candidature,
         "candidat": candidature.candidat,
-        "pieces": (pieces := list(candidature.pieces.all())),
+        # KAN-46, règle 49 : pièces courantes ; les versions remplacées restent visibles à part.
+        "pieces": (pieces := [p for p in candidature.pieces.all() if p.est_courante]),
+        "pieces_anterieures": [p for p in candidature.pieces.all() if not p.est_courante],
         # Sans JavaScript, une pièce non affichable s'ouvre directement en téléchargement.
         "pieces_telechargement": {
             p.pk for p in pieces if pieces_service.mode_affichage(p.content_type) == "aucun"

@@ -153,8 +153,8 @@ class OffreEmploiAdmin(PiecesObligatoiresAuditMixin, admin.ModelAdmin):
 
 @admin.register(Candidat)
 class CandidatAdmin(ConsultationLoggingAdminMixin, admin.ModelAdmin):
-    list_display = ("nom", "prenom", "email", "telephone", "ville")
-    search_fields = ("nom", "prenom", "email", "telephone", "cin")
+    list_display = ("nom_complet", "nom", "prenom", "email", "telephone", "ville")
+    search_fields = ("nom_complet", "nom", "prenom", "email", "telephone", "cin")
     readonly_fields = (
         "email_normalise",
         "telephone_normalise",
@@ -197,7 +197,12 @@ class DetailsSpontaneeInline(admin.StackedInline):
 class CandidatureAdmin(ConsultationLoggingAdminMixin, admin.ModelAdmin):
     list_display = ("candidat", "type", "cible_display", "date_candidature", "statut")
     list_filter = ("type", "statut", "concours")
-    search_fields = ("candidat__nom", "candidat__prenom", "candidat__email")
+    search_fields = (
+        "candidat__nom_complet",
+        "candidat__nom",
+        "candidat__prenom",
+        "candidat__email",
+    )
     raw_id_fields = ("candidat", "poste_concours", "offre")
     # Le type est fixé à la création et ne change jamais (KAN-39, règles 3 et 14).
     readonly_fields = ("type", "concours", *SOURCE_FIELDS)

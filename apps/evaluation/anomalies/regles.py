@@ -26,7 +26,13 @@ from ..eligibility.experience import Periode, compute_experience
 from ..eligibility.levels import NIVEAU_LABELS, NiveauEtudes, normalize_text, parse_niveau
 from ..eligibility.specialites import match_specialite
 from ..services import _parse_date
-from .extractions import PAGES_NON_LUES, ChampExtrait, LectureNonAboutie, PieceExtraite
+from .extractions import (
+    PAGES_NON_LUES,
+    ChampExtrait,
+    DossierLu,
+    LectureNonAboutie,
+    PieceExtraite,
+)
 
 HAUTE, MOYENNE, INFO = "haute", "moyenne", "info"
 
@@ -40,11 +46,11 @@ FAMILLES_TOUTES = (
     "ecart_declaration:",
     "piece_non_lue:",
 )
-#: Préfixes toujours exécutés lors d'un examen complet (hors extractions et expérience
-#: antérieure au diplôme, dont l'exécution dépend des données, règle 21).
+#: Préfixes toujours exécutés lors d'un examen complet (hors extractions, expérience
+#: antérieure au diplôme et pièces obligatoires d'un dossier combiné, dont l'exécution dépend
+#: des données, règle 21 et KAN-46 règle 50).
 PREFIXES_TOUJOURS = (
     *FAMILLES_DOUBLONS,
-    "piece_manquante:",
     "incoherence_dates:fin_avant_debut:",
     "incoherence_dates:debut_apres_candidature:",
     "incoherence_dates:diplome_apres_candidature:",
@@ -54,6 +60,10 @@ PREFIXES_TOUJOURS = (
     "piece_non_lue:",
 )
 CLE_EXPERIENCE_AVANT_DIPLOME = "incoherence_dates:experience_avant_diplome"
+PREFIXE_PIECES_OBLIGATOIRES = "piece_manquante:"
+#: Types d'un dossier combiné reconnus par le découpage de la lecture (KAN-41) ; un autre type
+#: exigé (lettre) ne peut pas être contrôlé sur les segments.
+TYPES_SEGMENTS = ("cv", "diplome", "attestation_travail")
 
 TYPES_PIECE = dict(Piece.Type.choices)
 CRITERE_LIBELLES = {
@@ -233,8 +243,8 @@ def pieces_obligatoires(c: Candidature) -> tuple[list[str], str]:
     return list(settings.PIECES_OBLIGATOIRES_DEFAUT.get(c.type, [])), "defaut"
 
 
-def controle_pieces_obligatoires(c: Candidature, pieces: list[Piece]) -> list[Constat]:
-    exigees, origine = pieces_obligatoires(c)
+def _manquante_par_type(exigees, pieces, origine) -> list[Constat]:
+    """Contrôle par type de pièce (offres, spontanées, anciennes pièces séparées)."""
     constats = []
     for type_piece in exigees:
         du_type = [p for p in pieces if p.type == type_piece]
@@ -265,6 +275,124 @@ def controle_pieces_obligatoires(c: Candidature, pieces: list[Piece]) -> list[Co
     return constats
 
 
+def controle_pieces_obligatoires(
+    c: Candidature, pieces: list[Piece], extraites: list | None = None
+) -> tuple[list[Constat], bool]:
+    """Pièces obligatoires (KAN-42 règles 14 à 16, révisées par KAN-46 règle 50).
+
+    Renvoie ``(constats, exécuté)``. Seules les pièces **courantes** comptent (règle 49).
+    Candidature de concours :
+
+    - poste sans documents demandés → aucune pièce obligatoire ;
+    - aucun dossier ni pièce → une seule anomalie ``piece_manquante`` / ``dossier``, haute ;
+    - dossier présent et lu (lecture KAN-41 terminée) → chaque type exigé doit correspondre à
+      au moins un **segment** de la dernière lecture ; sinon gravité **moyenne** (découpage
+      automatique, à confirmer) ;
+    - dossier non lu, en cours, ignoré ou en échec → contrôle **non exécuté** (aucune anomalie,
+      la pièce non lue relève de ``piece_non_lue``).
+
+    Les anciennes pièces séparées (sans dossier) restent contrôlées par type.
+    """
+    courantes = [p for p in pieces if getattr(p, "est_courante", True)]
+    exigees, origine = pieces_obligatoires(c)
+    poste = c.poste_concours if c.type == Candidature.Type.CONCOURS else None
+    if poste is None:
+        return _manquante_par_type(exigees, courantes, origine), True
+    if not poste.documents_demandes or not exigees:
+        return [], True
+    dossiers = [p for p in courantes if p.type == Piece.Type.DOSSIER]
+    if not dossiers:
+        if any(p.type in exigees for p in courantes):
+            return _manquante_par_type(exigees, courantes, origine), True
+        return [
+            Constat(
+                cle="piece_manquante:dossier",
+                type="piece_manquante",
+                code="dossier",
+                gravite=HAUTE,
+                description="Dossier de candidature absent.",
+                details={"source": "pieces", "type_piece": "dossier", "configuration": origine},
+            )
+        ], True
+    if all(p.taille == 0 for p in dossiers):
+        vide = dossiers[0]
+        return [
+            Constat(
+                cle="piece_manquante:dossier",
+                type="piece_manquante",
+                code="dossier",
+                gravite=HAUTE,
+                description="Dossier de candidature reçu vide.",
+                details={
+                    "source": "pieces",
+                    "type_piece": "dossier",
+                    "configuration": origine,
+                    "recue_vide": True,
+                },
+                piece_id=vide.pk,
+            )
+        ], True
+    ids = {p.pk for p in dossiers}
+    lus = [x for x in (extraites or []) if isinstance(x, DossierLu) and x.piece_id in ids]
+    if not lus:
+        return [], False  # dossier non lu (en attente, en cours, ignoré, en échec)
+    trouves = {t for x in lus for t in x.types}
+    reference = max(lus, key=lambda x: x.extraction_id)
+    constats = []
+    for type_piece in exigees:
+        if type_piece not in TYPES_SEGMENTS or type_piece in trouves:
+            continue
+        libelle = libelle_piece(type_piece)
+        constats.append(
+            Constat(
+                cle=f"piece_manquante:{type_piece}",
+                type="piece_manquante",
+                code=type_piece,
+                gravite=MOYENNE,
+                description=(
+                    f"Pièce obligatoire non trouvée dans le dossier : {libelle} (découpage "
+                    "automatique, à vérifier)."
+                ),
+                details={
+                    "source": "segments",
+                    "type_piece": type_piece,
+                    "configuration": origine,
+                    "extraction_id": reference.extraction_id,
+                },
+                piece_id=reference.piece_id,
+            )
+        )
+    return constats, True
+
+
+def controle_modification_source(c: Candidature) -> list[Constat]:
+    """KAN-46, règle 46 : dossier modifié sur le site après son dépôt (constaté par la
+    synchronisation). Moyenne ; haute si la candidature avait déjà une décision humaine. Une
+    anomalie par modification constatée ; jamais marquée « cause disparue » (la modification a
+    eu lieu)."""
+    le = c.modifiee_source_le
+    if le is None:
+        return []
+    jour = timezone.localdate(le)
+    texte = f"Dossier modifié sur le site après son dépôt (constaté le {fr_date(jour)})."
+    if c.modifiee_source_apres_decision:
+        texte += " La candidature avait déjà une décision humaine : à revoir."
+    return [
+        Constat(
+            cle=f"dossier_modifie_source:le={le.isoformat()}",
+            type="dossier_modifie_source",
+            code="modifie",
+            gravite=HAUTE if c.modifiee_source_apres_decision else MOYENNE,
+            description=texte,
+            details={
+                "source": "synchronisation",
+                "modifiee_le": le.isoformat(),
+                "apres_decision": c.modifiee_source_apres_decision,
+            },
+        )
+    ]
+
+
 # --------------------------------------------------------------------------------------
 # D. Dates déclarées (règle 11)
 # --------------------------------------------------------------------------------------
@@ -277,7 +405,9 @@ def controle_dates(c: Candidature) -> list[Constat]:
     experiences = experiences_declarees(donnees)
     for e in experiences:
         base = {"source": "donnees_declarees", "experience": e.numero}
-        debut_brut, fin_brut = e.brut.get("debut"), e.brut.get("fin")
+        # KAN-46, règle 45 : une date non reconnue à l'import est conservée en « *_brut ».
+        debut_brut = e.brut.get("debut") or e.brut.get("debut_brut")
+        fin_brut = e.brut.get("fin") or e.brut.get("fin_brut")
         problemes = []
         if _vide(debut_brut):
             problemes.append(("debut", "absente"))
@@ -339,7 +469,7 @@ def controle_dates(c: Candidature) -> list[Constat]:
         (e, e.debut, e.fin or le)
         for e in experiences
         if e.debut is not None
-        and (e.fin is not None or _vide(e.brut.get("fin")))
+        and (e.fin is not None or (_vide(e.brut.get("fin")) and _vide(e.brut.get("fin_brut"))))
         and (e.fin is None or e.fin >= e.debut)
     ]
     for i, (e1, d1, f1) in enumerate(intervalles):

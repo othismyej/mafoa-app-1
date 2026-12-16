@@ -42,6 +42,7 @@ from .regles import (
     CLE_EXPERIENCE_AVANT_DIPLOME,
     FAMILLES_DOUBLONS,
     FAMILLES_TOUTES,
+    PREFIXE_PIECES_OBLIGATOIRES,
     PREFIXES_TOUJOURS,
     Constat,
     Couverture,
@@ -49,6 +50,7 @@ from .regles import (
     controle_experience_avant_diplome,
     controle_extractions,
     controle_lectures_non_abouties,
+    controle_modification_source,
     controle_pieces_obligatoires,
 )
 
@@ -61,7 +63,13 @@ DECLENCHEURS = ("sync", "extraction", "manuel", "commande")
 VERROU_ESPACE = 4242
 MAX_IDS_AUDIT = 200
 #: Contrôles dont l'exécution dépend des données (règles 12, 13 et 21).
-CONTROLES_CONDITIONNELS = ("incoherence_nom", "ecart_declaration", "experience_avant_diplome")
+CONTROLES_CONDITIONNELS = (
+    "incoherence_nom",
+    "ecart_declaration",
+    "experience_avant_diplome",
+    # KAN-46, règle 50 : dossier de concours non lu (pièces obligatoires sur segments).
+    "pieces_obligatoires",
+)
 
 
 @dataclass
@@ -185,7 +193,16 @@ def _charger(ids) -> tuple[list[Candidature], dict[int, list[Piece]]]:
     pieces: dict[int, list[Piece]] = defaultdict(list)
     for p in (
         Piece.objects.filter(candidature_id__in=[c.pk for c in candidatures])
-        .only("id", "candidature_id", "type", "taille", "sha256", "nom_fichier")
+        .only(
+            "id",
+            "candidature_id",
+            "type",
+            "taille",
+            "sha256",
+            "nom_fichier",
+            "remplacee_le",
+            "absente_du_site_le",
+        )
         .order_by("id")
     ):
         pieces[p.candidature_id].append(p)
@@ -210,7 +227,13 @@ def _constats_candidature(c: Candidature, pieces, extraites, doublons, rapport):
     couverture = Couverture(FAMILLES_TOUTES, set(PREFIXES_TOUJOURS))
     non_executes: list[str] = []
     constats.extend(doublons.constats.get(c.pk, []))
-    constats.extend(controle_pieces_obligatoires(c, pieces))
+    trouves, execute = controle_pieces_obligatoires(c, pieces, extraites)
+    constats.extend(trouves)
+    if execute:
+        couverture.prefixes.add(PREFIXE_PIECES_OBLIGATOIRES)
+    else:
+        non_executes.append("pieces_obligatoires")
+    constats.extend(controle_modification_source(c))
     constats.extend(controle_dates(c))
     trouves, execute = controle_experience_avant_diplome(c)
     constats.extend(trouves)

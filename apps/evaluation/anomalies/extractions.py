@@ -102,6 +102,17 @@ class LectureNonAboutie:
     pages: tuple[int, ...] = ()
 
 
+@dataclass(frozen=True)
+class DossierLu:
+    """Dossier combiné dont la lecture courante est terminée (KAN-46, règle 50) : types des
+    documents trouvés dans ses segments (« autre » compris), pour le contrôle des pièces
+    obligatoires d'une candidature de concours."""
+
+    piece_id: int
+    extraction_id: int
+    types: frozenset[str] = frozenset()
+
+
 def _confiance(valeur) -> float:
     try:
         return float(valeur) if valeur is not None else 0.0
@@ -213,8 +224,11 @@ def extractions_par_candidature(candidature_ids: Iterable[int]) -> dict[int, lis
         .defer("texte")
         .order_by("-created_at", "-id")
     )
+    # Pièces courantes seulement (KAN-46, règle 49) : une version remplacée ou absente du site
+    # n'est plus lue ni comparée.
     pieces = (
         Piece.objects.filter(candidature_id__in=ids, type__in=TYPES_LUS)
+        .courantes()
         .only("id", "candidature_id", "type", "sha256")
         .order_by("id")
         .prefetch_related(Prefetch("extractions", queryset=closes, to_attr="_closes"))
@@ -228,10 +242,15 @@ def extractions_par_candidature(candidature_ids: Iterable[int]) -> dict[int, lis
                 out[piece.candidature_id].append(non_lue)
             continue
         e.piece = piece
-        for doc in documents_de(e):
+        docs = documents_de(e)
+        for doc in docs:
             px = _piece_extraite(e, doc)
             if px is not None:
                 out[piece.candidature_id].append(px)
+        if piece.type == Piece.Type.DOSSIER:
+            out[piece.candidature_id].append(
+                DossierLu(piece.pk, e.pk, frozenset(d.type for d in docs))
+            )
         pages = tuple(sorted(p for p in (e.pages_non_lues or []) if isinstance(p, int)))
         if pages:
             out[piece.candidature_id].append(

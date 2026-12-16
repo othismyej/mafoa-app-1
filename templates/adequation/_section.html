@@ -56,6 +56,9 @@ rafraîchi toutes les 3 s et n'affiche que l'état (aucune donnée du dossier).
   {% if adq_perimee %}
   <div class="alert alert-warning" role="note" data-adequation-perimee>{% include "components/icon.html" with name="alert" size="alert-icon" %}<p>{% translate "L’offre ou le CV a changé depuis cette analyse : relancez-la pour un résultat à jour." %}</p></div>
   {% endif %}
+  {% if adq_cv_remplace_le %}
+  <div class="alert alert-warning" role="note" data-adequation-cv-remplace>{% include "components/icon.html" with name="alert" size="alert-icon" %}<p>{% blocktranslate with d=adq_cv_remplace_le|date:"d/m/Y" %}Analyse faite sur une version du CV remplacée sur le site le {{ d }}.{% endblocktranslate %}</p></div>
+  {% endif %}
   {% if adq_version_anterieure %}
   <div class="alert alert-warning" role="note" data-adequation-version-anterieure>{% include "components/icon.html" with name="alert" size="alert-icon" %}<p>{% translate "Analyse faite avec une version antérieure (prompt, pondérations ou lexiques) : relancez-la pour un résultat à jour." %}</p></div>
   {% endif %}

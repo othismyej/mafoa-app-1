@@ -29,8 +29,13 @@ def normalize_phone(phone: str | None) -> str:
     return digits
 
 
-def normalize_name(last_name: str | None, first_name: str | None) -> str:
-    """Nom + prénom normalisés, ordre des mots indifférent (« EL AMRANI Sara » = « Sara El Amrani »)."""
+def normalize_name(last_name: str | None, first_name: str | None = "") -> str:
+    """Nom normalisé, ordre des mots indifférent (« EL AMRANI Sara » = « Sara El-Amrani »).
+
+    Accepte un nom complet en un seul champ (``normalize_name(nom_complet)``, KAN-46 règle 37) ou
+    un nom et un prénom séparés : mots sans accents, tirets et ponctuation réduits à des espaces,
+    triés.
+    """
     tokens = normalize_text(f"{last_name or ''} {first_name or ''}").split()
     return " ".join(sorted(tokens))
 
@@ -39,6 +44,14 @@ def identity_key(last_name: str | None, first_name: str | None, birth_date: date
     if not birth_date:
         return ""
     return f"{normalize_name(last_name, first_name)}|{birth_date.isoformat()}"
+
+
+def nom_de_reference(nom_complet: str | None, nom: str | None, prenom: str | None) -> str:
+    """Texte du nom servant aux clés (règle 37) : le nom complet, à défaut nom + prénom."""
+    complet = (nom_complet or "").strip()
+    if complet:
+        return complet
+    return f"{nom or ''} {prenom or ''}".strip()
 
 
 def normalize_cin(cin: str | None) -> str:

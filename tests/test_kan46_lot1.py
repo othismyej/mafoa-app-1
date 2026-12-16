@@ -268,10 +268,17 @@ def test_ca3_ca4_migration_des_identifiants_puis_resynchronisation():
             assert c.source_id.startswith(attendu), c.source_id
         assert Candidature.objects.filter(type="offre").exists()
 
-        report = sync_from_source(FixtureSource(seed=1234, nb_candidats=20), compute_hashes=False)
+        migrees = set(Candidature.objects.values_list("source_id", flat=True))
+        nouvelle = FixtureSource(seed=1234, nb_candidats=20)
+        report = sync_from_source(nouvelle, compute_hashes=False)
         for modele in ("Organisation", "Concours", "PosteConcours", "OffreEmploi", "Candidat"):
             assert modele not in report.created, (modele, report.created)
-        assert "Candidature" not in report.created and "Piece" not in report.created
+        # KAN-46 lot 2 : seules les candidatures ajoutées par le lot 2 (même compte sur deux
+        # postes, même CV sur deux offres) sont créées ; les pièces ont des identifiants
+        # nouveaux (dossier unique, CV versionné), les anciennes sont conservées.
+        ajoutees = {a.source_id for a in nouvelle.list_candidatures()} - migrees
+        assert report.created.get("Candidature", 0) == len(ajoutees) == 2
+        assert report.created["Piece"] == len(nouvelle.list_pieces())
         assert report.updated["Candidature"] == len(avant["Candidature"])
         assert report.refus_par_motif == {}
         for obj in (decision, verif, anomalie):
@@ -280,6 +287,16 @@ def test_ca3_ca4_migration_des_identifiants_puis_resynchronisation():
         cible.refresh_from_db()
         assert cible.source_id.startswith("CA-")
         assert journal()[: len(journal_avant)] == journal_avant
+
+        # KAN-46 lot 2 : l'annulation est refusée tant qu'un candidat a deux postes d'un même
+        # concours (aucune suppression par une migration).
+        executor = MigrationExecutor(connection)
+        with pytest.raises(RuntimeError, match="Annulation impossible"):
+            executor.migrate([MIGRATION_AVANT])
+        # Données de test créées par la synchronisation du lot 2, retirées par le test lui-même
+        # pour vérifier la restauration des identifiants hérités.
+        Piece.objects.exclude(pk__in=avant["Piece"]).delete()
+        Candidature.objects.exclude(pk__in=avant["Candidature"]).delete()
 
         # CA4 : annulation → anciens identifiants restaurés à l'identique.
         executor = MigrationExecutor(connection)
@@ -1056,7 +1073,7 @@ def test_audit_sync_lot1_sans_donnee_personnelle():
     assert meta["publications"]["importees"] == 1 and meta["refus_par_motif"] == {}
     texte = json.dumps(meta, ensure_ascii=False)
     for c in source.list_candidats():
-        for valeur in (c.nom, c.email, c.telephone, c.cin):
+        for valeur in (c.nom_complet, c.email, c.telephone, c.cin):
             assert valeur not in texte
 
 

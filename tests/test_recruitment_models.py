@@ -13,12 +13,15 @@ NORD = identifiant_fixture("C-NORD-2026")
 SUD = identifiant_fixture("C-SUD-2026")
 
 
-def test_un_seul_poste_par_concours(synced):
+def test_plusieurs_postes_d_un_concours_meme_poste_refuse(synced):
+    """KAN-46, règle 30 : deux postes d'un même concours sont permis (anomalie, pas
+    contrainte) ; deux candidatures au même poste restent refusées."""
     poste_a, poste_b = PosteConcours.objects.filter(concours__source_id=NORD)[:2]
     cand = Candidat.objects.create(nom="Test", prenom="Unique")
     Candidature.objects.create(candidat=cand, poste_concours=poste_a, date_candidature=NOW)
+    Candidature.objects.create(candidat=cand, poste_concours=poste_b, date_candidature=NOW)
     with pytest.raises(IntegrityError), transaction.atomic():
-        Candidature.objects.create(candidat=cand, poste_concours=poste_b, date_candidature=NOW)
+        Candidature.objects.create(candidat=cand, poste_concours=poste_a, date_candidature=NOW)
 
 
 def test_postes_de_concours_differents_autorises(synced):
