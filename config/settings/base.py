@@ -176,8 +176,22 @@ STORAGES = {
     "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"},
 }
 
+# --- Cache (KAN-19) ---------------------------------------------------------
+# Redis partagé par tous les processus : les compteurs de limitation des tentatives
+# d'allauth (connexion, échecs, MFA, mot de passe oublié) survivent aux redémarrages et ne
+# sont pas multipliés par le nombre de processus. Aucune pièce n'y est jamais mise (KAN-12).
+REDIS_URL = env("REDIS_URL", default="redis://localhost:6379/0")
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.redis.RedisCache",
+        "LOCATION": env("REDIS_CACHE_URL", default=REDIS_URL),
+        "KEY_PREFIX": "mafoa",
+        "TIMEOUT": 300,
+    }
+}
+
 # --- Celery -----------------------------------------------------------------
-CELERY_BROKER_URL = env("REDIS_URL", default="redis://localhost:6379/0")
+CELERY_BROKER_URL = REDIS_URL
 CELERY_RESULT_BACKEND = CELERY_BROKER_URL
 CELERY_TASK_ACKS_LATE = True
 CELERY_TASK_TIME_LIMIT = 15 * 60

@@ -115,6 +115,17 @@ Il n'existe aucune inscription publique. Un compte ne se supprime pas, il se dé
 
 Les permissions sont vérifiées côté serveur (`apps/accounts/permissions.py`).
 
+### Limitation des tentatives de connexion (KAN-19)
+
+django-allauth limite les connexions (`ACCOUNT_RATE_LIMITS` dans `config/settings/base.py` :
+5 échecs par IP sur 5 min, 5 par compte sur 15 min). Les codes de double authentification
+erronés sont comptés de la même façon. Les compteurs sont stockés dans le **cache Django, sur
+Redis** (`REDIS_CACHE_URL`, à défaut `REDIS_URL`) : partagés par tous les processus et
+conservés après un redémarrage de l'application. Redis est donc requis en développement et en
+production (il l'est déjà pour Celery) ; les tests utilisent un cache mémoire local. Pour
+débloquer un compte avant l'expiration de la fenêtre :
+`uv run python manage.py shell -c "from django.core.cache import cache; cache.clear()"`.
+
 ## Architecture
 
 ```
