@@ -29,6 +29,7 @@
     <dt>{% translate "Objet" %}</dt><dd class="break-words" data-champ="objet">{% if lien %}<a href="{{ lien }}" class="link">{{ e.object_repr }}</a>{% else %}{{ e.object_repr|default:"—" }}{% endif %}</dd>
     <dt>{% translate "Adresse IP" %}</dt><dd class="tabular-nums" dir="ltr" data-champ="ip">{{ e.ip_address|default:"—" }}</dd>
     <dt>{% translate "Navigateur" %}</dt><dd class="break-all" data-champ="navigateur">{{ e.user_agent|default:"—" }}</dd>
+    {% if e.anonymise_le %}<dt>{% translate "Anonymisée le" %}</dt><dd class="tabular-nums" data-champ="anonymise_le">{{ e.anonymise_le|date:"d/m/Y H:i" }}</dd>{% endif %}
   </dl>
 </section>
 

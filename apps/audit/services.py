@@ -108,6 +108,9 @@ VUES_CONSULTATION = frozenset(
         "lot_recapitulatif",
         # Liste des candidatures spontanées (KAN-39, règle 38).
         "spontanees_liste",
+        # Droits des personnes (KAN-22) : recherche d'un candidat et sa fiche.
+        "droits_recherche",
+        "droits_candidat",
     }
 )
 MODES_PIECE = frozenset({"apercu", "telechargement"})

@@ -31,6 +31,11 @@ class AuditAction(models.TextChoices):
     ACCESS_DENIED = "access_denied", "Accès refusé"
     LOT = "lot", "Action en lot"
     DETECTION = "detection", "Détection d'anomalies"
+    # KAN-22 / KAN-31 : conservation, droits des personnes et anonymisation du journal.
+    PURGE = "purge_donnees", "Purge des données personnelles"
+    DROIT_ACCES = "droit_acces", "Droit d'accès (export des données)"
+    DROIT_SUPPRESSION = "droit_suppression", "Droit de suppression"
+    AUDIT_ANONYMISATION = "audit_anonymisation", "Anonymisation du journal"
 
 
 class AppendOnlyError(Exception):
@@ -44,13 +49,21 @@ class JournalAuditQuerySet(models.QuerySet):
     def delete(self):
         raise AppendOnlyError("Le journal d'audit est en ajout seul.")
 
+    def _anonymiser(self, **valeurs):
+        """Mise à jour réservée à ``apps.audit.anonymisation`` (KAN-31) : le trigger ne l'accepte
+        que dans la procédure (variable de session ``mafoa.audit_anonymisation``) et seulement
+        pour les colonnes anonymisables."""
+        return super().update(**valeurs)
+
 
 class JournalAudit(models.Model):
     """Entrée du journal d'audit.
 
     En ajout seul, protégé à trois niveaux : ``save``/``delete`` du modèle, admin en
     lecture seule et trigger PostgreSQL qui refuse tout UPDATE ou DELETE
-    (migration 0002).
+    (migration 0002). Seule exception (KAN-31, migration 0007) : l'anonymisation contrôlée des
+    données personnelles (``apps.audit.anonymisation``), qui ne touche ni l'action, ni l'objet,
+    ni l'horodatage, ni l'acteur, et qui est elle-même journalisée. Aucune suppression.
     """
 
     timestamp = models.DateTimeField("horodatage", auto_now_add=True, db_index=True)
@@ -74,6 +87,8 @@ class JournalAudit(models.Model):
     ip_address = models.GenericIPAddressField("adresse IP", null=True, blank=True)
     user_agent = models.CharField("navigateur", max_length=255, blank=True)
     metadata = models.JSONField("métadonnées", default=dict, blank=True, encoder=DjangoJSONEncoder)
+    #: Date de l'anonymisation contrôlée (KAN-31) ; vide tant que l'entrée est intacte.
+    anonymise_le = models.DateTimeField("anonymisée le", null=True, blank=True, editable=False)
 
     objects = JournalAuditQuerySet.as_manager()
 

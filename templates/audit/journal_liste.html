@@ -7,7 +7,7 @@
 <header class="mb-6">
   <p class="page-eyebrow">{% translate "Administration" %}</p>
   <h1 class="page-title">{% translate "Journal d’audit" %}</h1>
-  <p class="mt-1 text-sm text-ink-600">{% translate "Consultations de dossiers, décisions, connexions et accès refusés. Le journal est en ajout seul : aucune entrée ne peut être modifiée ni supprimée." %}</p>
+  <p class="mt-1 text-sm text-ink-600">{% translate "Consultations de dossiers, décisions, connexions et accès refusés. Le journal est en ajout seul : aucune entrée ne peut être supprimée ; seules ses données personnelles sont anonymisées après le délai de conservation, par une procédure elle-même journalisée." %}</p>
 </header>
 
 <form method="get" action="{% url 'audit:journal_liste' %}" id="filtres-journal"
