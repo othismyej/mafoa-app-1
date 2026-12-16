@@ -580,6 +580,9 @@ def test_ca9_adequation_d_un_autre_dossier_du_candidat(
 CHEMINS_IA_VERIFIES = {
     "apps/adequation/services.py",
     "apps/documents/lecture.py",
+    # KAN-47 lot 2 : réservé aux candidatures concours (refus ``hors_concours`` au lancement ;
+    # le type étant immuable, une notation ne peut viser une spontanée).
+    "apps/evaluation/notation.py",
 }
 #: Modules qui construisent l'entrée envoyée à l'IA.
 MODULES_ENTREE_IA = CHEMINS_IA_VERIFIES | {
@@ -595,6 +598,17 @@ SDK_ANTHROPIC = re.compile(r"^\s*(?:import anthropic\b|from anthropic\b)", re.M)
 #: Lecture d'un attribut ``message`` (le message libre d'une spontanée) ; seules les
 #: exceptions du module (``self.message = message``) sont admises.
 ATTRIBUT_MESSAGE = re.compile(r"(?<!self)\.message\b")
+
+
+@pytest.mark.parametrize("fonction", ["lancer_notation", "noter_manuellement"])
+def test_ca9_notation_sur_grille_refusee_pour_une_spontanee(ref, admin_user, fonction):
+    from apps.evaluation import notation
+    from apps.evaluation.models import Score
+
+    with pytest.raises(notation.NotationIndisponible) as exc:
+        getattr(notation, fonction)(ref.s1, admin_user)
+    assert exc.value.code == "hors_concours"
+    assert not Score.objects.exists() and not AppelIA.objects.exists()
 
 
 def test_ca10_chemins_ia_connus():
