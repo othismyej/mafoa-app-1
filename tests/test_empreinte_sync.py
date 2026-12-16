@@ -98,6 +98,8 @@ def test_ca3_casse_ignoree(source):
     Piece.objects.filter(pk=piece.pk).update(sha256=piece.sha256.upper())
     report = sync_from_source(source)
     assert not report.empreintes_differentes and not _anomalies(piece).exists()
+    # Un simple changement de casse ne vaut pas modification : pas de relecture IA.
+    assert piece.pk not in report.pieces_nouvelles_ou_modifiees
 
 
 def test_ca4_cv_remplace_n_est_pas_une_empreinte_differente():
@@ -115,3 +117,34 @@ def test_ca5_sans_calcul_d_empreintes_rien_n_est_compare(source):
     piece.refresh_from_db()
     assert piece.sha256 == INITIALE
     assert not report.empreintes_differentes and not _anomalies(piece).exists()
+
+
+def test_ca6_piece_devenue_trop_volumineuse_signalee_taille_conservee(source, settings):
+    """Contenu remplacé à la source par un fichier au-delà de PIECE_SYNC_MAX_BYTES : empreinte
+    et taille initiales conservées, écart signalé (anomalie + audit) sans lire le fichier."""
+    piece = Piece.objects.filter(type=Piece.Type.CV).first()
+    _modifier(piece)  # empreinte INITIALE, taille 1 : différente de la taille à la source
+    settings.PIECE_SYNC_MAX_BYTES = 10
+    report = sync_from_source(source)
+    piece.refresh_from_db()
+    assert (piece.sha256, piece.taille) == (INITIALE, 1)
+    assert piece.source_id in report.pieces_trop_volumineuses
+    assert piece.pk not in report.pieces_nouvelles_ou_modifiees
+    (anomalie,) = _anomalies(piece)
+    assert "non calculée" in anomalie.description
+    (audit,) = _audits(piece)
+    assert audit.before == {"sha256": INITIALE}
+    # Synchronisation suivante : pas de doublon.
+    sync_from_source(source)
+    assert _anomalies(piece).count() == 1 and _audits(piece).count() == 1
+
+
+def test_ca6_piece_trop_volumineuse_taille_inchangee_sans_anomalie(source, settings):
+    piece = Piece.objects.filter(type=Piece.Type.CV).first()
+    Piece.objects.filter(pk=piece.pk).update(sha256=INITIALE)  # taille réelle conservée
+    settings.PIECE_SYNC_MAX_BYTES = 10
+    report = sync_from_source(source)
+    piece.refresh_from_db()
+    assert piece.sha256 == INITIALE
+    assert piece.source_id in report.pieces_trop_volumineuses
+    assert not _anomalies(piece).exists()

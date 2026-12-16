@@ -51,6 +51,19 @@ def test_ca1_cache_redis_en_dev_et_prod_locmem_en_test(settings):
     )
 
 
+@pytest.mark.parametrize("valeur", ["", "  "])
+def test_ca1_redis_cache_url_vide_retombe_sur_redis_url(monkeypatch, valeur):
+    """``REDIS_CACHE_URL=`` (présent mais vide, comme dans .env.example) vaut REDIS_URL."""
+    monkeypatch.setenv("REDIS_URL", "redis://redis-test:6379/3")
+    monkeypatch.setenv("REDIS_CACHE_URL", valeur)
+    base = importlib.reload(importlib.import_module("config.settings.base"))
+    try:
+        assert base.CACHES["default"]["LOCATION"] == "redis://redis-test:6379/3"
+    finally:
+        monkeypatch.undo()
+        importlib.reload(base)
+
+
 def test_ca2_limite_persiste_entre_requetes_et_clients(limites, direction_user):
     for _ in range(5):
         response = _connexion(Client(), direction_user.email, "faux")
@@ -102,3 +115,25 @@ def test_ca3_codes_totp_errones_limites(limites, direction_user):
     response = client.post(reverse("mfa_authenticate"), {"code": code})
     assert response.status_code == 302
     assert "_auth_user_id" in client.session
+
+
+def test_ca2_debloquer_connexions_ne_supprime_que_les_compteurs(limites, direction_user):
+    """Le déblocage ne vide pas le cache entier (qui partage la base Redis de Celery)."""
+    from django.core.management import call_command
+
+    cache.set("autre:cle", "conservee")
+    for _ in range(6):
+        _connexion(Client(), direction_user.email, "mauvais")
+    assert _bloquee(_connexion(Client(), direction_user.email, "mauvais"))
+    call_command("debloquer_connexions", acteur="admin@example.com", motif="Test de déblocage")
+    assert cache.get("autre:cle") == "conservee"
+    assert not _bloquee(_connexion(Client(), direction_user.email, "mauvais"))
+    entree = JournalAudit.objects.filter(metadata__operation="debloquer_connexions").get()
+    assert entree.metadata["motif"] == "Test de déblocage"
+    assert entree.metadata["compteurs"] > 0
+
+
+def test_ca1_cache_redis_delais_courts():
+    base = importlib.import_module("config.settings.base")
+    assert base.CACHES["default"]["OPTIONS"]["socket_connect_timeout"] <= 5
+    assert base.CACHES["default"]["OPTIONS"]["socket_timeout"] <= 5

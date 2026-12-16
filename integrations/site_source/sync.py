@@ -613,6 +613,7 @@ def _sync_pieces(
     """
     refusees = report.refuses_bruts
     anciennes_empreintes = dict(Piece.objects.values_list("source_id", "sha256"))
+    anciennes_tailles = dict(Piece.objects.values_list("source_id", "taille"))
     cv_courants: dict[int, set[str]] = {}
     ecarts_empreinte: dict[str, tuple[str, str]] = {}
     for f in _lister(source.list_pieces, since):
@@ -647,8 +648,18 @@ def _sync_pieces(
                 # KAN-36 : importée sans empreinte (taille si connue), la synchronisation
                 # continue ; la visionneuse et la lecture IA la refusent d'après sa taille.
                 report.pieces_trop_volumineuses.append(f.source_id)
-                if exc.size is not None:
-                    values["taille"] = exc.size
+                initiale = (anciennes_empreintes.get(f.source_id) or "").strip().lower()
+                if not initiale:
+                    if exc.size is not None:
+                        values["taille"] = exc.size
+                elif exc.size is not None and exc.size != anciennes_tailles.get(f.source_id):
+                    # KAN-35 : pièce déjà empreinte, devenue trop volumineuse (taille changée,
+                    # donc contenu changé). Empreinte et taille initiales conservées ; l'écart
+                    # est signalé sans lire le fichier.
+                    ecarts_empreinte[f.source_id] = (
+                        initiale,
+                        f"non calculée (pièce de {exc.size} octets, au-delà de la limite)",
+                    )
             except Exception as exc:  # noqa: BLE001 — erreur de la source, quelle qu'elle soit
                 raise SyncError(
                     f"Pièce {f.source_id} : lecture impossible ({type(exc).__name__})."
@@ -670,7 +681,8 @@ def _sync_pieces(
         if f.source_id in ecarts_empreinte:
             _signaler_empreinte_differente(source, report, piece, *ecarts_empreinte[f.source_id])
         elif f.source_id not in anciennes_empreintes or (
-            "sha256" in values and anciennes_empreintes[f.source_id] != values["sha256"]
+            "sha256" in values
+            and (anciennes_empreintes[f.source_id] or "").strip().lower() != values["sha256"]
         ):
             report.pieces_nouvelles_ou_modifiees.append(piece.pk)
     # Règle 48 : versions précédentes du CV des candidatures dont la source a renvoyé le CV.

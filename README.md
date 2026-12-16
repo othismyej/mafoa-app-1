@@ -122,9 +122,18 @@ django-allauth limite les connexions (`ACCOUNT_RATE_LIMITS` dans `config/setting
 erronés sont comptés de la même façon. Les compteurs sont stockés dans le **cache Django, sur
 Redis** (`REDIS_CACHE_URL`, à défaut `REDIS_URL`) : partagés par tous les processus et
 conservés après un redémarrage de l'application. Redis est donc requis en développement et en
-production (il l'est déjà pour Celery) ; les tests utilisent un cache mémoire local. Pour
-débloquer un compte avant l'expiration de la fenêtre :
-`uv run python manage.py shell -c "from django.core.cache import cache; cache.clear()"`.
+production (il l'est déjà pour Celery) ; les tests utilisent un cache mémoire local. Si Redis
+est indisponible, la connexion échoue en erreur plutôt que de contourner la limite (« fail
+closed ») ; les utilisateurs déjà connectés ne sont pas touchés (sessions en base). En
+production, utiliser une URL `rediss://` authentifiée. Pour débloquer les connexions avant
+l'expiration de la fenêtre (action journalisée) :
+
+```bash
+uv run python manage.py debloquer_connexions --acteur admin@example.com --motif "Déblocage demandé par l'utilisateur"
+```
+
+Ne jamais utiliser `cache.clear()` : par défaut le cache partage la base Redis de Celery et
+cette commande effacerait aussi les tâches en attente.
 
 ## Architecture
 

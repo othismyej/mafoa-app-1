@@ -159,7 +159,7 @@ def anthropic_transport(
         details = getattr(response, "stop_details", None)
         raise AIRefusal(
             "Le modèle a refusé de traiter la demande.",
-            modele=getattr(response, "model", "") or "",
+            modele=(getattr(response, "model", "") or "")[:100],  # AppelIA.modele : 100 car.
             repli=_repli_utilise(response),
             categorie=getattr(details, "category", None) or "",
         )

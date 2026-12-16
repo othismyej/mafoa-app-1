@@ -181,12 +181,18 @@ STORAGES = {
 # d'allauth (connexion, échecs, MFA, mot de passe oublié) survivent aux redémarrages et ne
 # sont pas multipliés par le nombre de processus. Aucune pièce n'y est jamais mise (KAN-12).
 REDIS_URL = env("REDIS_URL", default="redis://localhost:6379/0")
+# Une variable présente mais vide (cas de .env.example) vaut « non définie ».
+REDIS_CACHE_URL = env("REDIS_CACHE_URL", default="").strip() or REDIS_URL
 CACHES = {
     "default": {
         "BACKEND": "django.core.cache.backends.redis.RedisCache",
-        "LOCATION": env("REDIS_CACHE_URL", default=REDIS_URL),
+        "LOCATION": REDIS_CACHE_URL,
         "KEY_PREFIX": "mafoa",
         "TIMEOUT": 300,
+        # Redis indisponible : les vues limitées (connexion, TOTP, mot de passe oublié) échouent
+        # en erreur, sans contourner la limite (« fail closed »). Délais courts pour ne pas
+        # bloquer les processus web jusqu'au délai de gunicorn.
+        "OPTIONS": {"socket_connect_timeout": 3, "socket_timeout": 3},
     }
 }
 
