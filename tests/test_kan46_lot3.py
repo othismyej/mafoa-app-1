@@ -817,6 +817,37 @@ def test_garde_fou_cv_retire_source_qui_omet_les_cp(dir1):
     assert sortie.actor_id == dir1.pk
 
 
+def test_synchro_incrementale_candidature_nouvelle_d_un_compte_inchange():
+    """Un compte déjà importé postule sans modifier son profil : absent du lot des candidats
+    (``updated_at > since``), il est retrouvé en base ; la synchronisation aboutit."""
+    candidats, candidatures = volume(2)
+    sync_from_source(SourceMemoire(candidats, candidatures[1:]), compute_hashes=False)
+    assert Candidat.objects.filter(source_id="U-1").exists()  # compte importé, sans candidature
+
+    class Incrementale(SourceMemoire):
+        def list_candidats(self, since=None):
+            return [] if since is not None else super().list_candidats(since)
+
+    nouvelle = CandidatureDTO("JA-50", "U-1", DATE, {}, offre_source_id="JO-1", type="offre")
+    report = sync_from_source(
+        Incrementale(candidats, [nouvelle]),
+        compute_hashes=False,
+        since=timezone.now() - timedelta(minutes=10),
+    )
+    assert report.disparitions == "incrementale"
+    ja = cand("JA-50")
+    assert ja.candidat.source_id == "U-1"
+    assert Candidat.objects.filter(source_id="U-1").count() == 1
+    # Compte inconnu de l'application : toujours un échec explicite.
+    inconnue = CandidatureDTO("JA-51", "U-99", DATE, {}, offre_source_id="JO-1", type="offre")
+    with pytest.raises(SyncError, match="U-99"):
+        sync_from_source(
+            Incrementale(candidats, [inconnue]),
+            compute_hashes=False,
+            since=timezone.now() - timedelta(minutes=10),
+        )
+
+
 def test_requete_en_lecture():
     from integrations.site_source.router import requete_en_lecture
 

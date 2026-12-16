@@ -814,6 +814,13 @@ def _sync_candidatures(
                     f"Candidature {a.source_id} : offre {a.offre_source_id} inconnue de la source."
                 )
         candidat = candidats.get(a.candidat_source_id)
+        if candidat is None and since is not None and a.candidat_source_id:
+            # Synchronisation incrémentale : un compte existant qui postule sans modifier son
+            # profil n'est pas dans le lot des candidats (``updated_at > since``) ; on se
+            # rabat sur le candidat déjà importé.
+            candidat = Candidat.objects.filter(source_id=a.candidat_source_id).first()
+            if candidat is not None:
+                candidats[a.candidat_source_id] = candidat
         if candidat is None:
             raise SyncError(
                 f"Candidature {a.source_id} : candidat {a.candidat_source_id} inconnu de la source."

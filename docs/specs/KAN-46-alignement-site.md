@@ -949,6 +949,8 @@ Corrections après relecture de conformité (PR #28) :
   apparu depuis (ex. candidature devenue absente) fait échouer la décision (`nouvel_avertissement`).
 - **Base du site** : `execute_wrapper` sur l'alias `site` (SELECT et WITH … SELECT seulement) ;
   liste blanche des clés Spaces branchée dans le chemin commun `base.lire_piece`.
+- **Synchronisation incrémentale** : une candidature d'un compte déjà importé dont le profil n'a
+  pas changé se rattache au `Candidat` existant (le compte n'est pas dans le lot incrémental).
 
 ## Impacts sur les stories livrées
 
