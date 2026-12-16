@@ -94,6 +94,10 @@ class SyncReport:
     # KAN-46, lot 2 (règles 46, 48 et 74) : CV remplacés (pièces marquées), dossiers modifiés à
     # la source (identifiants internes des candidatures), moteur relancé.
     cv_remplaces: int = 0
+    cv_remplaces_detail: list[int] = field(default_factory=list)
+    #: Anciennes pièces séparées (``-ancien-``, migration du lot 1) retirées du site : le site
+    #: ne connaît que le dossier unique ou le CV versionné (règles 47, 48 et 67).
+    pieces_anciennes_retirees: int = 0
     dossiers_modifies_source: list[int] = field(default_factory=list)
     eligibilite_relancee: list[int] = field(default_factory=list)
     #: Identifiants bruts refusés (jamais journalisés : un identifiant invalide peut contenir
@@ -122,6 +126,8 @@ class SyncReport:
             "referentiels": self.referentiels,
             "publications": self.publications,
             "cv_remplaces": self.cv_remplaces,
+            "cv_remplaces_detail": self.cv_remplaces_detail[:MAX_IDS_AUDIT],
+            "pieces_anciennes_retirees": self.pieces_anciennes_retirees,
             "dossiers_modifies_source": len(self.dossiers_modifies_source),
             "dossiers_modifies_source_detail": self.dossiers_modifies_source[:MAX_IDS_AUDIT],
             "eligibilite_relancee": len(self.eligibilite_relancee),
@@ -535,8 +541,14 @@ def _sync_pieces(source, report: SyncReport, now, candidatures: dict, compute_ha
             "remplacee_le": None,
         }
         if compute_hashes:
-            # Lecture à la demande : seule l'empreinte est conservée, pas le fichier.
-            content = source.read_piece(f.storage_key)
+            # Lecture à la demande : seule l'empreinte est conservée, pas le fichier. La clé de
+            # stockage (qui peut contenir la CIN) n'apparaît jamais dans le message d'erreur.
+            try:
+                content = source.read_piece(f.storage_key)
+            except Exception as exc:  # noqa: BLE001 — erreur de la source, quelle qu'elle soit
+                raise SyncError(
+                    f"Pièce {f.source_id} : lecture impossible ({type(exc).__name__})."
+                ) from None
             values["sha256"] = hashlib.sha256(content).hexdigest()
             values["taille"] = len(content)
         piece = _upsert(Piece, report, f.source_id, now, **values)
@@ -549,16 +561,25 @@ def _sync_pieces(source, report: SyncReport, now, candidatures: dict, compute_ha
     # Règle 48 : versions précédentes du CV des candidatures dont la source a renvoyé le CV.
     for candidature_id, courants in cv_courants.items():
         source_id = next(s for s in courants).rsplit("-cv-", 1)[0]
-        report.cv_remplaces += (
-            Piece.objects.filter(
-                candidature_id=candidature_id,
-                type=Piece.Type.CV,
-                source_id__startswith=f"{source_id}-cv-",
-                remplacee_le__isnull=True,
-            )
-            .exclude(source_id__in=courants)
-            .update(remplacee_le=now, source_synced_at=now)
-        )
+        remplacees = Piece.objects.filter(
+            candidature_id=candidature_id,
+            type=Piece.Type.CV,
+            source_id__startswith=f"{source_id}-cv-",
+            remplacee_le__isnull=True,
+        ).exclude(source_id__in=courants)
+        ids = list(remplacees.values_list("pk", flat=True))
+        if ids:
+            Piece.objects.filter(pk__in=ids).update(remplacee_le=now, source_synced_at=now)
+            report.cv_remplaces += len(ids)
+            report.cv_remplaces_detail.extend(ids)
+    # Règle 67, limitée aux anciennes pièces séparées (``-ancien-``, migration du lot 1) : le
+    # site ne les connaît plus ; elles sont marquées absentes (jamais supprimées) et ne sont
+    # plus courantes (règle 49).
+    report.pieces_anciennes_retirees += Piece.objects.filter(
+        candidature__in=list(candidatures.values()),
+        source_id__contains="-ancien-",
+        absente_du_site_le__isnull=True,
+    ).update(absente_du_site_le=now, source_synced_at=now)
 
 
 def _relancer_eligibilite(report: SyncReport, candidatures: dict) -> None:

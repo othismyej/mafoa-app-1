@@ -1399,7 +1399,8 @@ class FixtureSource(SiteSource):
             self.list_pieces()  # spécifications des dossiers et CV
         spec = self._pdf_specs.get(storage_key)
         if spec is None:
-            raise FileNotFoundError(storage_key)
+            # Jamais la clé dans le message : un chemin du site peut contenir la CIN.
+            raise FileNotFoundError("Pièce fictive introuvable.")
         if spec["same_as"]:
             return self.read_piece(spec["same_as"])
         if spec["type"] == "dossier":

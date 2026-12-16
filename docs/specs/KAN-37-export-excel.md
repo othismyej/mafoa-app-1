@@ -89,7 +89,7 @@ justifier chaque résultat en cas de recours.
 5. **Identité** (choix du PO) : Nom, Prénom, CIN, Date de naissance, Email, Téléphone, Ville.
    *Amendement KAN-46 (lot 2, règles 41 et 68)* : « Nom » et « Prénom » sont remplacés par une
    seule colonne « Nom et prénom » (`nom_affiche`), tri inchangé (`nom_normalise`) ; une colonne
-   « Présence sur le site » est ajoutée en fin de bloc résultat (« Présente » tant que la
+   « Présence sur le site » est ajoutée en fin de bloc résultat (« Non vérifiée » tant que la
    détection des retraits, lot 3 de KAN-46, n'est pas livrée).
    **Jamais** sexe, région, photo ni situation familiale (ni âge calculé).
 6. **Formation et expériences déclarées** : une colonne texte lisible chacune, une entrée par

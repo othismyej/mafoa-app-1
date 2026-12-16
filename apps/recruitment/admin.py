@@ -220,6 +220,9 @@ class PieceAdmin(ConsultationLoggingAdminMixin, admin.ModelAdmin):
     search_fields = ("nom_fichier", "sha256")
     raw_id_fields = ("candidature",)
     readonly_fields = SOURCE_FIELDS
+    # KAN-46 : la clé de stockage (chemin du site, qui peut contenir la CIN) sert à la lecture,
+    # jamais affichée.
+    exclude = ("storage_key",)
 
 
 class LectureSeuleAdmin(admin.ModelAdmin):

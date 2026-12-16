@@ -16,8 +16,12 @@
 - **A1 — Pseudonymisation par le nom complet** (KAN-46 règle 40) : les noms masqués avant envoi
   sont `nom` et `prenom` s'ils sont fiables, sinon `Candidat.nom_complet` tel que saisi, plus
   chacun des mots (plus de 2 lettres, tirets compris comme séparateurs) du nom complet, du nom et
-  du prénom. Aucun mot du nom complet ne figure dans `AppelIA.entree` (KAN-46 CA36). Même règle
-  pour l'analyse d'adéquation (KAN-43), qui ajoute `nom_affiche`.
+  du prénom. Un mot de 2 lettres ou moins (« El ») n'est masqué qu'à l'intérieur du nom complet
+  (ou du nom), jamais isolément. La recherche ignore la casse **et les accents** (« Saadi » saisi
+  masque « SAÂDI » dans le document) ; le remplacement porte sur le texte d'origine et la
+  numérotation des jetons est inchangée. Aucun mot du nom complet ne figure dans
+  `AppelIA.entree` (KAN-46 CA36). Même règle pour l'analyse d'adéquation (KAN-43), qui ajoute
+  `nom_affiche`.
 - **A2 — Pièces courantes seulement** (KAN-46 règle 49) : une pièce marquée `remplacee_le` (CV
   remplacé sur le site) ou absente du site n'est plus lue automatiquement (après
   synchronisation ou lancement sur la candidature), ni comptée dans l'éligibilité sur pièces ;
@@ -27,7 +31,11 @@
   plus **un** dossier PDF (`CA-<uuid>-doc`, « Dossier de candidature.pdf ») lu en dossier
   combiné (segments) ; une offre ou une spontanée a le CV courant du profil, versionné
   (`<JA|CP>-…-cv-<version>`, « CV.<ext> »). Le nom du fichier sur le site (qui peut contenir la
-  CIN) n'est ni conservé ni journalisé.
+  CIN) n'est ni conservé ni journalisé. `storage_key` est conservée pour la lecture, **jamais
+  affichée ni journalisée** (exclue de l'admin ; une erreur de lecture ne cite que le
+  `source_id`). Les anciennes pièces séparées (`-ancien-`, migration du lot 1) sont marquées
+  absentes du site à la synchronisation (`absente_du_site_le`) : non courantes, non relues,
+  visibles en « Versions antérieures ».
 - **A4 — Fixtures** : `FixtureSource` fournit un dossier PDF multipage (bordereau, CV, diplôme,
   attestation selon le scénario) au lieu de pièces séparées ; les CA qui citent « un CV PDF texte
   (FixtureSource) » portent sur le CV d'une candidature à une offre.

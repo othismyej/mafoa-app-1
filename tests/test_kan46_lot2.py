@@ -300,6 +300,28 @@ def test_ca36_pseudonymisation_par_nom_complet(concours_ref):
     assert "[NOM_" in envoye
 
 
+@pytest.mark.django_db
+def test_ca36_pseudonymisation_insensible_aux_accents(concours_ref):
+    _concours, p1, _p2 = concours_ref
+    candidat = Candidat.objects.create(nom_complet="Hajar Saadi")
+    piece = Piece.objects.create(
+        candidature=candidature(candidat, p1), type="dossier", storage_key="fixture://y"
+    )
+    noms, _valeurs = lecture._noms_connus(piece)
+    p = Pseudonymizer()
+    envoye = p.pseudonymize("Attestation : Mme Hajar SAÂDI. Signé : Saâdi, Hajar.", noms)
+    assert "SA" not in envoye.replace("[NOM_", "") and "Hajar" not in envoye
+    assert p.restore(envoye) == "Attestation : Mme Hajar SAÂDI. Signé : Saâdi, Hajar."
+    # Le nom complet (le plus long) est masqué en premier, en un seul jeton.
+    assert envoye.startswith("Attestation : Mme [NOM_1]. Signé : [NOM_")
+    assert p.mapping["[NOM_1]"] == "Hajar SAÂDI"
+    # Numérotation inchangée par rapport à la recherche sensible aux accents.
+    sans_accent = Pseudonymizer()
+    assert sans_accent.pseudonymize("Salma ALAOUI ; Alaoui", ["ALAOUI", "Salma"]) == (
+        "[NOM_3] [NOM_1] ; [NOM_2]"  # résultat identique à l'implémentation précédente
+    )
+
+
 def test_ca37_export_nom_et_prenom_et_presence():
     titres = [c.titre for c in colonnes()]
     assert "Nom et prénom" in titres and "Présence sur le site" in titres
@@ -581,6 +603,91 @@ def test_ca44_ca45_ca50_synchronisation_des_pieces():
         ensure_ascii=False,
     )
     assert not any(cin in texte for cin in cins)
+
+
+@pytest.mark.django_db
+def test_ca50_erreur_de_lecture_sans_cle_de_stockage():
+    from integrations.site_source.sync import SyncError
+
+    source = FixtureSource()
+    cle = next(p.storage_key for p in source.list_pieces() if "user_" in p.storage_key)
+    with pytest.raises(FileNotFoundError) as exc:
+        source.read_piece(cle + "-inconnue")
+    assert "user_" not in str(exc.value) and "ZZ" not in str(exc.value)
+    with (
+        mock.patch.object(FixtureSource, "read_piece", side_effect=OSError(cle)),
+        pytest.raises(SyncError) as exc,
+    ):
+        sync_from_source(source, compute_hashes=True)
+    message = str(exc.value)
+    assert "user_" not in message and "ZZ" not in message
+    assert message.startswith("Pièce ") and ("-doc" in message or "-cv-" in message)
+    assert exc.value.__cause__ is None and exc.value.__suppress_context__
+
+
+@pytest.mark.django_db
+def test_pieces_anciennes_retirees_a_la_synchronisation(client):
+    """Base migrée du lot 1 (anciennes pièces séparées ``-ancien-``) puis synchronisée : les
+    anciennes pièces sont marquées absentes (jamais supprimées) et ne sont plus courantes."""
+    sync_from_source(FixtureSource(), compute_hashes=False)
+    c = Candidature.objects.filter(type="concours", pieces__type="dossier").first()
+    ancien = Piece.objects.create(
+        candidature=c,
+        source_id=f"{c.source_id}-ancien-diplome",
+        type="diplome",
+        nom_fichier="Diplôme.pdf",
+        storage_key="fixture://ancien/diplome",
+        content_type="application/pdf",
+        sha256="b" * 64,
+        taille=1000,
+    )
+    Extraction.objects.create(
+        piece=ancien,
+        type_piece="diplome",
+        methode="pdf_texte",
+        statut="terminee",
+        donnees={
+            "nom_titulaire": "Autre Personne Fictive",
+            "intitule": "Licence fictive",
+            "niveau": "Bac+3",
+            "specialite": "Autre",
+            "annee_obtention": 2000,
+            "extrait": "Décerné à Autre Personne Fictive",
+            "confiance": 0.95,
+        },
+        modele="modele-fictif",
+        prompt_nom="lecture_diplome",
+        prompt_version="1",
+        empreinte=ancien.sha256,
+        confiance=0.95,
+        terminee_le=DATE,
+    )
+    report = sync_from_source(FixtureSource(), compute_hashes=False)
+    assert report.pieces_anciennes_retirees == 1
+    sync = JournalAudit.objects.filter(action=AuditAction.SYNC).latest("id")
+    assert sync.metadata["pieces_anciennes_retirees"] == 1
+    ancien.refresh_from_db()
+    assert ancien.absente_du_site_le is not None and ancien.remplacee_le is None
+    assert not ancien.est_courante and Piece.objects.filter(pk=ancien.pk).exists()
+    with mock.patch.object(lecture, "mettre_en_file") as file:
+        lecture.lancer_pour_candidature(c, force=True, user=None)
+    assert ancien not in file.call_args.args[0]
+    detecter(c)
+    assert not Anomalie.objects.filter(piece=ancien).exists()
+    assert not anomalies(c, type__in=["incoherence_nom", "ecart_declaration"])
+    client.force_login(make_user("dir-lot2c@example.com", "direction"))
+    fiche = client.get(reverse("recruitment:candidature_detail", args=[c.pk])).content.decode()
+    assert "Versions antérieures" in fiche
+    assert f"Pièce retirée du site le {ancien.absente_du_site_le:%d/%m/%Y}" in fiche
+    # Synchronisation suivante : rien de plus.
+    assert sync_from_source(FixtureSource(), compute_hashes=False).pieces_anciennes_retirees == 0
+
+
+def test_admin_piece_sans_cle_de_stockage():
+    from django.contrib import admin as django_admin
+
+    model_admin = django_admin.site._registry[Piece]
+    assert "storage_key" in model_admin.exclude
 
 
 @pytest.mark.django_db

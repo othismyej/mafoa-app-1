@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-16 00:12+0000\n"
+"POT-Creation-Date: 2026-12-16 00:25+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -933,7 +933,7 @@ msgid "Aucune décision humaine"
 msgstr ""
 
 #: apps/exports/candidatures.py:303
-msgid "Présente"
+msgid "Non vérifiée"
 msgstr ""
 
 #: apps/exports/candidatures.py:452 templates/dashboard/index.html:76

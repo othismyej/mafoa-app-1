@@ -6,6 +6,10 @@ Données : ``nom_complet`` rempli par « prénom nom » pour les candidats exist
 (règles 37 et 39). Réversible : l'annulation recalcule les clés depuis nom et prénom (et recopie
 le nom complet dans ``nom`` quand celui-ci est vide). Fonctions de normalisation recopiées,
 figées, pour ne pas dépendre du code courant.
+
+Limites de l'annulation : la colonne ``nom_complet`` est supprimée (le nom complet tel que saisi
+est perdu, sauf la copie faite dans ``nom``, **tronquée à 150 caractères**) ; elle est refusée si
+un candidat a plusieurs candidatures dans un même concours (aucune suppression de données).
 """
 
 import re

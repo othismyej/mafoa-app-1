@@ -324,7 +324,10 @@ def _noms_connus(piece: Piece) -> tuple[list[str], dict[str, list[str]]]:
     """Noms et date de naissance du candidat, masqués avant envoi (pseudonymisation)."""
     cand = piece.candidature.candidat
     # KAN-46, règle 40 : nom et prénom s'ils sont fiables, sinon le nom complet saisi ; puis
-    # chacun des mots (plus de 2 lettres) du nom complet, du nom et du prénom.
+    # chacun des mots (plus de 2 lettres) du nom complet, du nom et du prénom. Un mot de 2
+    # lettres ou moins (« El », « Ba ») n'est masqué qu'à l'intérieur du nom complet (ou du nom),
+    # jamais seul : il ferait disparaître des mots courants du document. Casse et accents
+    # ignorés (« Saadi » masque « SAÂDI »).
     noms = [cand.nom, cand.prenom] if cand.noms_fiables else [cand.nom_complet]
     noms += [m for n in cand.mots_du_nom for m in re.split(r"[\s-]+", n or "") if len(m) > 2]
     valeurs: dict[str, list[str]] = {}

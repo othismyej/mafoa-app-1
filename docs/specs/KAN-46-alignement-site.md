@@ -400,8 +400,9 @@ indiqué entre crochets (voir « Découpage en lots »).
     l'avant / après des **données déclarées** (jamais l'identité), et le détecteur KAN-42 crée une
     anomalie de nouveau type **`dossier_modifie_source`** (« Dossier modifié sur le site après son
     dépôt »), gravité **moyenne**, **haute** si la candidature a déjà une décision humaine. Le
-    statut n'est jamais modifié ; le moteur d'éligibilité n'est relancé automatiquement que si la
-    candidature n'a aucune décision.
+    statut n'est jamais modifié **par la synchronisation elle-même** ; le moteur d'éligibilité
+    n'est relancé automatiquement que si la candidature n'a aucune décision (il peut alors la
+    reclasser, comportement existant de KAN-15).
 
 ### G. Pièces [lot 2]
 
