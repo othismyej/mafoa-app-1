@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-16 22:00+0000\n"
+"POT-Creation-Date: 2026-12-16 22:21+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -452,7 +452,7 @@ msgstr ""
 msgid "Lecture interrompue (délai dépassé)"
 msgstr ""
 
-#: apps/documents/lecture.py:230
+#: apps/documents/lecture.py:95 apps/documents/lecture.py:231
 msgid "Lecture des pièces non disponible pour une candidature spontanée."
 msgstr ""
 
@@ -1636,7 +1636,7 @@ msgid "Conservée au vivier"
 msgstr ""
 
 #: apps/recruitment/models.py:617
-#: templates/recruitment/_fiche_spontanee.html:65
+#: templates/recruitment/_fiche_spontanee.html:67
 #: templates/recruitment/candidature_detail.html:33
 msgid "Candidature spontanée"
 msgstr ""
@@ -1695,7 +1695,7 @@ msgid "Pays de recherche"
 msgstr ""
 
 #: apps/recruitment/spontanee_views.py:32
-#: templates/recruitment/_spontanees_filtres.html:61
+#: templates/recruitment/_spontanees_filtres.html:63
 #: templates/recruitment/candidature_detail.html:205
 msgid "Pièces"
 msgstr ""
@@ -1715,7 +1715,7 @@ msgstr ""
 #: apps/recruitment/spontanee_views.py:34 apps/recruitment/views.py:147
 #: templates/recruitment/_anomalies.html:5
 #: templates/recruitment/_candidatures_filtres.html:32
-#: templates/recruitment/_spontanees_filtres.html:69
+#: templates/recruitment/_spontanees_filtres.html:71
 #: templates/recruitment/candidature_detail.html:41
 msgid "Anomalies"
 msgstr ""
@@ -2236,7 +2236,7 @@ msgstr ""
 #: templates/audit/journal_liste.html:62
 #: templates/recruitment/_candidatures_filtres.html:55
 #: templates/recruitment/_candidatures_resultats.html:72
-#: templates/recruitment/_spontanees_filtres.html:84
+#: templates/recruitment/_spontanees_filtres.html:86
 #: templates/recruitment/_spontanees_resultats.html:71
 #: templates/recruitment/offres_liste.html:25
 #: templates/recruitment/offres_liste.html:34
@@ -2338,7 +2338,7 @@ msgid "Période"
 msgstr ""
 
 #: templates/audit/journal_liste.html:18
-#: templates/recruitment/_spontanees_filtres.html:52
+#: templates/recruitment/_spontanees_filtres.html:54
 msgid "Du"
 msgstr ""
 
@@ -2368,7 +2368,7 @@ msgstr ""
 
 #: templates/audit/journal_liste.html:61
 #: templates/recruitment/_candidatures_filtres.html:54
-#: templates/recruitment/_spontanees_filtres.html:83
+#: templates/recruitment/_spontanees_filtres.html:85
 #: templates/recruitment/offres_liste.html:24
 msgid "Filtrer"
 msgstr ""
@@ -3334,7 +3334,7 @@ msgid "Au moins 2 caractères"
 msgstr ""
 
 #: templates/recruitment/_candidatures_filtres.html:48
-#: templates/recruitment/_spontanees_filtres.html:77
+#: templates/recruitment/_spontanees_filtres.html:79
 msgid "Lignes par page"
 msgstr ""
 
@@ -3608,37 +3608,43 @@ msgid "Non renseigné (non recueilli par le site)"
 msgstr ""
 
 #: templates/recruitment/_fiche_spontanee.html:40
+msgid ""
+"Pays de recherche et lieu souhaité : préférence de mobilité déclarée par le "
+"candidat, jamais un motif d’écartement."
+msgstr ""
+
+#: templates/recruitment/_fiche_spontanee.html:42
 msgid "À propos"
 msgstr ""
 
-#: templates/recruitment/_fiche_spontanee.html:43
+#: templates/recruitment/_fiche_spontanee.html:45
 msgid "(tronqué)"
 msgstr ""
 
-#: templates/recruitment/_fiche_spontanee.html:47
+#: templates/recruitment/_fiche_spontanee.html:49
 msgid ""
 "Le consentement du candidat à la conservation dans le vivier n’est pas "
 "établi. La durée de conservation applicable sera revue par la politique de "
 "purge (loi 09-08)."
 msgstr ""
 
-#: templates/recruitment/_fiche_spontanee.html:49
+#: templates/recruitment/_fiche_spontanee.html:51
 #, python-format
 msgid ""
 "Durée de conservation : %(n)s mois à compter de la candidature ou de sa "
 "dernière mise à jour sur le site (paramètre)."
 msgstr ""
 
-#: templates/recruitment/_fiche_spontanee.html:55
+#: templates/recruitment/_fiche_spontanee.html:57
 msgid "Autres candidatures de ce candidat"
 msgstr ""
 
-#: templates/recruitment/_fiche_spontanee.html:56
+#: templates/recruitment/_fiche_spontanee.html:58
 #, python-format
 msgid "%(n)s plus récentes affichées sur %(total)s"
 msgstr ""
 
-#: templates/recruitment/_fiche_spontanee.html:56
+#: templates/recruitment/_fiche_spontanee.html:58
 #, python-format
 msgid "%(n)s candidature"
 msgid_plural "%(n)s candidatures"
@@ -3649,7 +3655,7 @@ msgstr[3] ""
 msgstr[4] ""
 msgstr[5] ""
 
-#: templates/recruitment/_fiche_spontanee.html:73
+#: templates/recruitment/_fiche_spontanee.html:75
 msgid "Aucune autre candidature"
 msgstr ""
 
@@ -4151,11 +4157,17 @@ msgstr ""
 msgid "Aucun pays renseigné."
 msgstr ""
 
-#: templates/recruitment/_spontanees_filtres.html:50
+#: templates/recruitment/_spontanees_filtres.html:49
+msgid ""
+"Préférence de mobilité déclarée par le candidat : jamais un motif "
+"d’écartement."
+msgstr ""
+
+#: templates/recruitment/_spontanees_filtres.html:52
 msgid "Période de candidature"
 msgstr ""
 
-#: templates/recruitment/_spontanees_filtres.html:55
+#: templates/recruitment/_spontanees_filtres.html:57
 msgid "Au (inclus)"
 msgstr ""
 

@@ -196,3 +196,7 @@ nouveau code IA) ne puisse fausser une décision ou exposer un message de candid
   synchronisation) ; alternative : lecture seule complète de `Candidature` dans l'administration.
 - [ ] **Q4 — Texte d'aide** : *Proposition par défaut* : une ligne discrète sous le filtre et
   dans la fiche (règle 13) ; alternative : infobulle seulement.
+- [ ] **Q5 — Immuabilité de la cible** (poste ou offre, KAN-39 règle 14) : *Proposition par
+  défaut* : non couverte par un déclencheur dans ce ticket (le ticket vise le type ; un
+  changement de cible reste refusé par la synchronisation). Alternative : déclencheur
+  équivalent sur `poste_concours_id` et `offre_id`.

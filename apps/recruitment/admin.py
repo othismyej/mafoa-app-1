@@ -214,9 +214,12 @@ class CandidatureAdmin(ConsultationLoggingAdminMixin, admin.ModelAdmin):
         "candidat__email",
     )
     raw_id_fields = ("candidat", "poste_concours", "offre")
-    # Le type est fixé à la création et ne change jamais (KAN-39, règles 3 et 14).
+    # Le type est fixé à la création et ne change jamais (KAN-39, règles 3 et 14 ; déclencheur
+    # en base, KAN-40). Le statut ne change que par une décision motivée et journalisée de la
+    # fiche ou par le moteur d'éligibilité, jamais depuis l'administration (KAN-40, règle 1).
     readonly_fields = (
         "type",
+        "statut",
         "concours",
         *SOURCE_FIELDS,
         # Marques du cycle de vie (KAN-46, règles 56-57 et 67) : posées par la synchronisation.
@@ -238,7 +241,9 @@ class PieceAdmin(ConsultationLoggingAdminMixin, admin.ModelAdmin):
     list_filter = ("type",)
     search_fields = ("nom_fichier", "sha256")
     raw_id_fields = ("candidature",)
-    readonly_fields = SOURCE_FIELDS
+    # L'empreinte de référence ne change que par l'acceptation motivée et journalisée de la
+    # fiche (KAN-48) : lecture seule ici comme dans la liste des pièces (KAN-40, règle 1).
+    readonly_fields = ("sha256", *SOURCE_FIELDS)
     # KAN-46 : la clé de stockage (chemin du site, qui peut contenir la CIN) sert à la lecture,
     # jamais affichée.
     exclude = ("storage_key",)
