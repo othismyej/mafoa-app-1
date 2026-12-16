@@ -284,8 +284,8 @@ fonction, secteur, lieu de travail souhaité, disponibilité, message, consentem
 - Décisions humaines : reçue / en analyse → conservée au vivier ou rejetée ; conservée au vivier
   → rejetée ; rejetée → conservée au vivier (révision confirmée). Statut `vivier` réservé aux
   candidatures spontanées (contrainte de base).
-- Conservation : `RETENTION_CANDIDATURE_SPONTANEE_MOIS` (défaut 24 mois). La purge effective
-  relève de KAN-31 ; `spontanees.conservation_depassee()` liste les dossiers concernés.
+- Conservation : `RETENTION_CANDIDATURE_SPONTANEE_MOIS` (défaut 24 mois) reste l'indicateur
+  d'affichage ; la purge effective est celle de KAN-22 / KAN-31 (voir ci-dessous).
 - Contrat `SiteSource` : `CandidatureDTO.type`, `souhaits` (`SouhaitsDTO`),
   `date_mise_a_jour`. La correspondance avec le site est isolée dans
   `integrations/site_source/spontanees.py` et **reste à confirmer avec le code source du site**
@@ -298,6 +298,35 @@ est remplacée par `candidature_type_cible` et `candidature_statut_selon_type` ;
 candidatures existantes est renseigné par la migration (aucune perte). La migration inverse est
 refusée tant qu'une candidature spontanée existe. Le code qui crée une `Candidature` sans poste
 ni offre doit désormais fournir `type="spontanee"` explicitement.
+
+### Conservation, purge et droits des personnes (KAN-22 / KAN-31)
+
+Spécification : `docs/specs/KAN-22-31-conservation-purge.md` ; dossier de transfert hors du
+Maroc : `docs/conformite/transfert-hors-maroc.md`.
+
+- Durées (jours) : `CONSERVATION_CANDIDATS_JOURS` (730, après la dernière activité du dossier),
+  `CONSERVATION_AUDIT_PII_JOURS` (730, anonymisation du journal), `DELAI_RECOURS_JOURS` (60).
+- Purge : tâche Celery Beat quotidienne `conformite.purge_quotidienne` (lancer `celery -A config
+  beat` en production) ou commande :
+
+  ```bash
+  uv run python manage.py purger_donnees_personnelles --simulation
+  uv run python manage.py purger_donnees_personnelles --acteur admin@exemple.test
+  ```
+
+  Ordre : notations (`purger_notations`), décisions, traces IA, analyses, anomalies,
+  vérifications, extractions, pièces (références seulement : les fichiers restent dans Spaces),
+  souhaits, candidatures, candidats. Puis anonymisation du journal.
+- Synchronisation : les objets purgés ou supprimés sont dans une liste d'exclusion (HMAC-SHA256
+  de l'identifiant du site, clé `CONSERVATION_EXCLUSION_CLE` ou dérivée de `DJANGO_SECRET_KEY`) et
+  ne sont jamais réimportés ; une nouvelle candidature postérieure lève l'exclusion du candidat.
+- Écran « Droits des personnes » (admin, `/conformite/droits/`) : recherche, export JSON (droit
+  d'accès) et suppression immédiate (droit de suppression, refusée pendant le délai de recours ou
+  une décision en cours sauf forçage motivé) ; ré-authentification exigée ; tout est journalisé.
+- Journal d'audit : toujours en ajout seul ; seule la procédure `apps.audit.anonymisation`
+  (variable de session `mafoa.audit_anonymisation` vérifiée par le trigger) peut remplacer les
+  données personnelles par « [anonymisé] » et tronquer les IP, sans toucher à l'action, l'objet,
+  l'horodatage ni l'acteur.
 
 ### IA
 

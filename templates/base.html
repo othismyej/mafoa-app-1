@@ -36,6 +36,7 @@
         <a href="{% url 'recruitment:spontanees_liste' %}" class="nav-link gap-2" data-nav-spontanees {% if rm.url_name == "spontanees_liste" %}aria-current="page"{% elif rm.url_name == "candidature_detail" and c.est_spontanee %}aria-current="true"{% endif %}>{% include "components/icon.html" with name="inbox" size="h-4 w-4" %}{% translate "Candidatures spontanées" %}</a>
         <a href="{% url 'mfa_index' %}" class="nav-link gap-2" {% if rm.url_name|slice:":4" == "mfa_" %}aria-current="page"{% endif %}>{% include "components/icon.html" with name="shield" size="h-4 w-4" %}{% translate "Sécurité" %}</a>
         {% if user.is_admin %}<a href="{% url 'audit:journal_liste' %}" class="nav-link gap-2" data-nav-journal {% if rm.namespace == "audit" %}aria-current="page"{% endif %}>{% include "components/icon.html" with name="history" size="h-4 w-4" %}{% translate "Journal d’audit" %}</a>{% endif %}
+        {% if user.is_admin %}<a href="{% url 'conformite:droits_recherche' %}" class="nav-link gap-2" data-nav-droits {% if rm.namespace == "conformite" %}aria-current="page"{% endif %}>{% include "components/icon.html" with name="scale" size="h-4 w-4" %}{% translate "Droits des personnes" %}</a>{% endif %}
         {% if user.is_admin %}<a href="{% url 'admin:index' %}" class="nav-link gap-2">{% include "components/icon.html" with name="settings" size="h-4 w-4" %}{% translate "Administration" %}</a>{% endif %}
       </nav>
       {% endwith %}

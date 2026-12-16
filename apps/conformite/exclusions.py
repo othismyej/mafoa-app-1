@@ -1,0 +1,79 @@
+"""Liste d'exclusion de la synchronisation (KAN-22, règles 17 à 20).
+
+Un candidat ou une candidature purgés ou supprimés ne doivent jamais être réimportés depuis le
+site (``integrations.site_source.sync``), quelle que soit la source (fixture, base, API). La
+liste ne contient qu'un HMAC-SHA256 de l'identifiant côté site ; la clé (``CONSERVATION_EXCLUSION_CLE``
+ou, à défaut, une clé dérivée de ``SECRET_KEY``) n'est jamais en base.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+from collections.abc import Iterable
+
+from django.conf import settings
+
+from .models import ExclusionSynchronisation
+
+TypeObjet = ExclusionSynchronisation.TypeObjet
+#: Domaine de séparation de la clé dérivée (jamais réutilisée ailleurs).
+_DOMAINE = b"mafoa/conformite/exclusion-synchronisation/v1"
+
+
+def _cle() -> bytes:
+    dediee = (getattr(settings, "CONSERVATION_EXCLUSION_CLE", "") or "").strip()
+    if dediee:
+        return dediee.encode()
+    return hmac.new(settings.SECRET_KEY.encode(), _DOMAINE, hashlib.sha256).digest()
+
+
+def empreinte(type_objet: str, source_id: str) -> str:
+    """HMAC-SHA256 (hexadécimal) de ``type_objet:source_id`` : jamais l'identifiant en clair."""
+    message = f"{type_objet}:{source_id}".encode()
+    return hmac.new(_cle(), message, hashlib.sha256).hexdigest()
+
+
+def exclure(type_objet: str, source_ids: Iterable[str], motif: str) -> int:
+    """Ajoute les identifiants (non vides) à la liste ; renvoie le nombre d'ajouts."""
+    empreintes = {empreinte(type_objet, s) for s in source_ids if s}
+    if not empreintes:
+        return 0
+    existantes = set(
+        ExclusionSynchronisation.objects.filter(
+            type_objet=type_objet, empreinte__in=empreintes
+        ).values_list("empreinte", flat=True)
+    )
+    nouvelles = [
+        ExclusionSynchronisation(type_objet=type_objet, empreinte=e, motif=motif)
+        for e in sorted(empreintes - existantes)
+    ]
+    ExclusionSynchronisation.objects.bulk_create(nouvelles, ignore_conflicts=True)
+    return len(nouvelles)
+
+
+class Exclusions:
+    """Index des exclusions d'un type, chargé une fois par synchronisation."""
+
+    def __init__(self, type_objet: str):
+        self.type_objet = type_objet
+        self._dates = dict(
+            ExclusionSynchronisation.objects.filter(type_objet=type_objet).values_list(
+                "empreinte", "created_at"
+            )
+        )
+
+    def date(self, source_id: str | None):
+        """Date d'exclusion de l'identifiant, ou ``None`` s'il n'est pas exclu."""
+        if not source_id or not self._dates:
+            return None
+        return self._dates.get(empreinte(self.type_objet, source_id))
+
+    def contient(self, source_id: str | None) -> bool:
+        return self.date(source_id) is not None
+
+    def lever(self, source_id: str) -> None:
+        """Lève l'exclusion (nouvelle candidature déposée après l’exclusion, règle 20)."""
+        e = empreinte(self.type_objet, source_id)
+        ExclusionSynchronisation.objects.filter(type_objet=self.type_objet, empreinte=e).delete()
+        self._dates.pop(e, None)

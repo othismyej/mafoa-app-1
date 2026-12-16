@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% load i18n %}
+{% block head_title %}{% translate "Droits des personnes" %}{% endblock %}
+{% block content %}
+{% translate "Droits des personnes" as titre %}{% include "components/breadcrumb.html" with current=titre only %}
+
+<header class="mb-6">
+  <p class="page-eyebrow">{% translate "Administration" %}</p>
+  <h1 class="page-title">{% translate "Droits des personnes" %}</h1>
+  <p class="mt-1 max-w-3xl text-sm text-ink-600">{% translate "Droit d’accès et droit de suppression des candidats (loi 09-08). Recherchez la personne, vérifiez son identité par un autre canal, puis exportez ses données ou supprimez-les. Chaque action est inscrite au journal d’audit, sans le terme recherché." %}</p>
+</header>
+
+
+<form method="get" action="{% url 'conformite:droits_recherche' %}" class="card mb-6 flex flex-wrap items-end gap-4 p-5 text-sm" role="search" data-droits-recherche>
+  <div class="min-w-0 flex-1">
+    <label for="droits-q" class="field-label">{% translate "Nom, email, téléphone, CIN ou numéro de candidat" %}</label>
+    <input type="search" id="droits-q" name="q" value="{{ q }}" minlength="{{ recherche_min }}" maxlength="150" autocomplete="off" spellcheck="false" class="field-input">
+  </div>
+  <button type="submit" class="btn-primary gap-2">{% include "components/icon.html" with name="search" size="h-4 w-4" %}{% translate "Rechercher" %}</button>
+</form>
+
+{% if q %}
+<section class="card" aria-labelledby="titre-resultats">
+  <div class="card-header">
+    <h2 id="titre-resultats" class="section-title">{% translate "Résultats" %}</h2>
+  </div>
+  {% if resultats %}
+  <div class="overflow-x-auto">
+  <table class="table-data" data-droits-resultats>
+    <thead><tr>
+      <th scope="col">{% translate "Candidat" %}</th>
+      <th scope="col">{% translate "Email" %}</th>
+      <th scope="col">{% translate "Téléphone" %}</th>
+      <th scope="col">{% translate "Numéro" %}</th>
+    </tr></thead>
+    <tbody>
+    {% for c in resultats %}
+      <tr data-candidat="{{ c.pk }}">
+        <td><a href="{% url 'conformite:droits_candidat' c.pk %}" class="link">{{ c.nom_affiche }}</a></td>
+        <td class="break-all" dir="ltr">{{ c.email|default:"—" }}</td>
+        <td class="tabular-nums" dir="ltr">{{ c.telephone|default:"—" }}</td>
+        <td class="tabular-nums">{{ c.pk }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% if resultats|length >= resultats_max %}<p class="card-body text-sm text-ink-600">{% blocktranslate with n=resultats_max %}Seuls les {{ n }} premiers résultats sont affichés : précisez la recherche.{% endblocktranslate %}</p>{% endif %}
+  {% else %}
+  <p class="card-body text-sm text-ink-600" data-droits-aucun>{% if q|length < recherche_min %}{% blocktranslate with n=recherche_min %}Saisissez au moins {{ n }} caractères.{% endblocktranslate %}{% else %}{% translate "Aucun candidat ne correspond à cette recherche." %}{% endif %}</p>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

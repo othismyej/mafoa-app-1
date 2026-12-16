@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-16 22:43+0000\n"
+"POT-Creation-Date: 2026-12-16 23:14+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -233,7 +233,7 @@ msgid ""
 "lancées sur %(t)d ; relancez pour les suivantes."
 msgstr ""
 
-#: apps/audit/filters.py:33
+#: apps/audit/filters.py:33 templates/conformite/droits_candidat.html:40
 msgid "Candidature"
 msgstr ""
 
@@ -242,7 +242,7 @@ msgid "Pièce"
 msgstr ""
 
 #: apps/audit/filters.py:35 apps/recruitment/spontanee_views.py:27
-#: apps/recruitment/views.py:144
+#: apps/recruitment/views.py:144 templates/conformite/droits_recherche.html:31
 msgid "Candidat"
 msgstr ""
 
@@ -350,7 +350,7 @@ msgid "Pièce #%(id)s (%(mode)s)"
 msgstr ""
 
 #: apps/audit/views.py:248 templates/audit/journal_liste.html:8
-#: templates/base.html:39
+#: templates/base.html:40 templates/conformite/droits_recherche.html:8
 msgid "Administration"
 msgstr ""
 
@@ -360,6 +360,66 @@ msgstr ""
 
 #: apps/audit/views.py:251
 msgid "Fiche"
+msgstr ""
+
+#: apps/conformite/forms.py:10
+msgid ""
+"Je confirme que la demande émane de la personne concernée (identité "
+"vérifiée) ou de son représentant habilité."
+msgstr ""
+
+#: apps/conformite/forms.py:18 templates/evaluation/_note_grille.html:142
+msgid "Motif (obligatoire)"
+msgstr ""
+
+#: apps/conformite/forms.py:23
+msgid ""
+"Ex. « demande reçue par courrier le …, identité vérifiée ». N’inscrivez ni "
+"nom, ni CIN, ni coordonnées : ils seraient de toute façon masqués dans le "
+"journal."
+msgstr ""
+
+#: apps/conformite/forms.py:28
+msgid ""
+"Forcer la suppression malgré le délai de recours ou une décision en cours"
+msgstr ""
+
+#: apps/conformite/forms.py:32
+msgid "Motif renforcé du forçage"
+msgstr ""
+
+#: apps/conformite/forms.py:37
+#, python-format
+msgid ""
+"Obligatoire pour forcer (%(n)s caractères minimum) : base légale, accord du "
+"client concerné, avis du DPO…"
+msgstr ""
+
+#: apps/conformite/forms.py:44
+msgid ""
+"Je confirme : toutes les données de ce candidat détenues par l’application "
+"seront supprimées définitivement et ne seront plus réimportées depuis le "
+"site."
+msgstr ""
+
+#: apps/conformite/forms.py:52
+msgid "Le motif est obligatoire."
+msgstr ""
+
+#: apps/conformite/forms.py:63
+#, python-format
+msgid "Le forçage exige un motif renforcé de %(n)s caractères minimum."
+msgstr ""
+
+#: apps/conformite/views.py:101
+msgid "Cochez la confirmation pour exporter les données."
+msgstr ""
+
+#: apps/conformite/views.py:137
+#, python-format
+msgid ""
+"Candidat n° %(id)s supprimé : %(n)s candidature(s) et toutes les données "
+"liées. Il ne sera plus réimporté depuis le site."
 msgstr ""
 
 #: apps/documents/lecture.py:65
@@ -1236,7 +1296,8 @@ msgctxt "colonne d'export"
 msgid "Email"
 msgstr ""
 
-#: apps/exports/candidatures.py:74
+#: apps/exports/candidatures.py:74 templates/conformite/droits_candidat.html:27
+#: templates/conformite/droits_recherche.html:33
 #: templates/recruitment/candidature_detail.html:197
 msgid "Téléphone"
 msgstr ""
@@ -1869,6 +1930,7 @@ msgid "CV retiré du site"
 msgstr ""
 
 #: apps/recruitment/models.py:1020
+#: templates/conformite/droits_recherche.html:25
 msgid "Résultats"
 msgstr ""
 
@@ -1920,6 +1982,7 @@ msgid "Pièces"
 msgstr ""
 
 #: apps/recruitment/spontanee_views.py:33 apps/recruitment/views.py:146
+#: templates/conformite/droits_candidat.html:43
 #: templates/dashboard/index.html:42
 #: templates/evaluation/grille_editeur.html:236
 #: templates/recruitment/_candidatures_filtres.html:16
@@ -2314,7 +2377,7 @@ msgstr ""
 msgid "Accès sur invitation · Double authentification obligatoire"
 msgstr ""
 
-#: templates/allauth/layouts/entrance.html:30 templates/base.html:71
+#: templates/allauth/layouts/entrance.html:30 templates/base.html:72
 msgid "Développement et conseil RH"
 msgstr ""
 
@@ -2471,11 +2534,13 @@ msgid "Entrée n° %(id)s du journal d’audit"
 msgstr ""
 
 #: templates/audit/journal_detail.html:5 templates/components/breadcrumb.html:6
+#: templates/conformite/droits_candidat.html:5
 msgid "Fil d’Ariane"
 msgstr ""
 
 #: templates/audit/journal_detail.html:6 templates/base.html:34
-#: templates/components/breadcrumb.html:7 templates/dashboard/index.html:3
+#: templates/components/breadcrumb.html:7
+#: templates/conformite/droits_candidat.html:6 templates/dashboard/index.html:3
 #: templates/dashboard/index.html:8
 msgid "Tableau de bord"
 msgstr ""
@@ -2508,51 +2573,57 @@ msgstr ""
 msgid "Navigateur"
 msgstr ""
 
-#: templates/audit/journal_detail.html:37
+#: templates/audit/journal_detail.html:32
+msgid "Anonymisée le"
+msgstr ""
+
+#: templates/audit/journal_detail.html:38
 msgid "Métadonnées"
 msgstr ""
 
-#: templates/audit/journal_detail.html:42
-#: templates/audit/journal_detail.html:62
+#: templates/audit/journal_detail.html:43
+#: templates/audit/journal_detail.html:63
 msgid "Clé"
 msgstr ""
 
-#: templates/audit/journal_detail.html:42
+#: templates/audit/journal_detail.html:43
 msgid "Valeur"
 msgstr ""
 
-#: templates/audit/journal_detail.html:51
+#: templates/audit/journal_detail.html:52
 msgid "Aucune métadonnée."
 msgstr ""
 
-#: templates/audit/journal_detail.html:58
+#: templates/audit/journal_detail.html:59
 msgid "Avant / après"
 msgstr ""
 
-#: templates/audit/journal_detail.html:62
+#: templates/audit/journal_detail.html:63
 msgid "Avant"
 msgstr ""
 
-#: templates/audit/journal_detail.html:62
+#: templates/audit/journal_detail.html:63
 msgid "Après"
 msgstr ""
 
-#: templates/audit/journal_detail.html:62
+#: templates/audit/journal_detail.html:63
 msgid "Changement"
 msgstr ""
 
-#: templates/audit/journal_detail.html:69
+#: templates/audit/journal_detail.html:70
 msgid "modifié"
 msgstr ""
 
-#: templates/audit/journal_detail.html:78
+#: templates/audit/journal_detail.html:79
 msgid "Retour au journal"
 msgstr ""
 
 #: templates/audit/journal_liste.html:10
 msgid ""
 "Consultations de dossiers, décisions, connexions et accès refusés. Le "
-"journal est en ajout seul : aucune entrée ne peut être modifiée ni supprimée."
+"journal est en ajout seul : aucune entrée ne peut être supprimée ; seules "
+"ses données personnelles sont anonymisées après le délai de conservation, "
+"par une procédure elle-même journalisée."
 msgstr ""
 
 #: templates/audit/journal_liste.html:17
@@ -2626,20 +2697,29 @@ msgstr ""
 msgid "Sécurité"
 msgstr ""
 
-#: templates/base.html:47
+#: templates/base.html:39 templates/conformite/droits_candidat.html:3
+#: templates/conformite/droits_candidat.html:8
+#: templates/conformite/droits_candidat.html:14
+#: templates/conformite/droits_recherche.html:3
+#: templates/conformite/droits_recherche.html:5
+#: templates/conformite/droits_recherche.html:9
+msgid "Droits des personnes"
+msgstr ""
+
+#: templates/base.html:48
 msgid "Menu utilisateur"
 msgstr ""
 
-#: templates/base.html:55 templates/mfa/authenticate.html:6
+#: templates/base.html:56 templates/mfa/authenticate.html:6
 #: templates/mfa/authenticate.html:8
 msgid "Double authentification"
 msgstr ""
 
-#: templates/base.html:57
+#: templates/base.html:58
 msgid "Déconnexion"
 msgstr ""
 
-#: templates/base.html:72
+#: templates/base.html:73
 msgid ""
 "Outil interne réservé à la direction · Données personnelles protégées (loi "
 "09-08) · Toute décision reste humaine"
@@ -2657,6 +2737,121 @@ msgstr ""
 
 #: templates/components/badge_presence.html:6
 msgid "Dossier figé"
+msgstr ""
+
+#: templates/conformite/droits_candidat.html:10
+#, python-format
+msgid "Candidat n° %(id)s"
+msgstr ""
+
+#: templates/conformite/droits_candidat.html:16
+msgid "Vérifiez l’identité du demandeur par un autre canal avant toute action."
+msgstr ""
+
+#: templates/conformite/droits_candidat.html:22
+msgid "Identité"
+msgstr ""
+
+#: templates/conformite/droits_candidat.html:25
+#: templates/conformite/droits_recherche.html:34
+msgid "Numéro"
+msgstr ""
+
+#: templates/conformite/droits_candidat.html:26
+#: templates/conformite/droits_recherche.html:32
+#: templates/recruitment/candidature_detail.html:196
+msgid "Email"
+msgstr ""
+
+#: templates/conformite/droits_candidat.html:28
+msgid "Importé le"
+msgstr ""
+
+#: templates/conformite/droits_candidat.html:34
+msgid "Candidatures détenues"
+msgstr ""
+
+#: templates/conformite/droits_candidat.html:41
+msgid "Cible"
+msgstr ""
+
+#: templates/conformite/droits_candidat.html:42
+msgid "Déposée le"
+msgstr ""
+
+#: templates/conformite/droits_candidat.html:58
+msgid "Aucune candidature."
+msgstr ""
+
+#: templates/conformite/droits_candidat.html:64
+msgid "Droit d’accès"
+msgstr ""
+
+#: templates/conformite/droits_candidat.html:68
+msgid ""
+"Export JSON de toutes les données détenues par l’application : identité, "
+"candidatures, pièces (références), textes extraits, verdicts, notes, "
+"décisions, anomalies, analyses, appels IA et consultations du dossier. Une "
+"nouvelle saisie du mot de passe peut être demandée."
+msgstr ""
+
+#: templates/conformite/droits_candidat.html:70
+msgid "Exporter les données (JSON)"
+msgstr ""
+
+#: templates/conformite/droits_candidat.html:76
+msgid "Droit de suppression"
+msgstr ""
+
+#: templates/conformite/droits_candidat.html:80
+msgid ""
+"Supprime immédiatement le candidat et toutes ses données : candidatures, "
+"souhaits, pièces (références), textes extraits, vérifications, notes, "
+"décisions, anomalies, analyses et traces IA. Les fichiers restent sur le "
+"site. Le journal d’audit garde une trace anonymisée."
+msgstr ""
+
+#: templates/conformite/droits_candidat.html:83
+msgid "La suppression immédiate est refusée :"
+msgstr ""
+
+#: templates/conformite/droits_candidat.html:85
+msgid "Un forçage est possible avec un motif renforcé ; il est journalisé."
+msgstr ""
+
+#: templates/conformite/droits_candidat.html:103
+msgid "Supprimer définitivement"
+msgstr ""
+
+#: templates/conformite/droits_recherche.html:10
+msgid ""
+"Droit d’accès et droit de suppression des candidats (loi 09-08). Recherchez "
+"la personne, vérifiez son identité par un autre canal, puis exportez ses "
+"données ou supprimez-les. Chaque action est inscrite au journal d’audit, "
+"sans le terme recherché."
+msgstr ""
+
+#: templates/conformite/droits_recherche.html:16
+msgid "Nom, email, téléphone, CIN ou numéro de candidat"
+msgstr ""
+
+#: templates/conformite/droits_recherche.html:19
+msgid "Rechercher"
+msgstr ""
+
+#: templates/conformite/droits_recherche.html:48
+#, python-format
+msgid ""
+"Seuls les %(n)s premiers résultats sont affichés : précisez la recherche."
+msgstr ""
+
+#: templates/conformite/droits_recherche.html:50
+#, python-format
+msgid "Saisissez au moins %(n)s caractères."
+msgstr ""
+
+#: templates/conformite/droits_recherche.html:50
+msgid "Aucun candidat ne correspond à cette recherche."
 msgstr ""
 
 #: templates/dashboard/index.html:9
@@ -3100,10 +3295,6 @@ msgstr ""
 #: templates/evaluation/_note_grille.html:139
 #, python-format
 msgid "0 à %(b)s, 2 décimales au plus"
-msgstr ""
-
-#: templates/evaluation/_note_grille.html:142
-msgid "Motif (obligatoire)"
 msgstr ""
 
 #: templates/evaluation/_note_grille.html:144
@@ -4861,10 +5052,6 @@ msgstr ""
 
 #: templates/recruitment/candidature_detail.html:190
 msgid "Identité et contacts"
-msgstr ""
-
-#: templates/recruitment/candidature_detail.html:196
-msgid "Email"
 msgstr ""
 
 #: templates/recruitment/candidature_detail.html:229

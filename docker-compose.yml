@@ -1,4 +1,4 @@
-# Environnement de développement local : app, PostgreSQL 16, Redis, worker Celery.
+# Environnement de développement local : app, PostgreSQL 16, Redis, worker et beat Celery.
 x-app: &app
   build:
     context: .
@@ -53,6 +53,11 @@ services:
   worker:
     <<: *app
     command: celery -A config worker --loglevel=info
+
+  # Tâches périodiques (KAN-22 / KAN-31 : purge quotidienne et anonymisation du journal).
+  beat:
+    <<: *app
+    command: celery -A config beat --loglevel=info --schedule /tmp/celerybeat-schedule
 
 volumes:
   pgdata:

@@ -6,6 +6,7 @@ Tous les secrets proviennent des variables d'environnement (voir .env.example).
 from pathlib import Path
 
 import environ
+from celery.schedules import crontab
 from cryptography.fernet import Fernet
 from django.core.exceptions import ImproperlyConfigured
 
@@ -39,6 +40,7 @@ INSTALLED_APPS = [
     "apps.evaluation",
     "apps.adequation",
     "apps.exports",
+    "apps.conformite",
     "integrations.site_source",
     "ai",
 ]
@@ -233,6 +235,14 @@ CELERY_RESULT_BACKEND = CELERY_BROKER_URL
 CELERY_TASK_ACKS_LATE = True
 CELERY_TASK_TIME_LIMIT = 15 * 60
 CELERY_TIMEZONE = TIME_ZONE
+# Tâches périodiques (Celery Beat). KAN-22 / KAN-31 : purge des données personnelles puis
+# anonymisation du journal d'audit, une fois par jour, hors des heures de bureau.
+CELERY_BEAT_SCHEDULE = {
+    "conformite-purge-quotidienne": {
+        "task": "conformite.purge_quotidienne",
+        "schedule": crontab(hour=2, minute=47),
+    },
+}
 
 # --- Intégration site -------------------------------------------------------
 # "fixture" (données fictives), plus tard "database" ou "api".
@@ -262,6 +272,21 @@ PIECE_SYNC_MAX_BYTES = env.int("PIECE_SYNC_MAX_BYTES", default=50 * 1024 * 1024)
 # Candidatures spontanées (KAN-39, loi 09-08) : durée de conservation en mois, à compter de la
 # date de candidature (ou de la dernière mise à jour à la source). Purge effective : KAN-31.
 RETENTION_CANDIDATURE_SPONTANEE_MOIS = env.int("RETENTION_CANDIDATURE_SPONTANEE_MOIS", default=24)
+
+# Conservation et droits des personnes (KAN-22 / KAN-31, loi 09-08), en jours :
+# - données des candidats : après la dernière activité du dossier (clôture du poste ou de
+#   l'offre, dernière décision, dernière candidature) ;
+# - données personnelles du journal d'audit : après la date de l'entrée (anonymisation, jamais
+#   de suppression) ;
+# - délai de recours : après la clôture d'un poste de concours, la suppression à la demande
+#   est refusée (sauf forçage motivé et journalisé).
+CONSERVATION_CANDIDATS_JOURS = env.int("CONSERVATION_CANDIDATS_JOURS", default=730)
+CONSERVATION_AUDIT_PII_JOURS = env.int("CONSERVATION_AUDIT_PII_JOURS", default=730)
+DELAI_RECOURS_JOURS = env.int("DELAI_RECOURS_JOURS", default=60)
+# Clé HMAC de la liste d'exclusion de la synchronisation (identifiants purgés, jamais en
+# clair). Vide : clé dérivée de DJANGO_SECRET_KEY. Ne pas la changer sans recalcul : les objets
+# déjà exclus seraient réimportés.
+CONSERVATION_EXCLUSION_CLE = env("CONSERVATION_EXCLUSION_CLE", default="")
 
 # Détection des anomalies (KAN-42) : seuils et périmètre, voir docs/specs/KAN-42-anomalies.md.
 DOUBLONS_SEUIL_GROUPE = env.int("DOUBLONS_SEUIL_GROUPE", default=5)
