@@ -1,0 +1,25 @@
+{% extends "mfa/base_entrance.html" %}
+{% load i18n %}
+{% comment %}
+Saisie du code à la connexion (KAN-18) : code de l'application ou code de récupération.
+{% endcomment %}
+{% block head_title %}{% translate "Double authentification" %}{% endblock head_title %}
+{% block content %}
+  <h1>{% translate "Double authentification" %}</h1>
+  <p>{% translate "Saisissez le code à 6 chiffres affiché par votre application d’authentification." %}</p>
+  <form method="post" action="{% url 'mfa_authenticate' %}" novalidate>
+    {% csrf_token %}
+    {% if form.non_field_errors %}{{ form.non_field_errors }}{% endif %}
+    <label for="{{ form.code.id_for_label }}">{% translate "Code" %}</label>
+    {{ form.code }}
+    {% if form.code.errors %}{{ form.code.errors }}{% endif %}
+    <button type="submit">{% translate "Se connecter" %}</button>
+  </form>
+  <p class="hint">{% translate "Téléphone perdu ? Saisissez l’un de vos codes de récupération à 8 chiffres (chacun ne sert qu’une fois). Sans code de récupération, demandez à un administrateur de réinitialiser votre double authentification." %}</p>
+  {# Bouton hors du formulaire (sans attribut type) : style discret, pas un second bouton principal. #}
+  <button form="logout-from-stage" class="btn-ghost mt-2 w-full">{% translate "Annuler" %}</button>
+  <form id="logout-from-stage" method="post" action="{% url 'account_logout' %}">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{% url 'account_login' %}">
+  </form>
+{% endblock content %}

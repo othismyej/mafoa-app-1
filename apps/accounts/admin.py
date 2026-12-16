@@ -3,11 +3,24 @@ from django import forms
 from django.contrib import admin, messages
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.contrib.auth.models import Group
-from django.urls import reverse
+from django.shortcuts import get_object_or_404, redirect
+from django.template.response import TemplateResponse
+from django.urls import path, reverse
+from django.utils.decorators import method_decorator
+from django.views.decorators.cache import never_cache
+from django.views.decorators.csrf import csrf_protect
+from django.views.decorators.http import require_http_methods
 
 from apps.audit.models import AuditAction
-from apps.audit.services import log, snapshot
+from apps.audit.services import deny, log, snapshot
 
+from .mfa_reset import (
+    MOTIF_MAX,
+    ReinitialisationRefusee,
+    a_une_double_authentification,
+    reinitialiser_totp,
+    verifier_reinitialisation_admin,
+)
 from .models import ACTIVE_ROLES, Invitation, User
 
 # Inutiles ici : les droits découlent du rôle et l'email est porté par l'utilisateur.
@@ -15,6 +28,26 @@ admin.site.unregister(Group)
 admin.site.unregister(EmailAddress)
 
 ROLE_CHOICES = [(r.value, r.label) for r in ACTIVE_ROLES]
+
+
+class ReinitialisationTOTPForm(forms.Form):
+    motif = forms.CharField(
+        label="Motif",
+        max_length=MOTIF_MAX,
+        widget=forms.Textarea(attrs={"rows": 3}),
+        help_text="Obligatoire, inscrit au journal d'audit (ex. « téléphone perdu, "
+        "demande reçue par téléphone le … »).",
+    )
+    confirmation = forms.BooleanField(
+        label="Je confirme : l'utilisateur sera déconnecté partout et devra réactiver sa "
+        "double authentification à sa prochaine connexion.",
+    )
+
+    def clean_motif(self):
+        motif = self.cleaned_data["motif"].strip()
+        if not motif:
+            raise forms.ValidationError("Le motif est obligatoire.")
+        return motif
 
 
 class UserChangeForm(forms.ModelForm):
@@ -34,13 +67,82 @@ class UserAdmin(BaseUserAdmin):
     list_filter = ("role", "is_active")
     search_fields = ("email", "full_name")
     ordering = ("email",)
-    readonly_fields = ("last_login", "date_joined")
+    readonly_fields = ("last_login", "date_joined", "double_authentification")
     fieldsets = (
         (None, {"fields": ("email", "full_name")}),
-        ("Accès", {"fields": ("role", "is_active")}),
+        ("Accès", {"fields": ("role", "is_active", "double_authentification")}),
         ("Dates", {"fields": ("last_login", "date_joined")}),
     )
     filter_horizontal = ()
+    change_form_template = "admin/accounts/user/change_form.html"
+
+    @admin.display(description="Double authentification")
+    def double_authentification(self, obj):
+        if obj is None or obj.pk is None:
+            return "—"
+        return "Activée" if a_une_double_authentification(obj) else "Non activée"
+
+    def get_urls(self):
+        # Hors ``admin_site.admin_view`` : un rôle non admin reçoit un 403 journalisé (et non
+        # une redirection vers la connexion de l'admin). Connexion et TOTP sont exigés par les
+        # middlewares ; CSRF par le middleware et ``csrf_protect``.
+        return [
+            path(
+                "<int:user_id>/reinitialiser-totp/",
+                self.reinitialiser_totp_view,
+                name="accounts_user_reinitialiser_totp",
+            ),
+            *super().get_urls(),
+        ]
+
+    @method_decorator(never_cache)
+    @method_decorator(csrf_protect)
+    @method_decorator(require_http_methods(["GET", "POST"]))
+    def reinitialiser_totp_view(self, request, user_id: int):
+        """Réinitialisation du TOTP d'un utilisateur par un admin (KAN-18, règles 12 à 17)."""
+        if not request.user.is_authenticated or not request.user.is_admin:
+            return deny(
+                request,
+                object_repr="Réinitialisation de la double authentification",
+                utilisateur_id=int(user_id),
+            )
+        cible = get_object_or_404(User, pk=user_id)
+        fiche = reverse("admin:accounts_user_change", args=[cible.pk])
+        try:
+            verifier_reinitialisation_admin(request.user, cible)
+        except ReinitialisationRefusee as exc:
+            messages.error(request, str(exc))
+            return redirect(fiche)
+        form = ReinitialisationTOTPForm(request.POST or None)
+        if request.method == "POST" and form.is_valid():
+            try:
+                resultat = reinitialiser_totp(
+                    cible,
+                    motif=form.cleaned_data["motif"],
+                    origine="admin",
+                    acteur=request.user,
+                    request=request,
+                )
+            except ReinitialisationRefusee as exc:
+                form.add_error(None, str(exc))
+            else:
+                messages.success(
+                    request,
+                    f"Double authentification de {cible.email} réinitialisée : "
+                    f"{resultat.sessions_invalidees} session(s) fermée(s). L'utilisateur devra "
+                    "la réactiver à sa prochaine connexion.",
+                )
+                return redirect(fiche)
+        context = {
+            **self.admin_site.each_context(request),
+            "title": "Réinitialiser la double authentification",
+            "opts": self.model._meta,
+            "original": cible,
+            "cible": cible,
+            "form": form,
+            "fiche_url": fiche,
+        }
+        return TemplateResponse(request, "admin/accounts/user/reinitialiser_totp.html", context)
 
     def has_add_permission(self, request):
         return False

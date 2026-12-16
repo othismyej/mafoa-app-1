@@ -122,6 +122,19 @@ ACCOUNT_RATE_LIMITS = {
 MFA_REQUIRED = env.bool("MFA_REQUIRED", default=True)
 MFA_SUPPORTED_TYPES = ["totp", "recovery_codes"]
 MFA_TOTP_ISSUER = "Mafoa AI"
+MFA_ADAPTER = "apps.accounts.adapters.MFAAdapter"
+MFA_FORMS = {"activate_totp": "apps.accounts.forms.ActivationTOTPForm"}
+# Tolérance de décalage d'horloge (KAN-18, RFC 6238 §5.2) : nombre de périodes de 30 s
+# acceptées avant et après la période courante. allauth vaut 0 par défaut (codes refusés dès
+# que le téléphone dérive de quelques secondes) ; 1 = ± 30 s. Un code déjà accepté reste
+# refusé pendant toute la fenêtre (anti-rejeu d'allauth, dans le cache Redis).
+MFA_TOTP_TOLERANCE = env.int("MFA_TOTP_TOLERANCE", default=1)
+if MFA_TOTP_TOLERANCE not in (0, 1, 2):
+    raise ImproperlyConfigured("MFA_TOTP_TOLERANCE doit valoir 0, 1 ou 2.")
+# Codes de récupération : 10 codes à usage unique, consultables à nouveau après
+# ré-authentification et téléchargeables (KAN-18, règle 8).
+MFA_RECOVERY_CODE_COUNT = 10
+MFA_RECOVERY_CODES_SHOW_ONCE = False
 
 # Nombre de proxys de confiance devant l'application (load balancer…). 0 = aucun :
 # l'en-tête X-Forwarded-For, falsifiable, est alors ignoré (audit et limitation des tentatives).

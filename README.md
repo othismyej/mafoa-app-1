@@ -115,6 +115,25 @@ Il n'existe aucune inscription publique. Un compte ne se supprime pas, il se dé
 
 Les permissions sont vérifiées côté serveur (`apps/accounts/permissions.py`).
 
+### Double authentification (KAN-18)
+
+- **Tolérance d'horloge** : `MFA_TOTP_TOLERANCE` (variable d'environnement, 0 à 2, défaut 1)
+  accepte les codes de la période de 30 s précédente et suivante. Un code déjà utilisé est
+  refusé (anti-rejeu dans le cache Redis), y compris le code saisi à l'activation.
+- **Activation** : QR code ou clé à copier ; le secret reste le même si la page est rechargée.
+  En cas de code refusé, vérifier que la date et l'heure du téléphone sont automatiques.
+- **Codes de récupération** : 10 codes à usage unique, présentés juste après l'activation
+  (téléchargement, impression), puis consultables ou régénérés depuis « Sécurité » après
+  nouvelle authentification. Leur utilisation est journalisée (jamais le code).
+- **Téléphone perdu** : un admin ouvre la fiche de l'utilisateur dans **Administration →
+  Utilisateurs** puis « Réinitialiser la double authentification » (motif obligatoire,
+  journalisé ; l'utilisateur est déconnecté partout et réactive son TOTP à la connexion
+  suivante). Un admin ne peut pas se réinitialiser lui-même ; s'il est le seul admin :
+
+```bash
+uv run python manage.py reinitialiser_totp --email admin@example.com --acteur admin@example.com --motif "Téléphone perdu"
+```
+
 ### Limitation des tentatives de connexion (KAN-19)
 
 django-allauth limite les connexions (`ACCOUNT_RATE_LIMITS` dans `config/settings/base.py` :
