@@ -55,12 +55,16 @@ REVISIONS_SPONTANEE = {(S.REJETEE, S.VIVIER)}
 
 MOTIF_MIN, MOTIF_MAX = 10, 2000
 # Refus journalisés (Q6) : signes d'un envoi direct, pas d'une erreur de saisie.
-CODES_REFUS_JOURNALISES = {"transition_interdite", "valeur_interdite"}
+# « hors_perimetre » (KAN-46, règle 56) : le bouton est masqué sur une spontanée figée, un envoi
+# est donc anormal et tracé.
+CODES_REFUS_JOURNALISES = {"transition_interdite", "valeur_interdite", "hors_perimetre"}
 AVERTISSEMENT_ANOMALIE = "anomalie_haute"
 AVERTISSEMENT_QUOTA = "quota_atteint"
 # Candidature spontanée (KAN-39, règle 30 bis) : « vivier » sans consentement établi.
 AVERTISSEMENT_CONSENTEMENT_REFUSE = "consentement_refuse"
 AVERTISSEMENT_CONSENTEMENT_INCONNU = "consentement_inconnu"
+# KAN-46, règle 69 : décision sur une candidature qui n'est plus présente au site.
+AVERTISSEMENT_ABSENTE = "candidature_absente_du_site"
 CONSENTEMENT_OUI, CONSENTEMENT_NON, CONSENTEMENT_INCONNU = "oui", "non", "inconnu"
 
 
@@ -156,15 +160,16 @@ def avertissements(candidature: Candidature, decision: str) -> list[str]:
     décision de sélection) ; « vivier » sans consentement établi demande une confirmation
     (règle 30 bis).
     """
+    absente = [AVERTISSEMENT_ABSENTE] if candidature.absente_du_site_le is not None else []
     if candidature.type == SPONTANEE:
         if decision != S.VIVIER:
-            return []
+            return absente
         etat = etat_consentement(candidature)
         if etat == CONSENTEMENT_NON:
-            return [AVERTISSEMENT_CONSENTEMENT_REFUSE]
+            return [AVERTISSEMENT_CONSENTEMENT_REFUSE, *absente]
         if etat == CONSENTEMENT_INCONNU:
-            return [AVERTISSEMENT_CONSENTEMENT_INCONNU]
-        return []
+            return [AVERTISSEMENT_CONSENTEMENT_INCONNU, *absente]
+        return absente
     result = []
     if (
         decision in (S.PRESELECTIONNEE, S.CONVOQUEE, S.RETENUE)
@@ -183,7 +188,24 @@ def avertissements(candidature: Candidature, decision: str) -> list[str]:
             result.append(AVERTISSEMENT_QUOTA)
     # Le verrou ne porte que sur la candidature : deux décisions « retenue » simultanées sur le
     # même poste peuvent passer ce contrôle. Acceptable, ce n'est qu'un avertissement (Q7).
-    return result
+    return result + absente
+
+
+def verifier_perimetre(candidature: Candidature) -> None:
+    """Spontanée figée (KAN-46, règles 56-57) : plus aucune décision, refus serveur."""
+    if candidature.hors_perimetre_le is None:
+        return
+    if candidature.motif_hors_perimetre == Candidature.MotifHorsPerimetre.CV_RETIRE:
+        message = _(
+            "Dossier spontané hors périmètre : le CV a été retiré du site. Aucune décision "
+            "n'est possible tant qu'un CV n'est pas de nouveau déposé."
+        )
+    else:
+        message = _(
+            "Dossier spontané figé : le candidat a postulé depuis à un poste ou une offre. "
+            "Aucune décision n'est possible sur ce dossier."
+        )
+    raise DecisionError(message, "hors_perimetre")
 
 
 # --------------------------------------------------------------------------------------
@@ -234,6 +256,10 @@ AVERTISSEMENT_LIBELLES = {
     ),
     AVERTISSEMENT_CONSENTEMENT_INCONNU: gettext_noop(
         "Le consentement du candidat à la conservation au vivier n’est pas établi."
+    ),
+    AVERTISSEMENT_ABSENTE: gettext_noop(
+        "Cette candidature n’est plus présente sur le site (retirée, ou compte supprimé ou "
+        "désactivé)."
     ),
     AVERTISSEMENT_VERDICT: gettext_noop(
         "Ces dossiers n’ont pas été jugés éligibles par le moteur. En les déclarant éligibles "

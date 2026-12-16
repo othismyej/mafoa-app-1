@@ -44,6 +44,13 @@ ANOMALIE_CHOICES = [
     (ANOMALIES_AVEC, _("Avec anomalie non résolue")),
     (ANOMALIES_SANS, _("Sans anomalie non résolue")),
 ]
+# Présence sur le site (KAN-46, règle 68).
+PRESENCE_TOUTES, PRESENCE_PRESENTES, PRESENCE_ABSENTES = "toutes", "presentes", "absentes"
+PRESENCE_CHOICES = [
+    (PRESENCE_TOUTES, _("Toutes")),
+    (PRESENCE_PRESENTES, _("Présentes sur le site")),
+    (PRESENCE_ABSENTES, _("Absentes du site")),
+]
 SORT_KEYS = ("candidat", "date", "statut", "verdict", "anomalies")
 #: Liste d'une offre : tri supplémentaire par score d'adéquation (KAN-43, règle 34).
 SORT_KEYS_OFFRE = (*SORT_KEYS, "adequation")
@@ -77,6 +84,7 @@ class CandidatureFilter:
     statuts: list[str] = field(default_factory=list)
     verdicts: list[str] = field(default_factory=list)
     anomalies: str = ANOMALIES_TOUTES
+    presence: str = PRESENCE_TOUTES
     q: str = ""
     tri: str = DEFAULT_SORT
     desc: bool = False
@@ -97,6 +105,9 @@ class CandidatureFilter:
         anomalies = params.get("anomalies", ANOMALIES_TOUTES)
         if anomalies not in {a for a, _ in ANOMALIE_CHOICES}:
             anomalies = ANOMALIES_TOUTES
+        presence = params.get("presence", PRESENCE_TOUTES)
+        if presence not in {p for p, _ in PRESENCE_CHOICES}:
+            presence = PRESENCE_TOUTES
         tri_raw = params.get("tri", DEFAULT_SORT)
         desc = tri_raw.startswith("-")
         tri = tri_raw[1:] if desc else tri_raw  # un seul « - » accepté
@@ -112,6 +123,7 @@ class CandidatureFilter:
             statuts=statuts,
             verdicts=verdicts,
             anomalies=anomalies,
+            presence=presence,
             q=(params.get("q") or "")[:SEARCH_MAX_LENGTH],
             tri=tri,
             desc=desc,
@@ -134,6 +146,7 @@ class CandidatureFilter:
             self.statuts
             or self.verdicts
             or self.anomalies != ANOMALIES_TOUTES
+            or self.presence != PRESENCE_TOUTES
             or self.search_tokens
         )
 
@@ -157,6 +170,8 @@ class CandidatureFilter:
         params += [("verdict", v) for v in self.verdicts]
         if self.anomalies != ANOMALIES_TOUTES:
             params.append(("anomalies", self.anomalies))
+        if self.presence != PRESENCE_TOUTES:
+            params.append(("presence", self.presence))
         if self.q and include_q:
             params.append(("q", self.q))
         if include_tri and (self.tri, self.desc) != (DEFAULT_SORT, False):
@@ -170,6 +185,7 @@ class CandidatureFilter:
             "statuts": self.statuts,
             "verdicts": self.verdicts,
             "anomalies": self.anomalies,
+            "presence": self.presence,
             # Un nom n'est conservé que si la recherche s'applique réellement (≥ 2 caractères).
             "recherche": self.q if self.search_tokens else "",
             "tri": self.tri_param,
@@ -193,6 +209,10 @@ class CandidatureFilter:
             qs = qs.filter(nb_anomalies__gt=0)
         elif self.anomalies == ANOMALIES_SANS:
             qs = qs.filter(nb_anomalies=0)
+        if self.presence == PRESENCE_PRESENTES:
+            qs = qs.filter(absente_du_site_le__isnull=True)
+        elif self.presence == PRESENCE_ABSENTES:
+            qs = qs.filter(absente_du_site_le__isnull=False)
         for token in self.search_tokens:
             qs = qs.filter(candidat__nom_normalise__contains=token)
         return qs.order_by(*self.ordering())

@@ -13,7 +13,14 @@ from django.utils.translation import gettext_noop
 from apps.evaluation import decisions as rules
 from apps.evaluation import lots
 
-from .filters import ANOMALIE_CHOICES, ANOMALIES_TOUTES, VERDICT_CHOICES, CandidatureFilter
+from .filters import (
+    ANOMALIE_CHOICES,
+    ANOMALIES_TOUTES,
+    PRESENCE_CHOICES,
+    PRESENCE_TOUTES,
+    VERDICT_CHOICES,
+    CandidatureFilter,
+)
 from .models import Candidature
 
 S = Candidature.Statut
@@ -62,6 +69,13 @@ AVERTISSEMENT_TITRES = {
         gettext_noop("Verdict du moteur non favorable"),
         rules.AVERTISSEMENT_LIBELLES[rules.AVERTISSEMENT_VERDICT],
     ),
+    rules.AVERTISSEMENT_ABSENTE: (
+        gettext_noop("Absentes du site"),
+        gettext_noop(
+            "Ces candidatures ne sont plus présentes sur le site (retirées, ou compte supprimé "
+            "ou désactivé)."
+        ),
+    ),
 }
 
 
@@ -95,6 +109,10 @@ def resume_filtres(payload: dict, recherche: str = "") -> list[str]:
         resume.append(_("Verdict : %(v)s") % {"v": ", ".join(str(labels[v]) for v in flt.verdicts)})
     if flt.anomalies != ANOMALIES_TOUTES:
         resume.append(_("Anomalies : %(v)s") % {"v": dict(ANOMALIE_CHOICES)[flt.anomalies]})
+    if flt.presence != PRESENCE_TOUTES:
+        resume.append(
+            _("Présence sur le site : %(v)s") % {"v": dict(PRESENCE_CHOICES)[flt.presence]}
+        )
     if flt.search_tokens:
         resume.append(_("Recherche : « %(v)s »") % {"v": flt.q})
     return resume or [_("Aucun filtre : toutes les candidatures du poste")]

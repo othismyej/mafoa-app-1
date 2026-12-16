@@ -1,0 +1,6 @@
+{% load i18n %}{% comment %}
+Marques du cycle de vie d'une candidature (KAN-46, règles 56-57 et 68) : absence du site
+(« Retirée du site », « Compte supprimé », « Compte désactivé ») et sortie du périmètre d'une
+spontanée. Paramètres : c (candidature), date (facultatif, affiche la date de la marque).
+Le texte porte le sens : la couleur n'est qu'un renfort (WCAG 1.4.1).
+{% endcomment %}{% if c.absente_du_site_le %}<span class="badge badge-absente badge-plain whitespace-nowrap" data-presence="{{ c.motif_absence }}"{% if not date %} title="{% blocktranslate with d=c.absente_du_site_le|date:'d/m/Y' %}Depuis le {{ d }}{% endblocktranslate %}"{% endif %}>{{ c.get_motif_absence_display }}{% if date %} · {% blocktranslate with d=c.absente_du_site_le|date:'d/m/Y' %}depuis le {{ d }}{% endblocktranslate %}{% endif %}</span>{% endif %}{% if c.hors_perimetre_le %}{% if c.absente_du_site_le %} {% endif %}<span class="badge badge-figee badge-plain whitespace-nowrap" data-perimetre="{{ c.motif_hors_perimetre }}">{% if c.motif_hors_perimetre == "cv_retire" %}{% translate "CV retiré du site" %}{% else %}{% translate "Dossier figé" %}{% endif %}{% if date %} · {% blocktranslate with d=c.hors_perimetre_le|date:'d/m/Y' %}depuis le {{ d }}{% endblocktranslate %}{% endif %}</span>{% endif %}

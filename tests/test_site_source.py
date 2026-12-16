@@ -19,13 +19,14 @@ def test_volumes_attendus():
     assert len(s.list_concours()) == 2
     assert len(s.list_postes()) == 10
     assert len(s.list_offres()) == 5
-    # 50 candidats + 2 doublons, une candidature de concours ou d'offre chacun ; plus 4
-    # nouveaux candidats et 6 candidatures spontanées (KAN-39, comptes par type) ; KAN-46 lot 2 :
+    # 50 candidats + 2 doublons, une candidature de concours ou d'offre chacun ; KAN-46 lot 2 :
     # un compte sur deux postes d'un même concours et un compte sur deux offres (même CV).
-    assert len(s.list_candidats()) == 56
+    # KAN-46 lot 3 (règle 54) : 3 profils CVthèque avec CV n'ayant jamais postulé ; seuls les
+    # comptes ayant une candidature importable sont listés.
+    assert len(s.list_candidats()) == 55
     par_type = Counter(a.type for a in s.list_candidatures())
     assert par_type["concours"] + par_type["offre"] == 54
-    assert par_type["spontanee"] == 6
+    assert par_type["spontanee"] == 3
 
 
 def test_generation_deterministe():

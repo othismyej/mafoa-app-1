@@ -1,0 +1,729 @@
+"""Tests d'acceptation de KAN-46, lot 3 — spontanées CVthèque, retraits, ``DatabaseSource``.
+
+Les attentes sont fondées sur ``docs/specs/KAN-46-alignement-site.md`` (règles 54 à 80, CA52 à
+CA70). Données fictives uniquement (``FixtureSource`` et sources de test en mémoire) ; aucun
+appel IA.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import asdict
+from datetime import UTC, date, datetime, timedelta
+from types import SimpleNamespace
+from unittest import mock
+
+import pytest
+from django.conf import settings
+from django.core.management import call_command
+from django.test import override_settings
+from django.urls import reverse
+from django.utils import timezone
+
+from apps.accounts.models import Role
+from apps.audit.models import AuditAction, JournalAudit
+from apps.evaluation.decisions import ConfirmationRequise, DecisionError
+from apps.evaluation.models import Anomalie, Decision
+from apps.evaluation.services import record_decision
+from apps.exports.candidatures import presence_sur_le_site
+from apps.recruitment import spontanees as service
+from apps.recruitment.models import Candidat, Candidature, DetailsSpontanee, Piece
+from apps.recruitment.selectors import tableau_de_bord
+from integrations.site_source.base import SiteSource, get_source
+from integrations.site_source.checks import check_disparitions_max_pourcent
+from integrations.site_source.dto import (
+    CandidatDTO,
+    CandidatureDTO,
+    IdentifiantsSource,
+    OffreEmploiDTO,
+    OrganisationDTO,
+    ProfilCVthequeDTO,
+)
+from integrations.site_source.fixture_source import FixtureSource
+from integrations.site_source.router import SiteRouter
+from integrations.site_source.stockage import cle_objet_autorisee
+from integrations.site_source.sync import sync_from_source
+
+from .conftest import make_user
+from .test_candidatures_spontanees import by_attr
+from .test_poste_candidatures import parse, row_ids
+
+pytestmark = pytest.mark.django_db
+
+S = Candidature.Statut
+MOTIF = "Décision fictive motivée pour les tests du lot 3."
+LISTE_SPONTANEES = reverse("recruitment:spontanees_liste")
+
+# Identifiants de la fixture (règle 54) : P1 Salma (CV, jamais postulé), Anas (postule au
+# cycle), Rim (CV retiré au cycle), Omar (sans CV), profil au nom vide, compte ayant postulé.
+SALMA, ANAS, RIM, OMAR = "CP-900001", "CP-900002", "CP-900003", "CP-900004"
+OFFRE_ANAS = "JA-9003"  # candidature d'Anas au cycle de vie
+OFFRE_SUPPRIMEE = "JA-9002"
+COMPTE_DESACTIVE, COMPTE_SUPPRIME = "U-2", "U-4"
+
+
+@pytest.fixture
+def dir1(db):
+    return make_user("dir1@mafoa.test", Role.DIRECTION)
+
+
+@pytest.fixture
+def cons1(db):
+    return make_user("cons1@mafoa.test", Role.CONSULTANT)
+
+
+def sync(**kwargs):
+    options = {k: kwargs.pop(k) for k in ("since", "forcer_disparitions", "actor") if k in kwargs}
+    return sync_from_source(FixtureSource(**kwargs), compute_hashes=False, **options)
+
+
+def cand(source_id) -> Candidature:
+    return Candidature.objects.get(source_id=source_id)
+
+
+def fiche(c) -> str:
+    return reverse("recruitment:candidature_detail", args=[c.pk])
+
+
+def marques(c, operation):
+    return JournalAudit.objects.filter(
+        action=AuditAction.UPDATE, object_id=str(c.pk), metadata__operation=operation
+    )
+
+
+def get(client, user, url):
+    client.force_login(user)
+    return client.get(url)
+
+
+def liste_spontanees(client, user, **params) -> list[int]:
+    client.force_login(user)
+    query = "&".join(f"{k}={v}" for k, v in params.items())
+    return row_ids(parse(client.get(f"{LISTE_SPONTANEES}?{query}")))
+
+
+# --------------------------------------------------------------------------------------
+# Source de test en mémoire (garde-fou, empreinte de profil)
+# --------------------------------------------------------------------------------------
+
+ORG = "ET-00000000-0000-4000-8000-0000000000e1"
+
+
+class SourceMemoire(SiteSource):
+    """Une organisation, une offre ; candidats, candidatures et identifiants fournis."""
+
+    name = "memoire"
+
+    def __init__(self, candidats, candidatures, identifiants=None):
+        self.candidats, self.candidatures, self.identifiants = candidats, candidatures, identifiants
+
+    def list_organisations(self):
+        return [OrganisationDTO(ORG, "Organisation fictive", "prive")]
+
+    def list_concours(self):
+        return []
+
+    def list_postes(self):
+        return []
+
+    def list_offres(self):
+        return [
+            OffreEmploiDTO(
+                "JO-1", ORG, "Offre fictive", "o-f", False, "", "CDI", "presentiel", "",
+                "", 1, "", "", [], None, None, "ouverte", None,
+            )
+        ]  # fmt: skip
+
+    def list_candidats(self, since=None):
+        return list(self.candidats)
+
+    def list_candidatures(self, since=None):
+        return list(self.candidatures)
+
+    def list_pieces(self, since=None):
+        return []
+
+    def list_identifiants(self):
+        if self.identifiants is not None:
+            return self.identifiants
+        return IdentifiantsSource(
+            candidatures=frozenset(a.source_id for a in self.candidatures),
+            profils=frozenset(a.source_id for a in self.candidatures if a.type == "spontanee"),
+            comptes=frozenset(c.source_id for c in self.candidats),
+        )
+
+    def read_piece(self, storage_key, *, max_bytes=None, timeout=None):
+        raise FileNotFoundError(storage_key)
+
+
+DATE = datetime(2026, 10, 1, 9, tzinfo=UTC)
+
+
+def volume(n):
+    candidats = [CandidatDTO(f"U-{i}", f"Fictif Volume{i}") for i in range(1, n + 1)]
+    candidatures = [
+        CandidatureDTO(f"JA-{i}", f"U-{i}", DATE, {}, offre_source_id="JO-1", type="offre")
+        for i in range(1, n + 1)
+    ]
+    return candidats, candidatures
+
+
+# --------------------------------------------------------------------------------------
+# CA52 à CA58 — candidatures spontanées (profils CVthèque)
+# --------------------------------------------------------------------------------------
+
+
+def test_ca52_perimetre_des_spontanees():
+    source = FixtureSource()
+    sp = {a.source_id: a for a in source.list_candidatures() if a.type == "spontanee"}
+    assert set(sp) == {SALMA, ANAS, RIM}
+    ids = source.list_identifiants()
+    assert OMAR in ids.profils and OMAR not in ids.candidatures  # P2 : sans CV
+    ont_postule = {
+        a.candidat_source_id for a in source.list_candidatures() if a.type != "spontanee"
+    }
+    assert not {a.candidat_source_id for a in sp.values()} & ont_postule  # P3 exclu
+    sync()
+    assert set(
+        Candidature.objects.filter(type="spontanee").values_list("source_id", flat=True)
+    ) == set(sp)
+    # Le profil au nom complet vide n'est jamais importé ni listé.
+    assert not Candidat.objects.filter(nom_complet="").exists()
+
+
+def test_ca52_compte_ayant_postule_refuse():
+    candidats = [CandidatDTO("U-1", "Fictive Une"), CandidatDTO("U-2", "Fictif Deux")]
+    candidatures = [
+        CandidatureDTO("JA-1", "U-1", DATE, {}, offre_source_id="JO-1", type="offre"),
+        CandidatureDTO("CP-1", "U-1", DATE, {}, type="spontanee"),
+        CandidatureDTO("CP-2", "U-2", DATE, {}, type="spontanee"),
+    ]
+    report = sync_from_source(SourceMemoire(candidats, candidatures), compute_hashes=False)
+    assert report.refus_par_motif.get("a_deja_postule") == 1
+    assert set(Candidature.objects.values_list("source_id", flat=True)) == {"JA-1", "CP-2"}
+
+
+def test_ca53_profil_qui_postule_ensuite(client, dir1):
+    sync()
+    sp = cand(ANAS)
+    record_decision(sp, dir1, S.VIVIER, MOTIF, confirmer_avertissements=True)
+    avant_compteurs = service.compteurs_spontanees()
+    assert sp.pk in liste_spontanees(client, dir1)
+
+    report = sync(cycle_de_vie=True)
+    sp.refresh_from_db()
+    assert report.spontanees["sorties_a_postule"] == 1
+    assert (sp.motif_hors_perimetre, sp.statut) == ("a_postule", S.VIVIER)
+    assert sp.hors_perimetre_le is not None
+    assert sp.decisions.count() == 1
+    # Liste, compteurs et tableau de bord hors spontanées figées.
+    assert sp.pk not in liste_spontanees(client, dir1)
+    compteurs = service.compteurs_spontanees()
+    # Rim sort aussi au même cycle (CV retiré).
+    assert (compteurs.total, compteurs.vivier) == (avant_compteurs.total - 2, 0)
+    assert tableau_de_bord().candidatures_spontanees == compteurs.total
+    # Audit ``update`` de la sortie, acteur « synchronisation », statut conservé.
+    (entree,) = marques(sp, "sortie_perimetre")
+    assert entree.actor_repr == "synchronisation"
+    assert entree.after["motif_hors_perimetre"] == "a_postule"
+    assert entree.metadata["statut"] == S.VIVIER
+    # Fiche : bandeau « dossier figé », pas de formulaire de décision.
+    root = parse(get(client, dir1, fiche(sp)))
+    (bandeau,) = by_attr(root, "data-fige", "a_postule")
+    texte = bandeau.text()
+    assert (
+        "Ce candidat a postulé depuis à un poste ou une offre : dossier spontané figé au" in texte
+    )
+    assert timezone.localtime(sp.hors_perimetre_le).strftime("%d/%m/%Y") in texte
+    assert not by_attr(root, "data-decision-form")
+    assert by_attr(root, "data-decision-indisponible")
+    # Refus serveur ``hors_perimetre`` (formulaire et service), tracé.
+    response = client.post(
+        reverse("recruitment:decision_enregistrer", args=[sp.pk]),
+        {
+            "decision": S.REJETEE,
+            "motif": MOTIF,
+            "statut_attendu": S.VIVIER,
+            "derniere_decision_id": sp.decisions.get().pk,
+        },
+    )
+    assert response.status_code == 400
+    assert JournalAudit.objects.filter(metadata__refus="hors_perimetre").exists()
+    with pytest.raises(DecisionError) as exc:
+        record_decision(sp, dir1, S.REJETEE, MOTIF)
+    assert exc.value.code == "hors_perimetre"
+    assert Candidature.objects.get(pk=sp.pk).statut == S.VIVIER
+    # La nouvelle candidature n'hérite de rien ; elle mène au dossier figé.
+    ja = cand(OFFRE_ANAS)
+    assert ja.candidat_id == sp.candidat_id and ja.statut == S.RECUE
+    assert not Decision.objects.filter(candidature=ja).exists()
+    assert not Anomalie.objects.filter(candidature=ja, candidature_liee=sp).exists()
+    root = parse(get(client, dir1, fiche(ja)))
+    (lien,) = by_attr(root, "data-dossier-spontane", str(sp.pk))
+    assert "figée au" in lien.text()
+
+
+def test_ca54_sortie_definitive_meme_si_la_candidature_disparait(dir1):
+    sync()
+    sync(cycle_de_vie=True)
+    report = sync()  # JA-9003 n'existe plus au site
+    sp, ja = cand(ANAS), cand(OFFRE_ANAS)
+    assert sp.motif_hors_perimetre == "a_postule" and sp.hors_perimetre_le is not None
+    assert report.spontanees["figees_ignorees"] == 1
+    assert not marques(sp, "reintegration_perimetre").exists()
+    assert ja.motif_absence == "supprimee"
+
+
+def test_ca55_cv_retire_puis_redepose(client, dir1):
+    sync()
+    rim = cand(RIM)
+    record_decision(rim, dir1, S.REJETEE, MOTIF)
+    report = sync(cycle_de_vie=True)
+    rim.refresh_from_db()
+    assert report.spontanees["sorties_cv_retire"] == 1
+    assert rim.motif_hors_perimetre == "cv_retire"
+    assert rim.pk not in liste_spontanees(client, dir1)
+    root = parse(client.get(fiche(rim)))
+    assert by_attr(root, "data-fige", "cv_retire")
+    report = sync()
+    rim.refresh_from_db()
+    assert report.spontanees["reintegrees"] == 1
+    assert rim.hors_perimetre_le is None and rim.motif_hors_perimetre == ""
+    assert rim.statut == S.REJETEE and rim.decisions.count() == 1
+    assert rim.pk in liste_spontanees(client, dir1)
+    assert marques(rim, "sortie_perimetre").count() == 1
+    assert marques(rim, "reintegration_perimetre").count() == 1
+    # Décisions de nouveau applicables (KAN-39 : rejetée → vivier, révision).
+    with pytest.raises(ConfirmationRequise):
+        record_decision(rim, dir1, S.VIVIER, MOTIF)
+
+
+def test_ca56_situation_actuelle_et_filtres(client, dir1):
+    sync()
+    salma = cand(SALMA)
+    d = salma.details_spontanee
+    assert (d.fonction_souhaitee, d.secteur_souhaite, d.lieu_souhaite, d.disponibilite) == (
+        "", "", "", "",
+    )  # fmt: skip
+    assert d.consentement_vivier is None
+    assert d.poste_actuel == "Ingénieure hydraulicienne"
+    assert (d.fonction_actuelle, d.secteur_actuel, d.pays_recherche) == (
+        "ingenieur", "Eau et assainissement", "Maroc",
+    )  # fmt: skip
+    assert d.message.startswith("Ingénieure hydraulicienne") and d.experience_declaree == "5-10"
+    rim = cand(RIM).details_spontanee
+    assert rim.fonction_actuelle == "" and rim.fonction_actuelle_brute == "Achats / Supply Chain"
+    # Colonnes de la règle 61.
+    root = parse(get(client, dir1, LISTE_SPONTANEES))
+    entetes = [n.text() for n in root.find_all(lambda n: n.tag == "th")]
+    for libelle in ("Poste / fonction actuels", "Secteur actuel", "Pays de recherche"):
+        assert any(libelle in e for e in entetes)
+    assert not any("souhaité" in e for e in entetes)
+    (ligne,) = [r for r in by_attr(root, "data-candidature-id", str(salma.pk))]
+    assert "Maroc" in by_attr(ligne, "data-col", "pays")[0].text()
+    assert "Ingénieure hydraulicienne" in by_attr(ligne, "data-col", "fonction")[0].text()
+    # Filtres combinés en ET.
+    anas, rim_c = cand(ANAS), cand(RIM)
+    assert liste_spontanees(client, dir1, fonction="ingenieur") == [salma.pk]
+    assert liste_spontanees(client, dir1, pays="Maroc") == [salma.pk, anas.pk]
+    assert liste_spontanees(client, dir1, pays="Maroc", secteur="Électricité") == [anas.pk]
+    assert liste_spontanees(client, dir1, fonction="technicien", pays="France") == []
+    assert liste_spontanees(client, dir1, fonction="non_precisee") == [rim_c.pk]
+    # Fiche : bloc « Situation et souhaits ».
+    root = parse(client.get(fiche(salma)))
+    (pays,) = by_attr(root, "data-situation", "pays")
+    assert pays.text() == "Maroc"
+    (consentement,) = by_attr(root, "data-souhait", "consentement")
+    assert consentement.text() == "Non renseigné (non recueilli par le site)"
+    assert by_attr(root, "data-consentement-absent")
+
+
+def test_ca57_vivier_demande_toujours_confirmation(dir1):
+    sync()
+    salma = cand(SALMA)
+    with pytest.raises(ConfirmationRequise) as exc:
+        record_decision(salma, dir1, S.VIVIER, MOTIF)
+    assert exc.value.avertissements == ["consentement_inconnu"]
+    assert not salma.decisions.exists()
+    record_decision(salma, dir1, S.VIVIER, MOTIF, confirmer_avertissements=True)
+    entree = JournalAudit.objects.filter(action=AuditAction.DECISION).latest("id")
+    assert entree.metadata["consentement_vivier"] == "inconnu"
+    assert entree.metadata["avertissements_confirmes"] == ["consentement_inconnu"]
+
+
+def test_ca58_empreinte_du_profil_date_la_mise_a_jour(client, dir1):
+    maj = datetime(2026, 9, 1, 8, tzinfo=UTC)
+    profil = ProfilCVthequeDTO(pays_recherche="Maroc")
+    candidats = [CandidatDTO("U-1", "Fictive Profil")]
+
+    def source(experiences):
+        donnees = {"experiences": experiences}
+        return SourceMemoire(
+            candidats,
+            [CandidatureDTO("CP-1", "U-1", DATE, donnees, type="spontanee", profil=profil, date_mise_a_jour=maj)],
+        )  # fmt: skip
+
+    t1, t2 = datetime(2026, 12, 1, 9, tzinfo=UTC), datetime(2027, 1, 15, 9, tzinfo=UTC)
+    with mock.patch("django.utils.timezone.now", return_value=t1):
+        sync_from_source(source([{"poste": "Agent fictif"}]), compute_hashes=False)
+        sync_from_source(source([{"poste": "Agent fictif"}]), compute_hashes=False)
+    d = DetailsSpontanee.objects.get()
+    assert d.mise_a_jour_source_le == maj  # aucun changement d'empreinte
+    with mock.patch("django.utils.timezone.now", return_value=t2):
+        sync_from_source(
+            source([{"poste": "Agent fictif"}, {"poste": "Technicien fictif"}]),
+            compute_hashes=False,
+        )
+    d.refresh_from_db()
+    assert d.mise_a_jour_source_le == t2
+    c = Candidature.objects.get(source_id="CP-1")
+    assert c.modifiee_source_le is None  # profil mis à jour sur place (règle 63, pas 46)
+    assert service.fin_conservation(c) == date(2029, 1, 15)
+    root = parse(get(client, dir1, fiche(c)))
+    assert "15/01/2029" in by_attr(root, "data-fin-conservation")[0].text()
+
+
+# --------------------------------------------------------------------------------------
+# CA59 à CA64 — retraits et suppressions
+# --------------------------------------------------------------------------------------
+
+
+def _preselectionner(c, dir1):
+    Candidature.objects.filter(pk=c.pk).update(statut=S.ELIGIBLE)
+    c.refresh_from_db()
+    return record_decision(c, dir1, S.PRESELECTIONNEE, MOTIF)
+
+
+def test_ca59_candidature_retiree_du_site(client, dir1):
+    sync()
+    ja = cand(OFFRE_SUPPRIMEE)
+    decision = _preselectionner(ja, dir1)
+    Anomalie.objects.create(candidature=ja, type="autre", gravite="info", description="Fictive")
+    nb_pieces = ja.pieces.count()
+    sync(cycle_de_vie=True)
+    ja.refresh_from_db()
+    assert ja.motif_absence == "supprimee" and ja.absente_du_site_le is not None
+    assert ja.statut == S.PRESELECTIONNEE and list(ja.decisions.all()) == [decision]
+    assert ja.pieces.count() == nb_pieces and ja.anomalies.count() == 1
+    (entree,) = marques(ja, "absence_site")
+    assert entree.before == {"absente_du_site_le": None, "motif_absence": ""}
+    assert entree.after["motif_absence"] == "supprimee"
+    # Badge dans la liste et la fiche ; filtre « absentes ».
+    liste = reverse("recruitment:offre_detail", args=[ja.offre_id])
+    root = parse(get(client, dir1, liste))
+    (badge,) = by_attr(root, "data-presence", "supprimee")
+    assert badge.text() == "Retirée du site"
+    assert row_ids(parse(client.get(f"{liste}?presence=absentes"))) == [ja.pk]
+    assert ja.pk not in row_ids(parse(client.get(f"{liste}?presence=presentes")))
+    root = parse(client.get(fiche(ja)))
+    (bandeau,) = by_attr(root, "data-absence", "supprimee")
+    assert "Retirée du site" in bandeau.text()
+    # Export KAN-37 : colonne « Présence sur le site » réelle.
+    attendu = timezone.localtime(ja.absente_du_site_le).strftime("%d/%m/%Y")
+    assert presence_sur_le_site(ja) == f"Retirée du site (depuis le {attendu})"
+
+
+def test_ca60_compte_supprime_et_compte_desactive(client, dir1):
+    sync()
+    report = sync(cycle_de_vie=True)
+    supprime = Candidature.objects.filter(candidat__source_id=COMPTE_SUPPRIME)
+    desactive = Candidature.objects.filter(candidat__source_id=COMPTE_DESACTIVE)
+    assert supprime.exists() and desactive.exists()
+    assert set(supprime.values_list("motif_absence", flat=True)) == {"compte_supprime"}
+    assert set(desactive.values_list("motif_absence", flat=True)) == {"compte_desactive"}
+    compte_supprime = Candidat.objects.get(source_id=COMPTE_SUPPRIME)
+    compte_desactive = Candidat.objects.get(source_id=COMPTE_DESACTIVE)
+    assert compte_supprime.compte_absent_le is not None
+    assert compte_desactive.compte_absent_le is None
+    assert compte_desactive.compte_desactive_le is not None
+    assert report.disparitions == "appliquees"
+    c = desactive.first()
+    root = parse(get(client, dir1, fiche(c)))
+    assert (
+        by_attr(root, "data-absence", "compte_desactive")[0].text().startswith("Compte désactivé")
+    )
+    # Liste KAN-10 du poste : badge textuel.
+    poste = c.poste_concours
+    url = reverse("recruitment:poste_candidatures", args=[poste.concours_id, poste.pk])
+    root = parse(client.get(f"{url}?presence=absentes"))
+    assert c.pk in row_ids(root)
+    assert by_attr(root, "data-presence", "compte_desactive")
+
+
+def test_ca61_reapparition_leve_la_marque(dir1):
+    sync()
+    sync(cycle_de_vie=True)
+    ja = cand(OFFRE_SUPPRIMEE)
+    assert ja.absente_du_site_le is not None
+    report = sync()
+    ja.refresh_from_db()
+    assert ja.absente_du_site_le is None and ja.motif_absence == ""
+    (entree,) = marques(ja, "reapparition_site")
+    assert entree.after == {"absente_du_site_le": None, "motif_absence": ""}
+    assert report.disparitions_detail["candidatures"]["levees"] >= 1
+    compte = Candidat.objects.get(source_id=COMPTE_SUPPRIME)
+    assert compte.compte_absent_le is None
+    assert (
+        not Candidature.objects.filter(absente_du_site_le__isnull=False)
+        .exclude(source_id=OFFRE_ANAS)
+        .exists()
+    )
+
+
+def test_ca62_garde_fou_suspend_puis_forcage_trace():
+    candidats, candidatures = volume(100)
+    sync_from_source(SourceMemoire(candidats, candidatures), compute_hashes=False)
+    reste = SourceMemoire(candidats, candidatures[:70])
+    report = sync_from_source(reste, compute_hashes=False)
+    assert report.disparitions == "suspendues"
+    detail = report.disparitions_detail["candidatures"]
+    assert (detail["importes"], detail["a_marquer"], detail["marques"]) == (100, 30, 0)
+    assert not Candidature.objects.filter(absente_du_site_le__isnull=False).exists()
+    meta = JournalAudit.objects.filter(action=AuditAction.SYNC).latest("id").metadata
+    assert meta["disparitions"] == "suspendues"
+    assert meta["disparitions_detail"]["candidatures"]["a_marquer"] == 30
+    assert meta["forcer_disparitions"] is False
+    # Ensemble vide : suspendu aussi.
+    vide = SourceMemoire([], [], IdentifiantsSource())
+    assert sync_from_source(vide, compute_hashes=False).disparitions == "suspendues"
+    assert not Candidature.objects.filter(absente_du_site_le__isnull=False).exists()
+    # Forçage humain, tracé dans l'audit.
+    report = sync_from_source(reste, compute_hashes=False, forcer_disparitions=True)
+    assert report.disparitions == "forcees"
+    assert Candidature.objects.filter(absente_du_site_le__isnull=False).count() == 30
+    meta = JournalAudit.objects.filter(action=AuditAction.SYNC).latest("id").metadata
+    assert meta["forcer_disparitions"] is True and meta["disparitions"] == "forcees"
+
+
+def test_ca62_commande_forcer_disparitions(capsys):
+    call_command("sync_site", "--forcer-disparitions")
+    out = capsys.readouterr().out
+    assert "Garde-fou des disparitions forcé (tracé)." in out
+    meta = JournalAudit.objects.filter(action=AuditAction.SYNC).latest("id").metadata
+    assert meta["forcer_disparitions"] is True
+
+
+@pytest.mark.parametrize("valeur", [0, 101, -5, "20", True, None])
+def test_ca62_seuil_invalide_refuse_au_demarrage(valeur):
+    with override_settings(SYNC_DISPARITIONS_MAX_POURCENT=valeur):
+        (erreur,) = check_disparitions_max_pourcent()
+    assert erreur.id == "site_source.E001"
+
+
+def test_ca62_seuil_valide():
+    assert settings.SYNC_DISPARITIONS_MAX_POURCENT == 20
+    assert check_disparitions_max_pourcent() == []
+
+
+def test_ca63_synchronisation_incrementale_ne_marque_rien():
+    sync()
+    report = sync(cycle_de_vie=True, since=timezone.now() - timedelta(days=3650))
+    assert report.disparitions == "incrementale" and report.disparitions_detail == {}
+    assert not Candidature.objects.filter(absente_du_site_le__isnull=False).exists()
+    assert not Candidat.objects.filter(compte_absent_le__isnull=False).exists()
+    assert (
+        not Piece.objects.filter(absente_du_site_le__isnull=False)
+        .exclude(source_id__contains="-ancien-")
+        .exists()
+    )
+
+
+def test_ca64_decision_sur_candidature_absente(client, dir1):
+    sync()
+    sync(cycle_de_vie=True)
+    ja = cand(OFFRE_SUPPRIMEE)
+    with pytest.raises(ConfirmationRequise) as exc:
+        record_decision(ja, dir1, S.ELIGIBLE, MOTIF)
+    assert "candidature_absente_du_site" in exc.value.avertissements
+    assert not ja.decisions.exists()
+    # Depuis la fiche : avertissement affiché, puis confirmation.
+    url = reverse("recruitment:decision_enregistrer", args=[ja.pk])
+    client.force_login(dir1)
+    data = {"decision": S.ELIGIBLE, "motif": MOTIF, "statut_attendu": ja.statut}
+    response = client.post(url, data)
+    assert "n’est plus présente sur le site" in response.content.decode()
+    assert not ja.decisions.exists()
+    response = client.post(url, {**data, "confirmer_avertissements": "1"})
+    assert response.status_code == 302
+    entree = JournalAudit.objects.filter(action=AuditAction.DECISION).latest("id")
+    assert "candidature_absente_du_site" in entree.metadata["avertissements_confirmes"]
+
+
+def test_ca64_spontanee_absente_avertit_aussi(dir1):
+    sync()
+    salma = cand(SALMA)
+    Candidature.objects.filter(pk=salma.pk).update(
+        absente_du_site_le=timezone.now(), motif_absence="supprimee"
+    )
+    salma.refresh_from_db()
+    with pytest.raises(ConfirmationRequise) as exc:
+        record_decision(salma, dir1, S.REJETEE, MOTIF)
+    assert exc.value.avertissements == ["candidature_absente_du_site"]
+
+
+# --------------------------------------------------------------------------------------
+# CA65 à CA69 — DatabaseSource préparée
+# --------------------------------------------------------------------------------------
+
+
+def test_ca65_database_source_non_branchee():
+    with pytest.raises(NotImplementedError, match="accès à la base du site non encore obtenu"):
+        get_source("database")
+    assert "site" not in settings.DATABASES
+
+
+@pytest.mark.parametrize(
+    "cle",
+    ["media/concour_applications/x/y/u-abc/f.pdf", "media/cv/u-abc/f.docx", "media/resumes/f.pdf"],
+)
+def test_ca66_prefixes_autorises(cle):
+    assert cle_objet_autorisee(cle)
+
+
+@pytest.mark.parametrize(
+    "cle",
+    [
+        "media/profile_picture/u-abc/p.jpg",
+        "media/profile_pictures/p.png",
+        "media/tmp/uploads/x.pdf",
+        "media/cv/../profile_picture/p.jpg",
+        "concour_applications/f.pdf",
+        "media/cv/",
+        "",
+        None,
+        " media/cv/f.pdf",
+    ],
+)
+def test_ca66_prefixes_refuses(cle):
+    assert not cle_objet_autorisee(cle)
+
+
+def _modele(app_label):
+    return SimpleNamespace(_meta=SimpleNamespace(app_label=app_label))
+
+
+def test_ca67_router_lecture_seule():
+    router = SiteRouter()
+    with pytest.raises(PermissionError):
+        router.db_for_write(_modele("site_db"))
+    assert router.db_for_read(_modele("site_db")) == "site"
+    assert router.allow_migrate("site", "recruitment") is False
+    assert router.allow_migrate("site", "site_db") is False
+    assert router.allow_migrate("default", "site_db") is False
+    # Rien ne change pour ``default``.
+    assert router.db_for_read(_modele("recruitment")) is None
+    assert router.db_for_write(_modele("recruitment")) is None
+    assert router.allow_migrate("default", "recruitment") is None
+    assert "integrations.site_source.router.SiteRouter" in settings.DATABASE_ROUTERS
+
+
+def test_ca69_document_database_source():
+    doc = (settings.BASE_DIR / "docs" / "site" / "database-source.md").read_text(encoding="utf-8")
+    for methode in (
+        "list_organisations", "list_concours", "list_postes", "list_offres", "list_candidats",
+        "list_candidatures", "list_pieces", "list_referentiels", "list_publications",
+        "list_identifiants", "read_piece",
+    ):  # fmt: skip
+        assert f"`{methode}" in doc, methode
+    for attendu in ("mafoa_ro", "CREATE VIEW", "GRANT SELECT", "since", "10 min"):
+        assert attendu in doc, attendu
+
+
+# --------------------------------------------------------------------------------------
+# CA70 — audit ``sync`` sans donnée personnelle
+# --------------------------------------------------------------------------------------
+
+
+def test_ca70_audit_sync_compteurs_sans_donnee_personnelle():
+    source = FixtureSource(cycle_de_vie=True)
+    sync()
+    sync_from_source(source, compute_hashes=False)
+    entree = JournalAudit.objects.filter(action=AuditAction.SYNC).latest("id")
+    meta = entree.metadata
+    for cle in (
+        "refus_par_motif", "referentiels", "cv_remplaces", "dossiers_modifies_source",
+        "absences_detail", "spontanees", "disparitions", "disparitions_detail",
+        "forcer_disparitions",
+    ):  # fmt: skip
+        assert cle in meta, cle
+    assert meta["spontanees"]["sorties_a_postule"] == 1
+    assert meta["disparitions_detail"]["candidatures"]["marques"] >= 4
+    texte = json.dumps(meta, ensure_ascii=False) + entree.object_repr
+    valeurs = []
+    for c in FixtureSource().list_candidats():
+        valeurs += [c.nom_complet, c.email, c.telephone, c.cin]
+        if c.date_naissance:
+            valeurs += [c.date_naissance.isoformat(), c.date_naissance.strftime("%d/%m/%Y")]
+    valeurs += [p.storage_key for p in FixtureSource().list_pieces()]
+    for valeur in filter(None, valeurs):
+        assert valeur not in texte, valeur
+    # Entrées ``update`` des marques : sans nom non plus.
+    for e in JournalAudit.objects.filter(
+        action=AuditAction.UPDATE, metadata__operation__in=["absence_site", "sortie_perimetre"]
+    ):
+        assert e.object_repr.split(" #")[0] in ("Candidature", "Candidat", "Pièce")
+        assert e.actor_repr == "synchronisation"
+
+
+# --------------------------------------------------------------------------------------
+# Permissions des vues modifiées
+# --------------------------------------------------------------------------------------
+
+
+def _urls_modifiees():
+    sync()
+    ja = cand(OFFRE_SUPPRIMEE)
+    ca = Candidature.objects.filter(type="concours").first()
+    poste = ca.poste_concours
+    return [
+        LISTE_SPONTANEES + "?pays=Maroc",
+        reverse("recruitment:poste_candidatures", args=[poste.concours_id, poste.pk])
+        + "?presence=absentes",
+        reverse("recruitment:offre_detail", args=[ja.offre_id]) + "?presence=absentes",
+        fiche(ja),
+        fiche(cand(SALMA)),
+        reverse("exports:poste_candidatures_xlsx", args=[poste.concours_id, poste.pk])
+        + "?presence=absentes",
+    ]
+
+
+def test_permissions_vues_modifiees(client, dir1, cons1):
+    urls = _urls_modifiees()
+    for url in urls:
+        assert get(client, dir1, url).status_code == 200, url
+    for url in urls:
+        response = get(client, cons1, url)
+        assert response.status_code == 403, url
+    assert JournalAudit.objects.filter(action=AuditAction.ACCESS_DENIED).count() >= len(urls)
+    client.logout()
+    for url in urls:
+        response = client.get(url)
+        assert response.status_code == 302 and "login" in response.url, url
+
+
+def test_permission_decision_sur_spontanee_figee(client, dir1, cons1):
+    sync()
+    sync(cycle_de_vie=True)
+    sp = cand(ANAS)
+    client.force_login(cons1)
+    url = reverse("recruitment:decision_enregistrer", args=[sp.pk])
+    assert client.post(url, {"decision": S.REJETEE, "motif": MOTIF}).status_code == 403
+    assert not sp.decisions.exists()
+
+
+def test_contrat_identifiants_frozen():
+    ids = FixtureSource().list_identifiants()
+    assert isinstance(ids, IdentifiantsSource)
+    assert all(isinstance(v, frozenset) for v in asdict(ids).values())
+
+
+def test_ca64_lot_signale_les_candidatures_absentes():
+    """KAN-15 : une candidature absente est un avertissement du lot, à inclure ou exclure."""
+    from apps.evaluation import decisions, lots
+
+    assert decisions.AVERTISSEMENT_ABSENTE in lots.AVERTISSEMENTS_LOT
+    assert lots.avertissements_candidature(S.PRESELECTIONNEE, None, "eligible", absente=True) == [
+        decisions.AVERTISSEMENT_ABSENTE
+    ]
+    assert lots.avertissements_candidature(S.PRESELECTIONNEE, None, "eligible") == []
+    assert lots.CODES_ECHEC["hors_perimetre"] == lots.ECHEC_TRANSITION

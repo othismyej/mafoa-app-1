@@ -10,7 +10,10 @@ import hashlib
 from collections import Counter
 from dataclasses import asdict, dataclass, field
 
+from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured
 from django.db import transaction
+from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
 
 from apps.audit.models import AuditAction
@@ -58,6 +61,13 @@ TYPES_OBJETS = {
 #: restent exacts).
 MAX_IDS_AUDIT = 200
 
+#: États du contrôle des disparitions (KAN-46, règles 66 et 71).
+ETAT_NON_VERIFIEES = "non_verifiees"  # la source ne sait pas lister ses identifiants
+ETAT_INCREMENTALE = "incrementale"  # synchronisation incrémentale : rien n'est marqué
+ETAT_APPLIQUEES = "appliquees"
+ETAT_SUSPENDUES = "suspendues"
+ETAT_FORCEES = "forcees"  # garde-fou levé par un humain (``--forcer-disparitions``)
+
 
 class SyncError(LookupError):
     """Donnée de la source inutilisable : la synchronisation échoue, transaction annulée."""
@@ -100,6 +110,21 @@ class SyncReport:
     pieces_anciennes_retirees: int = 0
     dossiers_modifies_source: list[int] = field(default_factory=list)
     eligibilite_relancee: list[int] = field(default_factory=list)
+    # KAN-46, lot 3 (règles 56, 57, 65 à 71 et 74) : spontanées sorties du périmètre ou
+    # réintégrées ; contrôle des disparitions (état global, détail par type d'objet).
+    spontanees: dict[str, int] = field(
+        default_factory=lambda: {
+            "sorties_a_postule": 0,
+            "sorties_cv_retire": 0,
+            "reintegrees": 0,
+            "figees_ignorees": 0,
+        }
+    )
+    disparitions: str = ETAT_NON_VERIFIEES
+    disparitions_detail: dict[str, dict] = field(default_factory=dict)
+    forcer_disparitions: bool = False
+    #: Identifiants (``source_id``) des candidatures marquées absentes ou réapparues.
+    absences_detail: list[dict] = field(default_factory=list)
     #: Identifiants bruts refusés (jamais journalisés : un identifiant invalide peut contenir
     #: n'importe quoi), pour écarter les objets qui en dépendent.
     refuses_bruts: set = field(default_factory=set, repr=False)
@@ -131,6 +156,11 @@ class SyncReport:
             "dossiers_modifies_source": len(self.dossiers_modifies_source),
             "dossiers_modifies_source_detail": self.dossiers_modifies_source[:MAX_IDS_AUDIT],
             "eligibilite_relancee": len(self.eligibilite_relancee),
+            "spontanees": self.spontanees,
+            "disparitions": self.disparitions,
+            "disparitions_detail": self.disparitions_detail,
+            "forcer_disparitions": self.forcer_disparitions,
+            "absences_detail": self.absences_detail[:MAX_IDS_AUDIT],
         }
 
     def refuser(self, objet: str, source_id, motif: str) -> None:
@@ -401,8 +431,38 @@ def _sync_publications(source, report: SyncReport, now, postes: dict) -> None:
     )
 
 
+def _lister(methode, since):
+    """Appel d'une méthode ``list_*`` ; ``since`` n'est transmis que pour une synchronisation
+    incrémentale (sources simples qui ne le prennent pas en charge)."""
+    return methode() if since is None else methode(since=since)
+
+
+def disparitions_max_pourcent() -> int:
+    """Seuil du garde-fou des disparitions (règle 71) : entier de 1 à 100."""
+    valeur = getattr(settings, "SYNC_DISPARITIONS_MAX_POURCENT", 20)
+    if isinstance(valeur, bool) or not isinstance(valeur, int) or not 1 <= valeur <= 100:
+        # Garde-fou si le contrôle système (site_source.E001) a été contourné.
+        raise ImproperlyConfigured("SYNC_DISPARITIONS_MAX_POURCENT doit être un entier de 1 à 100.")
+    return valeur
+
+
 @transaction.atomic
-def sync_from_source(source: SiteSource, *, actor=None, compute_hashes: bool = True) -> SyncReport:
+def sync_from_source(
+    source: SiteSource,
+    *,
+    actor=None,
+    compute_hashes: bool = True,
+    since=None,
+    forcer_disparitions: bool = False,
+) -> SyncReport:
+    """Synchronise l'application avec la source.
+
+    ``since`` : synchronisation **incrémentale** (objets modifiés depuis cette date) ; aucune
+    marque d'absence n'est alors posée ni levée (règle 66). Sans ``since`` : synchronisation
+    complète, suivie de la comparaison des identifiants (règles 65 à 71).
+    ``forcer_disparitions`` : décision humaine de passer outre le garde-fou (règle 71), tracée
+    dans l'audit ``sync``.
+    """
     # Garde-fou (règle 5) : jamais d'import à côté d'objets aux identifiants hérités.
     herites = identifiants_herites_non_migres()
     if herites:
@@ -411,8 +471,9 @@ def sync_from_source(source: SiteSource, *, actor=None, compute_hashes: bool = T
             f"{herites} identifiant{pluriel} hérité{pluriel} non migré{pluriel} : appliquer les "
             "migrations avant de synchroniser."
         )
+    seuil = disparitions_max_pourcent()
     now = timezone.now()
-    report = SyncReport()
+    report = SyncReport(forcer_disparitions=bool(forcer_disparitions))
     refs = _sync_referentiels(source, report, now)
 
     orgs = {}
@@ -472,7 +533,7 @@ def sync_from_source(source: SiteSource, *, actor=None, compute_hashes: bool = T
         )
 
     candidats = {}
-    for c in source.list_candidats():
+    for c in _lister(source.list_candidats, since):
         if not _valide(report, identifiants.CANDIDAT, c):
             continue
         data = asdict(c)
@@ -482,8 +543,15 @@ def sync_from_source(source: SiteSource, *, actor=None, compute_hashes: bool = T
             Candidat, report, c.source_id, now, **data, sexe="", region=""
         )
 
-    candidatures = _sync_candidatures(source, report, now, candidats, postes, offres, actor)
-    _sync_pieces(source, report, now, candidatures, compute_hashes)
+    candidatures = _sync_candidatures(
+        source, report, now, candidats, postes, offres, actor, since=since
+    )
+    _sortir_spontanees_ayant_postule(report, now, actor)
+    _sync_pieces(source, report, now, candidatures, compute_hashes, since=since)
+    if since is None:
+        _sync_disparitions(source, report, now, actor, seuil=seuil, forcer=forcer_disparitions)
+    else:
+        report.disparitions = ETAT_INCREMENTALE
     _relancer_eligibilite(report, candidatures)
 
     # Lecture IA des pièces nouvelles ou modifiées, mise en file après validation (KAN-41).
@@ -511,7 +579,9 @@ def sync_from_source(source: SiteSource, *, actor=None, compute_hashes: bool = T
     return report
 
 
-def _sync_pieces(source, report: SyncReport, now, candidatures: dict, compute_hashes: bool):
+def _sync_pieces(
+    source, report: SyncReport, now, candidatures: dict, compute_hashes: bool, since=None
+):
     """Pièces (KAN-46, règles 47 à 49).
 
     - nom **générique** (« Dossier de candidature.pdf », « CV.pdf ») : le nom du fichier au site
@@ -523,7 +593,7 @@ def _sync_pieces(source, report: SyncReport, now, candidatures: dict, compute_ha
     refusees = report.refuses_bruts
     anciennes_empreintes = dict(Piece.objects.values_list("source_id", "sha256"))
     cv_courants: dict[int, set[str]] = {}
-    for f in source.list_pieces():
+    for f in _lister(source.list_pieces, since):
         if not _valide(report, identifiants.PIECE, f):
             continue
         if f.candidature_source_id in refusees or f.candidature_source_id not in candidatures:
@@ -646,7 +716,7 @@ def _programmer_detection(source, report: SyncReport, candidature_ids, actor) ->
 
 
 def _sync_candidatures(
-    source, report, now, candidats, postes, offres, actor=None
+    source, report, now, candidats, postes, offres, actor=None, since=None
 ) -> dict[str, Candidature]:
     """Import des candidatures (KAN-39, règles 11 à 16).
 
@@ -659,11 +729,17 @@ def _sync_candidatures(
     - les souhaits d'une candidature spontanée sont créés ou mis à jour (règle 15) ;
     - KAN-46 : données illisibles (règle 45) et second dépôt du même compte au même poste
       (règle 30) refusés sans faire échouer la synchronisation ; plusieurs postes d'un même
-      concours toujours importés (règle 31) ; modification à la source tracée (règle 46).
+      concours toujours importés (règle 31) ; modification à la source tracée (règle 46) ;
+    - KAN-46, lot 3 : une spontanée n'est importée que si le compte n'a jamais postulé (règle
+      54, refus ``a_deja_postule``) ; une spontanée figée (``a_postule``) n'est plus mise à jour
+      (règle 56) ; une spontanée sortie pour CV retiré réintègre le périmètre quand la source la
+      renvoie (règle 57) ; date de mise à jour du profil (règle 63).
     """
     from apps.evaluation.models import Decision
 
-    dtos = list(source.list_candidatures())
+    # Spontanées en dernier : les candidatures de concours et d'offre du même lot sont alors
+    # connues (« a déjà postulé », règle 54).
+    dtos = sorted(_lister(source.list_candidatures, since), key=lambda a: a.type == SPONTANEE)
     ids = [a.source_id for a in dtos if a.source_id]
     existantes = {c.source_id: c for c in Candidature.objects.filter(source_id__in=ids)}
     # Dépôts déjà en base par (candidat, poste) : une requête (règle 30).
@@ -679,6 +755,7 @@ def _sync_candidatures(
         )
     )
     result: dict[str, Candidature] = {}
+    ont_postule: set[int] | None = None
     for a in dtos:
         if not identifiants.valider_source_id(identifiants.CANDIDATURE, a.source_id):
             report.refuser_candidature(a.source_id, IDENTIFIANT_INVALIDE)
@@ -732,8 +809,40 @@ def _sync_candidatures(
 
         obj = existantes.get(a.source_id)
         created = obj is None
+        details = None
+        if type_ == SPONTANEE:
+            if ont_postule is None:
+                ont_postule = _candidats_ayant_postule([c.pk for c in candidats.values()])
+            if created and candidat.pk in ont_postule:
+                # Règle 54 : le compte a déjà postulé (même à une offre supprimée depuis).
+                report.refuser_candidature(a.source_id, spontanees.REFUS_A_DEJA_POSTULE)
+                continue
+            if not created and obj.type == SPONTANEE:
+                if obj.motif_hors_perimetre == Candidature.MotifHorsPerimetre.A_POSTULE:
+                    report.spontanees["figees_ignorees"] += 1  # figée, définitivement (règle 56)
+                    continue
+                if candidat.pk in ont_postule:
+                    # Sortie marquée après l'import (``_sortir_spontanees_ayant_postule``) ; le
+                    # dossier n'est plus mis à jour.
+                    continue
+                if obj.motif_hors_perimetre == Candidature.MotifHorsPerimetre.CV_RETIRE:
+                    _reintegrer(obj, report, now, actor)
+            details = spontanees.valeurs_details(a)
         empreinte = a.empreinte_source or correspondance.empreinte_donnees(a.donnees_declarees)
-        modifiee = not created and bool(obj.empreinte_source) and obj.empreinte_source != empreinte
+        if details is not None:
+            empreinte = spontanees.empreinte_profil(empreinte, details)
+        modifiee = (
+            not created
+            and bool(obj.empreinte_source)
+            and obj.empreinte_source != empreinte
+            and obj.type != SPONTANEE  # profil mis à jour sur place : règle 63, pas 46
+        )
+        profil_modifie = (
+            not created
+            and obj.type == SPONTANEE
+            and bool(obj.empreinte_source)
+            and obj.empreinte_source != empreinte
+        )
         avant_donnees = obj.donnees_declarees if modifiee else None
         if created:
             obj = Candidature(source_id=a.source_id, type=type_, poste_concours=poste, offre=offre)
@@ -792,7 +901,9 @@ def _sync_candidatures(
         report.candidatures_par_type[obj.type]["created" if created else "updated"] += 1
 
         if obj.type == spontanees.SPONTANEE:
-            if type_ == spontanees.SPONTANEE or a.souhaits is not None:
+            if type_ == spontanees.SPONTANEE:
+                _enregistrer_details(obj, details, a.date_mise_a_jour, profil_modifie, now)
+            elif a.souhaits is not None:
                 DetailsSpontanee.objects.update_or_create(
                     candidature=obj,
                     defaults=spontanees.valeurs_souhaits(a.souhaits, a.date_mise_a_jour),
@@ -802,3 +913,309 @@ def _sync_candidatures(
             report.souhaits_ignores.append(a.source_id)
         result[a.source_id] = obj
     return result
+
+
+# --------------------------------------------------------------------------------------
+# KAN-46, lot 3 : périmètre des candidatures spontanées (règles 54 à 57, 63)
+# --------------------------------------------------------------------------------------
+
+SPONTANEE = Candidature.Type.SPONTANEE
+MOTIF_A_POSTULE = Candidature.MotifHorsPerimetre.A_POSTULE
+MOTIF_CV_RETIRE = Candidature.MotifHorsPerimetre.CV_RETIRE
+
+
+def _iso(valeur) -> str | None:
+    return valeur.isoformat() if valeur else None
+
+
+def _candidats_ayant_postule(candidat_ids) -> set[int]:
+    """Candidats ayant une candidature de concours ou d'offre connue de l'application (une
+    requête)."""
+    return set(
+        Candidature.objects.filter(candidat_id__in=list(candidat_ids))
+        .exclude(type=SPONTANEE)
+        .values_list("candidat_id", flat=True)
+    )
+
+
+def _enregistrer_details(obj, details: dict, maj_source, profil_modifie: bool, now) -> None:
+    """Détails d'une spontanée ; ``mise_a_jour_source_le`` = plus récente des dates : mise à jour
+    du profil au site, date de la synchronisation qui a constaté un changement d'empreinte (le
+    site ne date pas les sous-listes), valeur déjà connue (règle 63)."""
+    precedente = (
+        DetailsSpontanee.objects.filter(candidature=obj)
+        .values_list("mise_a_jour_source_le", flat=True)
+        .first()
+    )
+    dates = [d for d in (maj_source, precedente, now if profil_modifie else None) if d]
+    DetailsSpontanee.objects.update_or_create(
+        candidature=obj,
+        defaults={**details, "mise_a_jour_source_le": max(dates) if dates else None},
+    )
+
+
+def _journaliser_marque(obj, operation: str, avant: dict, apres: dict, actor, **metadata) -> None:
+    """Entrée ``update`` d'une marque posée ou levée par la synchronisation (sans nom)."""
+    nom = type(obj).__name__
+    libelle = {"Candidature": "Candidature", "Candidat": "Candidat", "Piece": "Pièce"}[nom]
+    log(
+        AuditAction.UPDATE,
+        actor=actor,
+        actor_repr="" if actor else ACTEUR_SYNC,
+        obj=obj,
+        object_repr=f"{libelle} #{obj.pk}",
+        before=avant,
+        after=apres,
+        metadata={"operation": operation, "source_id": obj.source_id, **metadata},
+    )
+
+
+def _marquer_hors_perimetre(obj: Candidature, motif: str, report, now, actor) -> None:
+    avant = {
+        "hors_perimetre_le": _iso(obj.hors_perimetre_le),
+        "motif_hors_perimetre": obj.motif_hors_perimetre,
+    }
+    obj.hors_perimetre_le = now
+    obj.motif_hors_perimetre = motif
+    obj.save(update_fields=["hors_perimetre_le", "motif_hors_perimetre", "updated_at"])
+    _journaliser_marque(
+        obj,
+        "sortie_perimetre",
+        avant,
+        {"hors_perimetre_le": _iso(now), "motif_hors_perimetre": motif},
+        actor,
+        candidature_id=obj.pk,
+        statut=obj.statut,  # conservé tel quel (règle 56)
+    )
+    cle = "sorties_a_postule" if motif == MOTIF_A_POSTULE else "sorties_cv_retire"
+    report.spontanees[cle] += 1
+
+
+def _reintegrer(obj: Candidature, report, now, actor) -> None:
+    """Règle 57 : un CV de nouveau déposé, compte n'ayant jamais postulé : marque levée,
+    décisions antérieures conservées et de nouveau applicables."""
+    avant = {
+        "hors_perimetre_le": _iso(obj.hors_perimetre_le),
+        "motif_hors_perimetre": obj.motif_hors_perimetre,
+    }
+    obj.hors_perimetre_le = None
+    obj.motif_hors_perimetre = ""
+    obj.save(update_fields=["hors_perimetre_le", "motif_hors_perimetre", "updated_at"])
+    _journaliser_marque(
+        obj,
+        "reintegration_perimetre",
+        avant,
+        {"hors_perimetre_le": None, "motif_hors_perimetre": ""},
+        actor,
+        candidature_id=obj.pk,
+    )
+    report.spontanees["reintegrees"] += 1
+
+
+def _sortir_spontanees_ayant_postule(report, now, actor) -> None:
+    """Règle 56 : toute spontanée encore dans le périmètre dont le compte a une candidature de
+    concours ou d'offre connue de l'application en sort, définitivement (y compris lors d'une
+    synchronisation incrémentale : le dépôt est un fait positif). Ni suppression ni
+    transformation ; statut et décisions conservés ; aucune décision automatique. Une spontanée
+    sortie pour CV retiré dont le compte postule passe au motif définitif ``a_postule``."""
+    autres = Candidature.objects.filter(candidat=OuterRef("candidat")).exclude(type=SPONTANEE)
+    for obj in (
+        Candidature.objects.filter(type=SPONTANEE)
+        .filter(Q(hors_perimetre_le__isnull=True) | Q(motif_hors_perimetre=MOTIF_CV_RETIRE))
+        .filter(Exists(autres))
+        .order_by("pk")
+    ):
+        _marquer_hors_perimetre(obj, MOTIF_A_POSTULE, report, now, actor)
+
+
+# --------------------------------------------------------------------------------------
+# KAN-46, lot 3 : retraits et suppressions (règles 65 à 71)
+# --------------------------------------------------------------------------------------
+
+MOTIF_SUPPRIMEE = Candidature.MotifAbsence.SUPPRIMEE
+MOTIF_COMPTE_SUPPRIME = Candidature.MotifAbsence.COMPTE_SUPPRIME
+MOTIF_COMPTE_DESACTIVE = Candidature.MotifAbsence.COMPTE_DESACTIVE
+
+
+def _garde_fou(importes: int, presents: int, a_marquer: int, seuil: int, forcer: bool) -> str:
+    """État du contrôle d'un type d'objet (règle 71) : suspendu si la source ne renvoie rien
+    alors que l'application contient des objets importés, ou si la proportion d'objets qui
+    disparaîtraient dépasse le seuil ; ``forcer`` (décision humaine) passe outre."""
+    if not importes or not a_marquer:
+        return ETAT_APPLIQUEES
+    if presents == 0 or a_marquer * 100 > seuil * importes:
+        return ETAT_FORCEES if forcer else ETAT_SUSPENDUES
+    return ETAT_APPLIQUEES
+
+
+def _motif_absence_attendu(c: Candidature, ids) -> str:
+    """Motif d'absence d'une candidature d'après les identifiants présents ; ``""`` si présente.
+    Un compte supprimé prime sur un compte désactivé, lui-même sur une suppression seule."""
+    compte = c.candidat.source_id
+    if compte and compte not in ids.comptes:
+        return MOTIF_COMPTE_SUPPRIME
+    if compte and compte in ids.comptes_desactives:
+        return MOTIF_COMPTE_DESACTIVE
+    if c.type == SPONTANEE:
+        # Un profil hors du périmètre (sans CV, compte ayant postulé) existe toujours au site.
+        present = c.source_id in ids.candidatures or c.source_id in ids.profils
+    else:
+        present = c.source_id in ids.candidatures
+    return "" if present else MOTIF_SUPPRIMEE
+
+
+def _sync_disparitions(source, report: SyncReport, now, actor, *, seuil: int, forcer: bool):
+    """Comparaison des identifiants à chaque synchronisation complète (règles 65 à 71).
+
+    Rien n'est jamais supprimé : marque posée (absence, CV retiré) ou levée (réapparition),
+    une entrée d'audit ``update`` par objet. Garde-fou par type d'objet (règle 71).
+    """
+    ids = source.list_identifiants()
+    if ids is None:
+        report.disparitions = ETAT_NON_VERIFIEES
+        return
+    etats = {
+        "candidatures": _disparitions_candidatures(ids, report, now, actor, seuil, forcer),
+        "candidats": _disparitions_candidats(ids, report, now, actor, seuil, forcer),
+        "pieces": _disparitions_pieces(ids, report, now, actor, seuil, forcer),
+    }
+    if ETAT_SUSPENDUES in etats.values():
+        report.disparitions = ETAT_SUSPENDUES
+    elif ETAT_FORCEES in etats.values():
+        report.disparitions = ETAT_FORCEES
+    else:
+        report.disparitions = ETAT_APPLIQUEES
+
+
+def _detail(report, type_: str, importes: int, a_marquer: int, etat: str) -> dict:
+    detail = {"etat": etat, "importes": importes, "a_marquer": a_marquer, "marques": 0, "levees": 0}
+    report.disparitions_detail[type_] = detail
+    return detail
+
+
+def _disparitions_candidatures(ids, report, now, actor, seuil, forcer) -> str:
+    candidatures = list(
+        Candidature.objects.exclude(source_id="").select_related("candidat").order_by("pk")
+    )
+    a_marquer, a_lever, cv_retires = [], [], []
+    for c in candidatures:
+        motif = _motif_absence_attendu(c, ids)
+        if motif and motif != c.motif_absence:
+            a_marquer.append((c, motif))
+        elif not motif and c.absente_du_site_le is not None:
+            a_lever.append(c)
+        if (
+            not motif
+            and c.type == SPONTANEE
+            and c.hors_perimetre_le is None
+            and c.source_id not in ids.candidatures
+            and c.source_id in ids.profils
+        ):
+            cv_retires.append(c)  # profil présent hors du périmètre : CV retiré (règle 57)
+    nouvelles = sum(1 for c, _m in a_marquer if c.absente_du_site_le is None)
+    etat = _garde_fou(len(candidatures), len(ids.candidatures), nouvelles, seuil, forcer)
+    detail = _detail(report, "candidatures", len(candidatures), nouvelles, etat)
+    if etat == ETAT_SUSPENDUES:
+        return etat
+    for c, motif in a_marquer:
+        avant = {"absente_du_site_le": _iso(c.absente_du_site_le), "motif_absence": c.motif_absence}
+        c.absente_du_site_le = c.absente_du_site_le or now
+        c.motif_absence = motif
+        c.save(update_fields=["absente_du_site_le", "motif_absence", "updated_at"])
+        apres = {"absente_du_site_le": _iso(c.absente_du_site_le), "motif_absence": motif}
+        _journaliser_marque(c, "absence_site", avant, apres, actor, candidature_id=c.pk)
+        report.absences_detail.append({"source_id": c.source_id, "motif": str(motif)})
+        detail["marques"] += 1
+    for c in a_lever:
+        avant = {"absente_du_site_le": _iso(c.absente_du_site_le), "motif_absence": c.motif_absence}
+        c.absente_du_site_le = None
+        c.motif_absence = ""
+        c.save(update_fields=["absente_du_site_le", "motif_absence", "updated_at"])
+        apres = {"absente_du_site_le": None, "motif_absence": ""}
+        _journaliser_marque(c, "reapparition_site", avant, apres, actor, candidature_id=c.pk)
+        report.absences_detail.append({"source_id": c.source_id, "motif": "reapparue"})
+        detail["levees"] += 1
+    for c in cv_retires:
+        _marquer_hors_perimetre(c, MOTIF_CV_RETIRE, report, now, actor)
+    return etat
+
+
+def _disparitions_candidats(ids, report, now, actor, seuil, forcer) -> str:
+    candidats = list(Candidat.objects.exclude(source_id="").order_by("pk"))
+    changements = []
+    nouvelles = 0
+    for c in candidats:
+        absent = c.source_id not in ids.comptes
+        desactive = not absent and c.source_id in ids.comptes_desactives
+        cible = (
+            (c.compte_absent_le or now) if absent else None,
+            (c.compte_desactive_le or now) if desactive else None,
+        )
+        if cible != (c.compte_absent_le, c.compte_desactive_le):
+            changements.append((c, cible))
+            nouvelles += (absent and c.compte_absent_le is None) or (
+                desactive and c.compte_desactive_le is None
+            )
+    etat = _garde_fou(len(candidats), len(ids.comptes), nouvelles, seuil, forcer)
+    detail = _detail(report, "candidats", len(candidats), nouvelles, etat)
+    if etat == ETAT_SUSPENDUES:
+        return etat
+    for c, (absent_le, desactive_le) in changements:
+        avant = {
+            "compte_absent_le": _iso(c.compte_absent_le),
+            "compte_desactive_le": _iso(c.compte_desactive_le),
+        }
+        leve = absent_le is None and desactive_le is None
+        c.compte_absent_le, c.compte_desactive_le = absent_le, desactive_le
+        # ``save`` recalculerait les clés : mise à jour ciblée des seules marques.
+        Candidat.objects.filter(pk=c.pk).update(
+            compte_absent_le=absent_le, compte_desactive_le=desactive_le, updated_at=now
+        )
+        apres = {"compte_absent_le": _iso(absent_le), "compte_desactive_le": _iso(desactive_le)}
+        operation = "reapparition_site" if leve else "absence_site"
+        _journaliser_marque(c, operation, avant, apres, actor, candidat_id=c.pk)
+        detail["levees" if leve else "marques"] += 1
+    return etat
+
+
+def _disparitions_pieces(ids, report, now, actor, seuil, forcer) -> str:
+    """Pièces courantes disparues du site. Exclues : versions remplacées (règle 48), anciennes
+    pièces séparées (``-ancien-``, marquées par ``_sync_pieces``) et pièces d'une spontanée
+    figée (dossier figé à sa sortie du périmètre, règle 56)."""
+    pieces = list(
+        Piece.objects.exclude(source_id="")
+        .exclude(source_id__contains="-ancien-")
+        .filter(remplacee_le__isnull=True)
+        .exclude(candidature__motif_hors_perimetre=MOTIF_A_POSTULE)
+        .order_by("pk")
+    )
+    a_marquer = [p for p in pieces if p.source_id not in ids.pieces and not p.absente_du_site_le]
+    a_lever = [p for p in pieces if p.source_id in ids.pieces and p.absente_du_site_le]
+    etat = _garde_fou(len(pieces), len(ids.pieces), len(a_marquer), seuil, forcer)
+    detail = _detail(report, "pieces", len(pieces), len(a_marquer), etat)
+    if etat == ETAT_SUSPENDUES:
+        return etat
+    for p in a_marquer:
+        Piece.objects.filter(pk=p.pk).update(absente_du_site_le=now, updated_at=now)
+        _journaliser_marque(
+            p,
+            "absence_site",
+            {"absente_du_site_le": None},
+            {"absente_du_site_le": _iso(now)},
+            actor,
+            candidature_id=p.candidature_id,
+        )
+        detail["marques"] += 1
+    for p in a_lever:
+        avant = {"absente_du_site_le": _iso(p.absente_du_site_le)}
+        Piece.objects.filter(pk=p.pk).update(absente_du_site_le=None, updated_at=now)
+        _journaliser_marque(
+            p,
+            "reapparition_site",
+            avant,
+            {"absente_du_site_le": None},
+            actor,
+            candidature_id=p.candidature_id,
+        )
+        detail["levees"] += 1
+    return etat

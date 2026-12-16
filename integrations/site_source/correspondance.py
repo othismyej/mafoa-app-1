@@ -393,6 +393,43 @@ def preparer_candidature(
 
 
 # --------------------------------------------------------------------------------------
+# Profil CVthèque d'une candidature spontanée (lot 3, règles 54 et 60)
+# --------------------------------------------------------------------------------------
+
+#: Taille maximale de « À propos de moi » conservée (règle 60, Q7).
+A_PROPOS_MAX = 5000
+
+
+def profil_dans_le_perimetre(profil, a_postule: bool) -> bool:
+    """Règle 54 (décision PO) : nom complet non vide, CV présent, compte n'ayant jamais
+    postulé. ``a_postule`` : le compte a une candidature (concours ou offre) au site."""
+    p = _dict(profil)
+    return bool(_texte(p.get("full_name"))) and bool(_texte(p.get("resume"))) and not a_postule
+
+
+def profil_cvtheque(profil, refs: dict | None = None):
+    """Situation actuelle, pays de recherche, niveau et tranche déclarés, « À propos » d'un
+    profil CVthèque (liste d'autorisation, règles 44 et 60). Fonction pure."""
+    from .dto import ProfilCVthequeDTO
+
+    p = _dict(profil)
+    niveau: dict = {}
+    _niveau_declare(niveau, p.get("education_level"))
+    tranche: dict = {}
+    _experience_declaree(tranche, p.get("experience_level"))
+    bio = p.get("bio")
+    return ProfilCVthequeDTO(
+        poste_actuel=_texte(p.get("current_job_title"), 150),
+        fonction_actuelle=_libelle_ref(refs, "fonction", p.get("current_function")),
+        secteur_actuel=_libelle_ref(refs, "secteur", p.get("current_sector")),
+        pays_recherche=_texte(p.get("job_search_country"), 100),
+        experience_declaree=tranche.get("experience_declaree", ""),
+        niveau_declare=niveau.get("niveau_declare", ""),
+        a_propos=bio.strip()[: A_PROPOS_MAX + 1] if isinstance(bio, str) else "",
+    )
+
+
+# --------------------------------------------------------------------------------------
 # Identité d'un compte (règle 38) et pièces (règles 47 et 48)
 # --------------------------------------------------------------------------------------
 

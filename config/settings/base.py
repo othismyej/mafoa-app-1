@@ -81,6 +81,9 @@ TEMPLATES = [
 DATABASES = {"default": env.db("DATABASE_URL")}
 DATABASES["default"]["ATOMIC_REQUESTS"] = True
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+# Base du site (KAN-46, règle 78) : l'alias « site » n'est pas déclaré tant que l'accès n'est pas
+# obtenu ; le router y interdit dès maintenant toute écriture et toute migration.
+DATABASE_ROUTERS = ["integrations.site_source.router.SiteRouter"]
 
 # --- Authentification -------------------------------------------------------
 AUTH_USER_MODEL = "accounts.User"
@@ -184,6 +187,9 @@ CELERY_TIMEZONE = TIME_ZONE
 # "fixture" (données fictives), plus tard "database" ou "api".
 SITE_SOURCE = env("SITE_SOURCE", default="fixture")
 SITE_SOURCE_FIXTURE_SEED = env.int("SITE_SOURCE_FIXTURE_SEED", default=20260101)
+# Garde-fou des disparitions (KAN-46, règle 71) : au-delà de ce pourcentage d'objets d'un même
+# type absents de la source, aucune marque n'est posée (entier de 1 à 100, contrôle au démarrage).
+SYNC_DISPARITIONS_MAX_POURCENT = env.int("SYNC_DISPARITIONS_MAX_POURCENT", default=20)
 # Actions en lot (KAN-15) : plafond d'un lot, seuil de la relance synchrone, durée du jeton.
 LOT_TAILLE_MAX = env.int("LOT_TAILLE_MAX", default=500)
 LOT_ELIGIBILITE_SYNC_MAX = env.int("LOT_ELIGIBILITE_SYNC_MAX", default=50)

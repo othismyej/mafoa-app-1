@@ -173,19 +173,56 @@ class SouhaitsDTO:
 
 
 @dataclass(frozen=True)
+class ProfilCVthequeDTO:
+    """Profil CVthèque d'une candidature spontanée (KAN-46, règles 54 et 60).
+
+    Situation actuelle et pays de recherche tels que le site les stocke (libellés des
+    référentiels, codes de niveau et de tranche). ``a_propos`` : texte libre « À propos de moi »
+    (``bio``), réservé aux spontanées. Ni souhait structuré ni consentement : le site n'en a pas.
+    """
+
+    poste_actuel: str = ""
+    fonction_actuelle: str = ""
+    secteur_actuel: str = ""
+    pays_recherche: str = ""
+    experience_declaree: str = ""
+    niveau_declare: str = ""
+    a_propos: str = ""
+
+
+@dataclass(frozen=True)
+class IdentifiantsSource:
+    """Identifiants **présents** sur le site, lus en entier (KAN-46, règle 65).
+
+    - ``candidatures`` : candidatures de concours (``CA-``) et d'offre (``JA-``), et profils
+      CVthèque du périmètre des candidatures spontanées (``CP-``, règle 54) ;
+    - ``profils`` : tous les profils CVthèque existants au nom complet non vide (``CP-``), dans
+      le périmètre ou non (un profil sans CV y figure) ;
+    - ``comptes`` : comptes existants (``U-``), désactivés compris ; ``comptes_desactives`` :
+      ceux qui sont désactivés ;
+    - ``pieces`` : pièces **courantes** (dossier de concours, CV courant).
+    """
+
+    candidatures: frozenset[str] = frozenset()
+    profils: frozenset[str] = frozenset()
+    comptes: frozenset[str] = frozenset()
+    comptes_desactives: frozenset[str] = frozenset()
+    pieces: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True)
 class CandidatureDTO:
     """Candidature lue sur le site.
 
     ``type`` (KAN-39) : ``"concours"``, ``"offre"`` ou ``"spontanee"``, **fourni par la source**.
+    Spontanée (KAN-46, règle 54) : profil CVthèque ``CP-<id du profil>`` avec CV, dont le compte
+    n'a jamais postulé ; ``profil`` porte sa situation actuelle (règle 60), ``souhaits`` reste vide
+    pour le site (règle 59, conservé pour les sources qui en auraient).
     Compatibilité : absent (``None``), il est déduit uniquement d'un ``poste_source_id``
     (concours) ou d'un ``offre_source_id`` (offre) ; un DTO sans type ni cible est refusé, jamais
     classé « spontanée » par défaut. ``souhaits`` : candidatures spontanées seulement.
     ``date_mise_a_jour`` : dernière mise à jour du dossier à la source, si le site la fournit
-    (point de départ de la conservation, QS3).
-
-    **Contrat à confirmer avec le code source du site (QS1 à QS3)** : table des candidatures
-    spontanées, espace des identifiants (``source_id`` préfixé ``SP-`` si la table est
-    distincte), un dossier mis à jour ou plusieurs dépôts.
+    (point de départ de la conservation, KAN-46 règle 63).
     """
 
     source_id: str
@@ -196,6 +233,7 @@ class CandidatureDTO:
     offre_source_id: str | None = None
     type: str | None = None
     souhaits: SouhaitsDTO | None = None
+    profil: ProfilCVthequeDTO | None = None
     date_mise_a_jour: datetime | None = None
     #: KAN-46, règle 46 : empreinte SHA-256 des champs sources (diplôme, snapshot filtré, nom du
     #: fichier « Documents »), calculée par la source ; vide : calculée sur les données déclarées.

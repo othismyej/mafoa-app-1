@@ -1,4 +1,5 @@
-"""Écran « Candidatures spontanées » (spec KAN-39, règles 21 à 25 et 38).
+"""Écran « Candidatures spontanées » (spec KAN-39, règles 21 à 25 et 38 ; révision KAN-46,
+règle 61 : situation actuelle et pays de recherche, spontanées figées exclues).
 
 Le refus de rôle est journalisé (``access_denied``) et la 403 renvoyée, de sorte que la trace
 persiste malgré ``ATOMIC_REQUESTS``. Chaque réponse servie (page ou fragment HTMX) crée une
@@ -25,9 +26,9 @@ LISTE_REPR = "Liste : candidatures spontanées"
 SORT_HEADERS = [
     ("candidat", _("Candidat")),
     ("date", _("Date de candidature")),
-    ("fonction", _("Fonction souhaitée")),
-    (None, _("Secteur souhaité")),
-    (None, _("Lieu souhaité")),
+    ("fonction", _("Poste / fonction actuels")),
+    (None, _("Secteur actuel")),
+    (None, _("Pays de recherche")),
     (None, _("Pièces")),
     ("statut", _("Statut")),
     ("anomalies", _("Anomalies")),
@@ -37,8 +38,8 @@ SORT_HEADERS = [
 @require_GET
 @role_required_logged(*DIRECTION_ROLES, object_repr=LISTE_REPR)
 def spontanees_liste(request):
-    secteurs, lieux = service.options_secteurs(), service.options_lieux()
-    queryset, flt = service.filter_spontanees(request.GET, secteurs=secteurs, lieux=lieux)
+    secteurs, pays = service.options_secteurs(), service.options_pays()
+    queryset, flt = service.filter_spontanees(request.GET, secteurs=secteurs, pays=pays)
     page = Paginator(queryset, flt.taille).get_page(flt.page)
     total = service.spontanees().count()
     context = {
@@ -48,7 +49,7 @@ def spontanees_liste(request):
         "statut_choices": Candidature.statut_choices_spontanee(),
         "fonction_choices": service.fonction_choices(),
         "secteur_options": secteurs,
-        "lieu_options": lieux,
+        "pays_options": pays,
         "pieces_choices": service.PIECES_CHOICES,
         "anomalie_choices": ANOMALIE_CHOICES,
         "page_sizes": PAGE_SIZES,

@@ -302,6 +302,7 @@ def record_decision(
             raise DecisionError(
                 _("Le concours est terminé : aucune décision n'est possible."), "concours_termine"
             )
+        decisions.verifier_perimetre(c)
         decisions.verifier_transition(c.statut, decision, c.type)
         if lot_id is not None:
             decisions.verifier_transition_lot(c.statut, decision, derniere is not None)

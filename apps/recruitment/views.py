@@ -30,7 +30,13 @@ from integrations.site_source.base import get_source
 from . import pieces as pieces_service
 from . import presenters
 from . import spontanees as spontanees_service
-from .filters import ANOMALIE_CHOICES, PAGE_SIZES, VERDICT_CHOICES, filter_candidatures
+from .filters import (
+    ANOMALIE_CHOICES,
+    PAGE_SIZES,
+    PRESENCE_CHOICES,
+    VERDICT_CHOICES,
+    filter_candidatures,
+)
 from .models import Candidature, Concours, OffreEmploi, Piece, PosteConcours
 from .selectors import concours_stats, publications_affichees
 
@@ -85,6 +91,7 @@ def _liste_candidatures(request, cible, page_template: str, extra: dict):
         "statut_choices": Candidature.statut_choices_avec_cible(),
         "verdict_choices": VERDICT_CHOICES,
         "anomalie_choices": ANOMALIE_CHOICES,
+        "presence_choices": PRESENCE_CHOICES,
         "page_sizes": PAGE_SIZES,
         "querystring": flt.querystring(include_tri=True),
         "querystring_sans_tri": flt.querystring(include_tri=False),
@@ -192,11 +199,41 @@ def _autres_candidatures(candidature: Candidature) -> tuple[list[Candidature], i
     return autres[:AUTRES_CANDIDATURES_MAX], total
 
 
+def _dossiers_spontanes_lies(candidature: Candidature) -> list[Candidature]:
+    """Spontanées du même candidat, vues depuis une candidature de concours ou d'offre
+    (KAN-46, règle 56 : la spontanée figée reste accessible depuis la nouvelle candidature).
+    Une requête, quel que soit le volume."""
+    return list(
+        Candidature.objects.filter(
+            candidat_id=candidature.candidat_id, type=Candidature.Type.SPONTANEE
+        ).order_by("-date_candidature", "-id")[:AUTRES_CANDIDATURES_MAX]
+    )
+
+
 def _spontanee_context(candidature: Candidature) -> dict:
     details = getattr(candidature, "details_spontanee", None)
     autres, total = _autres_candidatures(candidature)
+    from apps.evaluation.eligibility import referentiels
+
     return {
         "details": details,
+        # Données déclarées du profil (KAN-46, règle 60) : libellés du référentiel du site.
+        "niveau_declare_libelle": (
+            referentiels.libelle_niveau_site(details.niveau_declare) if details else ""
+        ),
+        "experience_declaree_libelle": (
+            referentiels.libelle_tranche(details.experience_declaree) if details else ""
+        ),
+        "souhaits_renseignes": bool(
+            details
+            and (
+                details.fonction_souhaitee
+                or details.fonction_souhaitee_brute
+                or details.secteur_souhaite
+                or details.lieu_souhaite
+                or details.disponibilite
+            )
+        ),
         "autres_candidatures": autres,
         "autres_candidatures_total": total,
         "fin_conservation": spontanees_service.fin_conservation(candidature),
@@ -258,7 +295,11 @@ def _fiche_context(
         "formations": presenters.formations(donnees),
         "experiences": presenters.experiences(donnees),
         "decision_form": _decision_form_context(candidature, decisions_list, form or {}),
-        **(_spontanee_context(candidature) if candidature.est_spontanee else {}),
+        **(
+            _spontanee_context(candidature)
+            if candidature.est_spontanee
+            else {"dossiers_spontanes": _dossiers_spontanes_lies(candidature)}
+        ),
         # Lecture des pièces par l'IA (KAN-41) : concours et offres uniquement (Q3).
         **({} if candidature.est_spontanee else lecture_context(candidature, pieces)),
         # Adéquation CV / offre (KAN-43) : candidatures à une offre uniquement (règle 4).
@@ -272,8 +313,19 @@ def _fiche_context(
 
 def _decision_form_context(candidature, decisions_list, form: dict) -> dict:
     statut = candidature.statut
+    if decision_rules.concours_termine(candidature):
+        indisponible = _("Le concours est terminé : aucune décision n’est possible.")
+    elif candidature.hors_perimetre_le is not None:
+        # Spontanée figée (KAN-46, règles 56-57) : bouton masqué, refus serveur.
+        indisponible = _(
+            "Dossier spontané hors périmètre : aucune nouvelle décision n’est possible. "
+            "Les décisions antérieures restent dans l’historique."
+        )
+    else:
+        indisponible = ""
     return {
-        "disponible": not decision_rules.concours_termine(candidature),
+        "disponible": not indisponible,
+        "indisponible": indisponible,
         "choix": [
             (d, Candidature.Statut(d).label)
             for d in decision_rules.decisions_permises(statut, candidature.type)
