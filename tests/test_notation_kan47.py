@@ -559,6 +559,17 @@ def test_ca22_reponses_anormales(ia, a1, direction_user, noter):
     assert n["k3"][0::2] == (EtatNote.A_VERIFIER, notation.INCERTAIN)
 
 
+def test_ca22_propositions_multiples_pour_un_critere(ia, a1, direction_user, noter):
+    """Deux propositions pour un même critère : aucune n'est retenue, critère à vérifier."""
+    reponse = r1()
+    reponse.criteres.append(cg("K3", niveau=0, extraits=[("D1", C_K3)]))
+    ia.reponse = reponse
+    s = noter(a1, direction_user)
+    n = notes(s)
+    assert n["k3"] == (EtatNote.A_VERIFIER, None, notation.DOUBLON)
+    assert n["k1"][0] == EtatNote.EVALUE
+
+
 def test_ca23_piece_numerisee_et_lecture_partielle(ia, p1, g1, direction_user, noter):
     c = candidature(p1)
     cv = piece(c, Piece.Type.CV, sha="c" * 64)

@@ -118,6 +118,7 @@ ABSENT = "absent de la réponse"
 INCERTAIN = "incertitude signalée par l’IA"
 NON_EVALUABLE = "Aucune information dans le dossier pour ce critère"
 HORS_ECHELLE = "niveau hors échelle"
+DOUBLON = "plusieurs propositions pour ce critère"
 NON_RETROUVE = "extrait non retrouvé"
 SOURCE_NON_ATTENDUE = "source non attendue"
 TROP_COURT = "extrait trop court pour fonder une note"
@@ -785,14 +786,21 @@ def interpreter(
     aussi le nombre de citations écartées faute de source vérifiable."""
     verif = _Verificateur(dossier)
     reponses = {}
+    doublons = set()
     for item in reponse.criteres:
-        reponses.setdefault((item.code or "").strip().lower(), item)  # code inconnu : ignoré
+        code = (item.code or "").strip().lower()  # code inconnu : ignoré
+        if code in reponses:
+            doublons.add(code)  # propositions multiples : aucune n'est retenue
+        reponses.setdefault(code, item)
     ecartes = 0
     out = []
     for critere in criteres:
         r = reponses.get(critere.code.lower())
         if r is None:
             out.append(CritereInterprete(critere, calcul.A_VERIFIER, ABSENT))
+            continue
+        if critere.code.lower() in doublons:
+            out.append(CritereInterprete(critere, calcul.A_VERIFIER, DOUBLON))
             continue
         c = CritereInterprete(critere, calcul.A_VERIFIER, justification=_court(r.justification))
         out.append(c)
