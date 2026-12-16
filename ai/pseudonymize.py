@@ -30,6 +30,14 @@ def _plier(texte: str) -> tuple[str, list[int]]:
     return "".join(plie), origine
 
 
+def _ordre_masquage(valeur: str) -> tuple:
+    """Ordre de masquage déterministe : les plus longues d'abord (« El Amrani » avant
+    « Amrani »), puis ordre alphabétique (sans casse, puis exact) à longueur égale. Sans ce tri
+    secondaire, l'ordre d'un ensemble dépendrait du hachage des chaînes (aléatoire d'un
+    processus à l'autre) et la numérotation des jetons changerait d'un appel IA à l'autre."""
+    return (-len(valeur), valeur.casefold(), valeur)
+
+
 @dataclass
 class Pseudonymizer:
     mapping: dict[str, str] = field(default_factory=dict)
@@ -56,11 +64,11 @@ class Pseudonymizer:
         text = PHONE_RE.sub(lambda m: self._token("TEL", m.group(0)), text)
         text = CIN_RE.sub(lambda m: self._token("CIN", m.group(0)), text)
         for kind, values in (known_values or {}).items():
-            for value in sorted({v for v in values if v}, key=len, reverse=True):
+            for value in sorted({v for v in values if v}, key=_ordre_masquage):
                 pattern = re.compile(rf"(?<!\w){re.escape(value)}(?!\w)", re.IGNORECASE)
                 text = pattern.sub(lambda m, k=kind: self._token(k, m.group(0)), text)
         # Les noms en dernier : sinon ils casseraient la détection des emails.
-        names = sorted({n for n in (known_names or []) if n and len(n) > 1}, key=len, reverse=True)
+        names = sorted({n for n in (known_names or []) if n and len(n) > 1}, key=_ordre_masquage)
         for name in names:
             text = self._masquer_nom(text, name)
         return text

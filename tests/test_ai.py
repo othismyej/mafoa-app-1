@@ -22,6 +22,44 @@ def test_pseudonymisation_et_restauration():
     assert p.restore(out) == TEXTE
 
 
+def test_numerotation_des_noms_de_meme_longueur_deterministe():
+    """Deux noms de même longueur : tri secondaire alphabétique, la numérotation ne dépend ni
+    de l'ordre fourni ni du hachage des chaînes (PYTHONHASHSEED)."""
+    texte = "Sara Rami, épouse Tazi ; dossier de Rami Sara."
+    attendu = "[NOM_2] [NOM_1], épouse [NOM_3] ; dossier de [NOM_1] [NOM_2]."
+    for noms in (["Sara", "Rami", "Tazi"], ["Tazi", "Sara", "Rami"], ["Rami", "Tazi", "Sara"]):
+        p = Pseudonymizer()
+        assert p.pseudonymize(texte, known_names=noms) == attendu
+        assert p.mapping == {"[NOM_1]": "Rami", "[NOM_2]": "Sara", "[NOM_3]": "Tazi"}
+    # Valeurs connues de même longueur : même règle.
+    p = Pseudonymizer()
+    out = p.pseudonymize("Nés le 02/03/1990 ou le 01/03/1990.", known_values={
+        "NAISSANCE": ["02/03/1990", "01/03/1990"]})  # fmt: skip
+    assert out == "Nés le [NAISSANCE_2] ou le [NAISSANCE_1]."
+
+
+def test_numerotation_identique_quel_que_soit_le_hachage():
+    import subprocess
+    import sys
+
+    code = (
+        "from ai.pseudonymize import Pseudonymizer;"
+        "print(Pseudonymizer().pseudonymize('Omar Anas Rami Sara', "
+        "known_names=['Sara','Omar','Anas','Rami']))"
+    )
+    sorties = {
+        subprocess.run(  # noqa: S603 — interpréteur courant, code constant
+            [sys.executable, "-c", code],
+            env={"PYTHONHASHSEED": str(graine), "PATH": ""},
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        for graine in (0, 1, 2, 3, 42)
+    }
+    assert sorties == {"[NOM_2] [NOM_1] [NOM_3] [NOM_4]\n"}
+
+
 def test_prompt_versionne():
     prompt = load_prompt("extraction_cv", "1")
     assert prompt.version == "1" and "N'invente rien" in prompt.text
