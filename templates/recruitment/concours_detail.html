@@ -83,6 +83,8 @@
 {% endif %}
 </section>
 
+{% include "evaluation/_grilles_concours.html" with concours=stats.concours grilles=grilles lecture_seule=grilles_lecture_seule only %}
+
 {% if stats.postes %}
 <section aria-labelledby="titre-calendrier" class="mt-8">
   <div class="mb-3">

@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.db import models
 from django.db.models import Q
+from django.utils import timezone
 
 from apps.recruitment.models import Candidature, Concours, OffreEmploi, Piece, PosteConcours
 
@@ -11,8 +12,49 @@ class Verdict(models.TextChoices):
     A_VERIFIER = "a_verifier", "À vérifier"
 
 
+#: Sources attendues d'un critère (KAN-47, règles 6 et 11) : liste **fermée**. L'identité, les
+#: contacts, la photo et les champs ``sexe`` / ``region`` ne sont jamais une source possible.
+class SourceAttendue(models.TextChoices):
+    CV = "cv", "CV"
+    DIPLOME = "diplome", "Diplôme"
+    ATTESTATION = "attestation", "Attestation de travail"
+    DONNEES_DECLAREES = "donnees_declarees", "Données déclarées"
+
+
+#: Échelle par défaut d'un critère (KAN-47, règle 7) : 0..4, descripteurs génériques modifiables.
+ECHELLE_PAR_DEFAUT = (
+    ("Aucun élément probant", "Le dossier ne contient aucun élément sur ce critère."),
+    ("Insuffisant", "Les éléments du dossier répondent faiblement au critère."),
+    ("Partiel", "Les éléments du dossier répondent en partie au critère."),
+    ("Satisfaisant", "Les éléments du dossier répondent au critère."),
+    ("Excellent", "Les éléments du dossier dépassent nettement les attentes du critère."),
+)
+
+
+def echelle_par_defaut() -> list[dict]:
+    return [
+        {"niveau": k, "libelle": libelle, "descripteur": descripteur}
+        for k, (libelle, descripteur) in enumerate(ECHELLE_PAR_DEFAUT)
+    ]
+
+
 class GrilleEvaluation(models.Model):
-    """Grille de notation configurable, rattachée à un concours, un poste ou une offre."""
+    """Grille de notation d'un concours (KAN-47, règle 5).
+
+    - **modèle du concours** (statut ``modele``) : rattaché au concours, sans poste ; au plus un
+      par concours ; jamais utilisé pour noter ;
+    - **grille d'un poste** : versions successives (``brouillon`` → ``active`` → ``archivee``)
+      rattachées au poste et à son concours ; au plus une active et un brouillon par poste.
+
+    Toute écriture passe par ``apps.evaluation.grilles`` (l'admin Django est en lecture seule).
+    Le champ ``offre`` n'est jamais rempli (Q7, contrainte en base).
+    """
+
+    class Statut(models.TextChoices):
+        MODELE = "modele", "Modèle du concours"
+        BROUILLON = "brouillon", "Brouillon"
+        ACTIVE = "active", "Active"
+        ARCHIVEE = "archivee", "Archivée"
 
     nom = models.CharField("nom", max_length=255)
     concours = models.ForeignKey(
@@ -25,26 +67,117 @@ class GrilleEvaluation(models.Model):
         OffreEmploi, null=True, blank=True, on_delete=models.CASCADE, related_name="grilles"
     )
     version = models.PositiveIntegerField("version", default=1)
-    active = models.BooleanField("active", default=True)
+    statut = models.CharField(
+        "statut", max_length=20, choices=Statut.choices, default=Statut.BROUILLON
+    )
+    # Contrôle de concurrence (règle 21) : incrémentée à chaque écriture.
+    revision = models.PositiveIntegerField("révision", default=1)
+    modele_source = models.ForeignKey(
+        "self",
+        verbose_name="modèle copié",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="copies",
+    )
+    version_modele = models.PositiveIntegerField("version du modèle copiée", null=True, blank=True)
+    figee_le = models.DateTimeField(
+        "figée le",
+        null=True,
+        blank=True,
+        help_text="Renseigné à la création du premier score qui référence cette version.",
+    )
+    cree_par = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        verbose_name="créée par",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="+",
+    )
+    activee_par = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        verbose_name="activée par",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="+",
+    )
+    activee_le = models.DateTimeField("activée le", null=True, blank=True)
     created_at = models.DateTimeField("créée le", auto_now_add=True)
+    modifiee_le = models.DateTimeField("modifiée le", auto_now=True)
 
     class Meta:
         verbose_name = "grille d'évaluation"
         verbose_name_plural = "grilles d'évaluation"
         ordering = ["nom", "-version"]
+        constraints = [
+            # Modèle ⇔ concours renseigné et poste vide (règle 50).
+            models.CheckConstraint(
+                condition=(
+                    Q(statut="modele", concours__isnull=False, poste_concours__isnull=True)
+                    | (~Q(statut="modele") & Q(poste_concours__isnull=False))
+                ),
+                name="grille_modele_ou_poste",
+            ),
+            models.CheckConstraint(condition=Q(offre__isnull=True), name="grille_sans_offre"),
+            models.CheckConstraint(
+                condition=Q(statut__in=["modele", "brouillon", "active", "archivee"]),
+                name="grille_statut_valide",
+            ),
+            models.UniqueConstraint(
+                fields=["concours"], condition=Q(statut="modele"), name="uniq_grille_modele"
+            ),
+            models.UniqueConstraint(
+                fields=["poste_concours"],
+                condition=Q(statut="active"),
+                name="uniq_grille_poste_active",
+            ),
+            models.UniqueConstraint(
+                fields=["poste_concours"],
+                condition=Q(statut="brouillon"),
+                name="uniq_grille_poste_brouillon",
+            ),
+            models.UniqueConstraint(
+                fields=["poste_concours", "version"],
+                condition=Q(poste_concours__isnull=False),
+                name="uniq_grille_poste_version",
+            ),
+        ]
 
     def __str__(self) -> str:
         return f"{self.nom} (v{self.version})"
+
+    @property
+    def est_modele(self) -> bool:
+        return self.statut == self.Statut.MODELE
+
+    @property
+    def est_figee(self) -> bool:
+        """Version figée (règle 19) : un score la référence. Un modèle n'est jamais figé."""
+        return not self.est_modele and self.figee_le is not None
 
 
 class Critere(models.Model):
     grille = models.ForeignKey(
         GrilleEvaluation, verbose_name="grille", on_delete=models.CASCADE, related_name="criteres"
     )
+    # Identifiant technique stable (« k1 », « k2 »…), conservé lors d'une copie (règle 6).
+    code = models.CharField("code", max_length=10)
     libelle = models.CharField("libellé", max_length=255)
     description = models.TextField("description", blank=True)
     ponderation = models.DecimalField("pondération", max_digits=5, decimal_places=2, default=1)
     bareme_max = models.DecimalField("note maximale", max_digits=5, decimal_places=2, default=20)
+    echelle = models.JSONField(
+        "échelle",
+        default=echelle_par_defaut,
+        help_text="Liste ordonnée {niveau, libelle, descripteur} (2 à 6 niveaux).",
+    )
+    sources_attendues = models.JSONField(
+        "sources attendues",
+        default=list,
+        help_text="Codes parmi cv, diplome, attestation, donnees_declarees.",
+    )
     consignes_ia = models.TextField("consignes pour l'IA", blank=True)
     ordre = models.PositiveIntegerField("ordre", default=0)
 
@@ -53,12 +186,21 @@ class Critere(models.Model):
         verbose_name_plural = "critères"
         ordering = ["grille", "ordre", "id"]
         constraints = [
-            models.CheckConstraint(condition=Q(ponderation__gte=0), name="critere_ponderation_pos"),
+            models.CheckConstraint(condition=Q(ponderation__gt=0), name="critere_ponderation_pos"),
             models.CheckConstraint(condition=Q(bareme_max__gt=0), name="critere_bareme_pos"),
+            models.UniqueConstraint(fields=["grille", "code"], name="uniq_critere_grille_code"),
         ]
 
     def __str__(self) -> str:
         return self.libelle
+
+    @property
+    def niveau_max(self) -> int:
+        return max(len(self.echelle or []) - 1, 0)
+
+    def sources_affichees(self) -> list[str]:
+        libelles = dict(SourceAttendue.choices)
+        return [str(libelles.get(s, s)) for s in (self.sources_attendues or [])]
 
 
 class VerificationEligibilite(models.Model):
@@ -116,6 +258,15 @@ class Score(models.Model):
 
     def __str__(self) -> str:
         return f"{self.candidature} : {self.note_globale}"
+
+    def save(self, *args, **kwargs):
+        creation = self._state.adding
+        super().save(*args, **kwargs)
+        if creation:
+            # KAN-47, règle 19 : la version de grille est figée dès qu'un score la référence.
+            GrilleEvaluation.objects.filter(pk=self.grille_id, figee_le__isnull=True).update(
+                figee_le=timezone.now()
+            )
 
 
 class ScoreCritere(models.Model):

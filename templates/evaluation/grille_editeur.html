@@ -1,0 +1,254 @@
+{% extends "base.html" %}
+{% load i18n %}
+{% comment %}
+Éditeur de grille (KAN-47, règle 44) : modèle du concours (poste vide) ou version de la grille
+d'un poste. Formulaires classiques (sans JavaScript : PRG) ; seul l'indicateur de somme des
+pondérations est mis à jour en HTMX (fragment sans écriture).
+{% endcomment %}
+{% block head_title %}{% if poste %}{% translate "Grille d’évaluation" %} — {{ poste.intitule }}{% else %}{% translate "Modèle de grille" %} — {{ concours.intitule }}{% endif %}{% endblock %}
+{% block content %}
+{% if poste %}{% include "components/breadcrumb.html" with concours=concours poste=poste current=_("Grille d’évaluation") only %}{% else %}{% include "components/breadcrumb.html" with concours=concours current=_("Modèle de grille") only %}{% endif %}
+
+<header class="card card-accent mb-6">
+  <div class="card-body sm:p-6">
+    <div class="flex flex-wrap items-start justify-between gap-4">
+      <div class="min-w-0">
+        <p class="page-eyebrow">{{ concours.intitule }}</p>
+        <h1 class="page-title">{% if poste %}{% translate "Grille d’évaluation du poste" %}{% else %}{% translate "Modèle de grille du concours" %}{% endif %}</h1>
+        {% if poste %}<p class="mt-1 text-sm text-ink-700">{% if poste.reference %}{{ poste.reference }} — {% endif %}{{ poste.intitule }}</p>{% endif %}
+      </div>
+      <div class="flex flex-wrap items-center gap-2" data-grille-statut="{{ grille.statut|default:'aucune' }}">
+        {% if grille %}
+          {% if grille.est_modele %}<span class="badge badge-plain badge-grille_modele">{% blocktranslate with v=grille.version %}Modèle — version {{ v }}{% endblocktranslate %}</span>
+          {% elif grille.statut == "brouillon" %}<span class="badge badge-plain badge-grille_brouillon">{% blocktranslate with v=grille.version %}Brouillon v{{ v }}{% endblocktranslate %}</span>
+          {% elif grille.statut == "active" %}<span class="badge badge-plain badge-grille_active">{% blocktranslate with v=grille.version %}Active v{{ v }}{% endblocktranslate %}</span>
+          {% else %}<span class="badge badge-plain badge-grille_archivee">{% blocktranslate with v=grille.version %}Archivée v{{ v }}{% endblocktranslate %}</span>{% endif %}
+          {% if figee %}<span class="badge badge-plain badge-figee" data-figee>{% include "components/icon.html" with name="lock" size="h-3.5 w-3.5" %}{% translate "Figée" %}</span>{% endif %}
+        {% else %}<span class="badge badge-plain badge-grille_brouillon">{% translate "Aucune grille" %}</span>{% endif %}
+      </div>
+    </div>
+    <dl class="mt-5 grid grid-cols-2 gap-x-6 gap-y-4 border-t border-ink-100 pt-4 text-sm sm:grid-cols-4">
+      <div><dt class="text-ink-600">{% translate "Concours" %}</dt><dd class="mt-1 font-medium text-ink-900">{{ concours.intitule }}</dd></div>
+      <div><dt class="text-ink-600">{% translate "Version" %}</dt><dd class="mt-1 font-medium tabular-nums text-ink-900" dir="ltr">{{ grille.version|default:"—" }}</dd></div>
+      {% if poste %}
+      <div><dt class="text-ink-600">{% translate "Modèle copié" %}</dt><dd class="mt-1 font-medium text-ink-900" data-modele-copie>{% if grille.modele_source_id %}{% blocktranslate with v=grille.version_modele %}Modèle du concours, version {{ v }}{% endblocktranslate %}{% else %}—{% endif %}</dd></div>
+      <div><dt class="text-ink-600">{% translate "Activée le" %}</dt><dd class="mt-1 font-medium tabular-nums text-ink-900">{{ grille.activee_le|date:"d/m/Y H:i"|default:"—" }}</dd></div>
+      {% else %}
+      <div><dt class="text-ink-600">{% translate "Modifié le" %}</dt><dd class="mt-1 font-medium tabular-nums text-ink-900">{{ grille.modifiee_le|date:"d/m/Y H:i"|default:"—" }}</dd></div>
+      <div><dt class="text-ink-600">{% translate "Grilles de poste copiées" %}</dt><dd class="mt-1 font-medium tabular-nums text-ink-900">{{ copies }}</dd></div>
+      {% endif %}
+    </dl>
+  </div>
+</header>
+
+
+<div class="space-y-4" data-grille-alertes>
+  {% if not poste %}<p class="flex items-start gap-2 rounded-control bg-ink-50 px-4 py-3 text-sm text-ink-700">{% include "components/icon.html" with name="info" size="mt-0.5 h-4 w-4 text-ink-500" %}<span>{% translate "Le modèle sert uniquement à initialiser les grilles des postes ; il ne note aucune candidature. Le modifier ne change aucune grille de poste existante." %}</span></p>{% endif %}
+  {% if termine %}<p class="flex items-start gap-2 rounded-control bg-ink-50 px-4 py-3 text-sm text-ink-700" data-lecture-seule="concours_termine">{% include "components/icon.html" with name="lock" size="mt-0.5 h-4 w-4 text-ink-500" %}<span>{% translate "Le concours est terminé : les grilles sont en lecture seule." %}</span></p>
+  {% elif grille and not editable and grille.statut == "archivee" %}<p class="flex items-start gap-2 rounded-control bg-ink-50 px-4 py-3 text-sm text-ink-700" data-lecture-seule="archivee">{% include "components/icon.html" with name="lock" size="mt-0.5 h-4 w-4 text-ink-500" %}<span>{% translate "Version archivée : affichée en lecture seule." %}</span></p>
+  {% elif figee %}<p class="flex items-start gap-2 rounded-control bg-ink-50 px-4 py-3 text-sm text-ink-700" data-lecture-seule="figee">{% include "components/icon.html" with name="lock" size="mt-0.5 h-4 w-4 text-ink-500" %}<span>{% translate "Version figée : des notations l’utilisent. Pour la faire évoluer, créez une nouvelle version." %}</span></p>{% endif %}
+  {% if signal_modele %}<div data-signal-modele>{% blocktranslate with a=signal_modele.0 b=signal_modele.1 asvar msg %}Le modèle du concours a été modifié depuis la copie (version {{ a }} → {{ b }}).{% endblocktranslate %}{% include "components/alert.html" with message=msg tone="info" %}</div>{% endif %}
+  {% if erreur %}<div data-grille-erreur="{{ erreur.code }}">{% include "components/alert.html" with message=erreur.message tone="warning" role="alert" %}
+    {% if erreur.erreurs_grille %}<ul class="mt-2 list-disc space-y-1 ps-6 text-sm text-amber-900">{% for e in erreur.erreurs_grille %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}</div>{% endif %}
+  {% if message_forme %}<div data-message-forme>{% include "components/alert.html" with message=message_forme tone="info" %}</div>{% endif %}
+</div>
+
+{% if poste and not grille %}
+{# Poste sans grille : initialisation (règle 14). #}
+<section class="card mt-6" aria-labelledby="titre-init" data-initialisation>
+  <div class="card-header"><h2 id="titre-init" class="section-title">{% translate "Ce poste n’a pas encore de grille" %}</h2></div>
+  <div class="card-body text-sm">
+    {% if termine %}<p class="text-ink-700">{% translate "Aucune grille ne peut être créée : le concours est terminé." %}</p>
+    {% else %}
+    <p class="mb-4 text-ink-700">{% translate "La grille est créée en brouillon (version 1) : vous pourrez la modifier puis l’activer." %}</p>
+    <div class="flex flex-wrap gap-3">
+      {% if modele %}
+      <form method="post" action="{% url 'recruitment:grille_poste_initialiser' concours.pk poste.pk %}">{% csrf_token %}<input type="hidden" name="mode" value="modele">
+        <button type="submit" class="btn-primary" data-action="initialiser-modele">{% blocktranslate with v=modele.version %}Initialiser depuis le modèle du concours (version {{ v }}){% endblocktranslate %}</button></form>
+      {% endif %}
+      <form method="post" action="{% url 'recruitment:grille_poste_initialiser' concours.pk poste.pk %}">{% csrf_token %}<input type="hidden" name="mode" value="vide">
+        <button type="submit" class="{% if modele %}btn-secondary{% else %}btn-primary{% endif %}" data-action="initialiser-vide">{% translate "Créer une grille vide" %}</button></form>
+    </div>
+    {% if not modele %}<p class="hint mt-3">{% translate "Ce concours n’a pas de modèle de grille : l’initialisation depuis le modèle n’est pas proposée." %}</p>{% endif %}
+    {% endif %}
+  </div>
+</section>
+{% else %}
+
+{% if poste and not termine %}
+{# Actions de version (règles 16, 18 et 20). #}
+<div class="mt-6 flex flex-wrap items-center gap-3" data-actions-version>
+  {% if grille.statut == "brouillon" %}
+  <form method="post" action="{% url 'recruitment:grille_poste_activer' concours.pk poste.pk grille.pk %}">{% csrf_token %}<input type="hidden" name="revision" value="{{ grille.revision }}">
+    {% if confirmation.code == "activation" %}<input type="hidden" name="confirmer" value="1">{% endif %}
+    <button type="submit" class="btn-secondary" data-action="activer">{% include "components/icon.html" with name="check" size="h-4 w-4" %}{% if confirmation.code == "activation" %}{% translate "Confirmer l’activation" %}{% else %}{% translate "Activer cette version" %}{% endif %}</button></form>
+  {% elif brouillon %}
+  <a class="btn-secondary" href="{% url 'recruitment:grille_poste' concours.pk poste.pk %}?version={{ brouillon.version }}" data-action="ouvrir-brouillon">{% blocktranslate with v=brouillon.version %}Ouvrir le brouillon v{{ v }}{% endblocktranslate %}</a>
+  {% elif figee or grille.statut == "archivee" %}
+  <form method="post" action="{% url 'recruitment:grille_poste_nouvelle_version' concours.pk poste.pk %}">{% csrf_token %}<input type="hidden" name="source" value="grille">
+    <button type="submit" class="btn-secondary" data-action="modifier-grille">{% translate "Modifier la grille" %}</button></form>
+  {% endif %}
+  {% if modele and signal_modele %}
+  <form method="post" action="{% url 'recruitment:grille_poste_nouvelle_version' concours.pk poste.pk %}">{% csrf_token %}<input type="hidden" name="source" value="modele">
+    <button type="submit" class="btn-ghost" data-action="nouvelle-version-modele">{% translate "Créer une nouvelle version depuis le modèle" %}</button></form>
+  {% endif %}
+</div>
+{% endif %}
+
+{% if confirmation %}
+<div class="mt-4" data-confirmation="{{ confirmation.code }}">{% include "components/alert.html" with message=confirmation.message tone="warning" role="alert" %}
+  {% if confirmation.code == "activation" %}<p class="hint mt-2">{% translate "Sans confirmation, rien ne change : cliquez sur « Confirmer l’activation » pour poursuivre." %}</p>{% endif %}
+</div>
+{% endif %}
+
+{% if editable %}
+<form method="post" action="{{ enregistrer_url }}" class="mt-6 space-y-5" data-grille-form novalidate>
+  {% csrf_token %}
+  <input type="hidden" name="revision" value="{{ revision }}">
+  <input type="hidden" name="nb_criteres" value="{{ nb_criteres }}">
+
+  <div class="sticky top-16 z-10 flex flex-wrap items-center justify-between gap-3 rounded-card border border-ink-200 bg-white/95 px-4 py-3 shadow-card">
+    <div hx-post="{% url 'recruitment:grille_somme' concours.pk %}" hx-trigger="input from:closest form delay:300ms" hx-include="closest form" hx-target="find #grille-somme" hx-swap="outerHTML">
+      {% include "evaluation/_grille_somme.html" %}
+    </div>
+    <p class="meta" dir="ltr"><span class="tabular-nums">{{ nb_criteres }} / {{ criteres_max }}</span> {% translate "critères" %}</p>
+  </div>
+
+  {% if confirmation.code == "avertissements" %}
+  <fieldset class="rounded-card border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900" data-confirmation-avertissements>
+    <legend class="sr-only">{% translate "Confirmation" %}</legend>
+    <label class="flex items-start gap-2"><input type="checkbox" name="confirmer_avertissements" value="1" class="mt-0.5 h-4 w-4 shrink-0 accent-brand-600">
+      <span>{% translate "J’ai vérifié ces exigences et je confirme l’enregistrement (la confirmation est inscrite au journal)." %}</span></label>
+  </fieldset>
+  {% endif %}
+
+  {% for c in criteres %}
+  <fieldset class="card" data-critere="{{ c.i }}" aria-labelledby="critere-{{ c.i }}-titre">
+    <input type="hidden" name="criteres-{{ c.i }}-code" value="{{ c.s.code }}">
+    <input type="hidden" name="criteres-{{ c.i }}-nb_niveaux" value="{{ c.s.echelle|length }}">
+    <div class="card-header">
+      <h2 id="critere-{{ c.i }}-titre" class="section-title">{% blocktranslate with n=forloop.counter %}Critère {{ n }}{% endblocktranslate %}{% if c.s.code %} <span class="meta font-normal" dir="ltr">{{ c.s.code }}</span>{% endif %}</h2>
+      <div class="flex flex-wrap gap-1">
+        {% if not forloop.first %}<button type="submit" name="action" value="monter-{{ c.i }}" class="btn-ghost btn-sm" formnovalidate>{% translate "Monter" %}</button>{% endif %}
+        {% if not forloop.last %}<button type="submit" name="action" value="descendre-{{ c.i }}" class="btn-ghost btn-sm" formnovalidate>{% translate "Descendre" %}</button>{% endif %}
+        <button type="submit" name="action" value="supprimer-{{ c.i }}" class="btn-ghost btn-sm" formnovalidate data-action="supprimer">{% translate "Retirer ce critère" %}</button>
+      </div>
+    </div>
+    <div class="card-body space-y-4 text-sm">
+      {% if c.e.conformite %}<div data-erreur-champ="conformite">{% include "components/alert.html" with message=c.e.conformite tone="warning" role="alert" %}</div>{% endif %}
+      {% for a in c.avertissements %}<p class="flex items-start gap-2 rounded-control bg-amber-50 px-3 py-2 text-xs text-amber-900" data-avertissement-critere>{% include "components/icon.html" with name="alert" size="mt-0.5 h-3.5 w-3.5 shrink-0" %}<span>{{ a }}</span></p>{% endfor %}
+      <div class="grid gap-4 md:grid-cols-6">
+        <div class="md:col-span-4">
+          <label class="field-label" for="c{{ c.i }}-libelle">{% translate "Libellé" %}</label>
+          <input id="c{{ c.i }}-libelle" name="criteres-{{ c.i }}-libelle" value="{{ c.s.libelle }}" maxlength="150" class="field-input" {% if c.e.libelle %}aria-invalid="true" aria-describedby="c{{ c.i }}-libelle-err"{% endif %}>
+          {% if c.e.libelle %}<p id="c{{ c.i }}-libelle-err" class="mt-1 text-xs text-amber-800" data-erreur-champ="libelle">{{ c.e.libelle }}</p>{% endif %}
+        </div>
+        <div>
+          <label class="field-label" for="c{{ c.i }}-ponderation">{% translate "Pondération" %}</label>
+          <input id="c{{ c.i }}-ponderation" name="criteres-{{ c.i }}-ponderation" value="{{ c.s.ponderation }}" inputmode="decimal" dir="ltr" class="field-input tabular-nums" {% if c.e.ponderation %}aria-invalid="true" aria-describedby="c{{ c.i }}-ponderation-err"{% endif %}>
+          {% if c.e.ponderation %}<p id="c{{ c.i }}-ponderation-err" class="mt-1 text-xs text-amber-800" data-erreur-champ="ponderation">{{ c.e.ponderation }}</p>{% endif %}
+        </div>
+        <div>
+          <label class="field-label" for="c{{ c.i }}-bareme">{% translate "Barème maximal" %}</label>
+          <input id="c{{ c.i }}-bareme" name="criteres-{{ c.i }}-bareme_max" value="{{ c.s.bareme_max }}" inputmode="decimal" dir="ltr" class="field-input tabular-nums" {% if c.e.bareme_max %}aria-invalid="true" aria-describedby="c{{ c.i }}-bareme-err"{% endif %}>
+          {% if c.e.bareme_max %}<p id="c{{ c.i }}-bareme-err" class="mt-1 text-xs text-amber-800" data-erreur-champ="bareme_max">{{ c.e.bareme_max }}</p>{% endif %}
+        </div>
+      </div>
+      <div>
+        <label class="field-label" for="c{{ c.i }}-description">{% translate "Description (affichée au jury et envoyée à l’IA)" %}</label>
+        <textarea id="c{{ c.i }}-description" name="criteres-{{ c.i }}-description" rows="2" maxlength="1000" class="field-input">{{ c.s.description }}</textarea>
+        {% if c.e.description %}<p class="mt-1 text-xs text-amber-800" data-erreur-champ="description">{{ c.e.description }}</p>{% endif %}
+      </div>
+      <fieldset>
+        <legend class="field-legend">{% translate "Sources attendues" %}</legend>
+        <div class="flex flex-wrap gap-2">
+          {% for value, label in sources_choix %}<label class="chip"><input type="checkbox" name="criteres-{{ c.i }}-sources" value="{{ value }}" {% if value in c.s.sources %}checked{% endif %}>{{ label }}</label>{% endfor %}
+        </div>
+        {% if c.e.sources %}<p class="mt-1 text-xs text-amber-800" data-erreur-champ="sources">{{ c.e.sources }}</p>{% endif %}
+      </fieldset>
+      <fieldset>
+        <legend class="field-legend">{% blocktranslate with n=c.niveau_max %}Échelle (niveaux 0 à {{ n }}){% endblocktranslate %}</legend>
+        <p class="hint mb-2">{% translate "Note d’un niveau k sur une échelle 0..n = k ÷ n × barème maximal." %}</p>
+        {% if c.e.echelle %}<p class="mb-2 text-xs text-amber-800" data-erreur-champ="echelle">{{ c.e.echelle }}</p>{% endif %}
+        <div class="space-y-2">
+          {% for k, niveau in c.niveaux %}
+          <div class="grid items-start gap-2 md:grid-cols-12">
+            <span class="pt-2 text-xs font-semibold tabular-nums text-ink-600 md:col-span-1" dir="ltr">{{ k }}</span>
+            <div class="md:col-span-4"><label class="sr-only" for="c{{ c.i }}-n{{ k }}-libelle">{% blocktranslate %}Libellé du niveau {{ k }}{% endblocktranslate %}</label>
+              <input id="c{{ c.i }}-n{{ k }}-libelle" name="criteres-{{ c.i }}-niveau-{{ k }}-libelle" value="{{ niveau.libelle }}" maxlength="60" class="field-input" placeholder="{% translate 'Libellé' %}"></div>
+            <div class="md:col-span-7"><label class="sr-only" for="c{{ c.i }}-n{{ k }}-desc">{% blocktranslate %}Descripteur du niveau {{ k }}{% endblocktranslate %}</label>
+              <input id="c{{ c.i }}-n{{ k }}-desc" name="criteres-{{ c.i }}-niveau-{{ k }}-descripteur" value="{{ niveau.descripteur }}" maxlength="300" class="field-input" placeholder="{% translate 'Descripteur' %}"></div>
+          </div>
+          {% endfor %}
+        </div>
+        <div class="mt-2 flex flex-wrap gap-2">
+          {% if c.s.echelle|length < niveaux_max %}<button type="submit" name="action" value="ajouter_niveau-{{ c.i }}" class="btn-ghost btn-sm" formnovalidate>{% translate "Ajouter un niveau" %}</button>{% endif %}
+          {% if c.s.echelle|length > niveaux_min %}<button type="submit" name="action" value="retirer_niveau-{{ c.i }}" class="btn-ghost btn-sm" formnovalidate>{% translate "Retirer le dernier niveau" %}</button>{% endif %}
+        </div>
+      </fieldset>
+      <div>
+        <label class="field-label" for="c{{ c.i }}-consignes">{% translate "Consignes pour l’IA (facultatives)" %}</label>
+        <textarea id="c{{ c.i }}-consignes" name="criteres-{{ c.i }}-consignes_ia" rows="2" maxlength="2000" class="field-input">{{ c.s.consignes_ia }}</textarea>
+        {% if c.e.consignes_ia %}<p class="mt-1 text-xs text-amber-800" data-erreur-champ="consignes_ia">{{ c.e.consignes_ia }}</p>{% endif %}
+      </div>
+    </div>
+  </fieldset>
+  {% empty %}
+  <div class="card card-body text-center text-ink-600" data-grille-vide>{% translate "Aucun critère pour l’instant." %}</div>
+  {% endfor %}
+
+  <div class="flex flex-wrap items-center justify-between gap-3 border-t border-ink-200 pt-5">
+    {% if nb_criteres < criteres_max %}<button type="submit" name="action" value="ajouter_critere" class="btn-secondary" formnovalidate data-action="ajouter-critere">{% translate "Ajouter un critère" %}</button>{% else %}<span class="hint">{% blocktranslate with n=criteres_max %}Nombre maximal de critères atteint ({{ n }}).{% endblocktranslate %}</span>{% endif %}
+    <button type="submit" name="action" value="enregistrer" class="btn-primary" data-action="enregistrer">{% if not poste %}{% translate "Enregistrer le modèle" %}{% elif grille.statut == "brouillon" %}{% translate "Enregistrer le brouillon" %}{% else %}{% translate "Enregistrer la grille" %}{% endif %}</button>
+  </div>
+</form>
+{% else %}
+{# Lecture seule : version figée, archivée ou concours terminé. #}
+<section class="mt-6 space-y-4" aria-label="{% translate 'Critères de la grille' %}" data-grille-lecture>
+  {% include "evaluation/_grille_somme.html" %}
+  {% for c in criteres %}
+  <article class="card" data-critere="{{ c.i }}">
+    <div class="card-header">
+      <h2 class="section-title">{{ forloop.counter }}. {{ c.s.libelle }} <span class="meta font-normal" dir="ltr">{{ c.s.code }}</span></h2>
+      <p class="meta"><span dir="ltr" class="tabular-nums">{% translate "Pondération" %} {{ c.s.ponderation }} · {% translate "Barème" %} {{ c.s.bareme_max }}</span></p>
+    </div>
+    <div class="card-body space-y-3 text-sm">
+      {% for a in c.avertissements %}<p class="flex items-start gap-2 rounded-control bg-amber-50 px-3 py-2 text-xs text-amber-900" data-avertissement-critere>{% include "components/icon.html" with name="alert" size="mt-0.5 h-3.5 w-3.5 shrink-0" %}<span>{{ a }}</span></p>{% endfor %}
+      {% if c.s.description %}<p class="text-ink-800">{{ c.s.description }}</p>{% endif %}
+      <p><span class="text-ink-600">{% translate "Sources attendues :" %}</span> {{ c.sources_libelles|join:", "|default:"—" }}</p>
+      <ol class="space-y-1">{% for k, niveau in c.niveaux %}<li><span class="font-semibold tabular-nums" dir="ltr">{{ k }}</span> — <span class="font-medium">{{ niveau.libelle }}</span>{% if niveau.descripteur %} : <span class="text-ink-700">{{ niveau.descripteur }}</span>{% endif %}</li>{% endfor %}</ol>
+      {% if c.s.consignes_ia %}<p><span class="text-ink-600">{% translate "Consignes pour l’IA :" %}</span> {{ c.s.consignes_ia }}</p>{% endif %}
+    </div>
+  </article>
+  {% empty %}
+  <div class="card card-body text-center text-ink-600">{% translate "Aucun critère." %}</div>
+  {% endfor %}
+</section>
+{% endif %}
+{% endif %}
+
+{% if poste and versions %}
+<section class="mt-8" aria-labelledby="titre-versions" data-versions>
+  <h2 id="titre-versions" class="section-title mb-3 text-lg">{% translate "Historique des versions" %}</h2>
+  <div class="table-wrap">
+    <table class="table-data">
+      <thead><tr>
+        <th>{% translate "Version" %}</th><th>{% translate "Statut" %}</th><th>{% translate "Créée par" %}</th><th>{% translate "Créée le" %}</th><th>{% translate "Activée le" %}</th><th class="text-end">{% translate "Notations" %}</th>
+      </tr></thead>
+      <tbody>
+      {% for v in versions %}
+        <tr data-version="{{ v.version }}" {% if grille and v.pk == grille.pk %}aria-current="true"{% endif %}>
+          <td><a class="link" href="{% url 'recruitment:grille_poste' concours.pk poste.pk %}?version={{ v.version }}" dir="ltr">v{{ v.version }}</a></td>
+          <td>{{ v.get_statut_display }}{% if v.figee_le or v.nb_scores %} · {% translate "figée" %}{% endif %}</td>
+          <td>{{ v.cree_par.full_name|default:v.cree_par.email|default:"—" }}</td>
+          <td class="tabular-nums">{{ v.created_at|date:"d/m/Y H:i" }}</td>
+          <td class="tabular-nums">{{ v.activee_le|date:"d/m/Y H:i"|default:"—" }}</td>
+          <td class="text-end tabular-nums">{{ v.nb_scores }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+{% endblock %}
