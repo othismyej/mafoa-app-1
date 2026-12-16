@@ -1,0 +1,25 @@
+{% load i18n %}
+{# Acceptation de la nouvelle version d'une pièce après vérification humaine (KAN-48). Contexte : c, v (vue), a (anomalie empreinte_differente non résolue), f, decisions, motif_max. #}
+{% url 'recruitment:anomalie_accepter_empreinte' c.pk a.pk as action %}
+<details class="mt-3"{% if f.acceptation_id == a.pk %} open{% endif %} data-accepter-empreinte="{{ a.pk }}">
+  <summary class="link cursor-pointer text-sm">{% translate "Accepter la nouvelle version" %}</summary>
+  <form method="post" action="{{ action }}" hx-post="{{ action }}" hx-target="#anomalies" hx-swap="outerHTML" class="mt-3 space-y-4" data-accepter-empreinte-form>
+    {% csrf_token %}
+    <input type="hidden" name="empreinte" value="{{ v.empreinte_constatee }}">
+    {% if f.acceptation_id == a.pk and f.erreur %}<p class="alert alert-warning" role="alert" data-anomalie-erreur>{{ f.erreur }}</p>{% endif %}
+    <p class="text-ink-700" data-empreinte-constatee>{% if v.empreinte_constatee %}{% blocktranslate with debut=v.empreinte_constatee|slice:":8" %}Version à accepter : empreinte {{ debut }}…{% endblocktranslate %}{% else %}{% translate "Empreinte de la nouvelle version non calculée (pièce trop volumineuse)." %}{% endif %}</p>
+    <p class="text-ink-700">{% translate "Téléchargez et vérifiez la version actuelle de la pièce avant de l’accepter. Au moment de l’acceptation, la pièce est relue à la source : si son contenu a encore changé depuis le constat, rien n’est enregistré." %}</p>
+    <p><a href="{% url 'recruitment:piece_contenu' c.pk a.piece_id %}?telechargement=1" class="link" data-telecharger-version>{% translate "Télécharger la version actuelle à la source" %}</a></p>
+    {% if decisions %}<p class="alert alert-warning" role="note" data-decision-existante>{% translate "Une décision existe déjà : elle n’est pas modifiée." %}</p>{% endif %}
+    <div>
+      <label class="field-label" for="motif-acceptation-{{ a.pk }}">{% translate "Motif (obligatoire, 10 caractères minimum)" %}</label>
+      <textarea id="motif-acceptation-{{ a.pk }}" name="motif" rows="3" maxlength="{{ motif_max }}" required aria-describedby="motif-acceptation-{{ a.pk }}-aide" data-compteur-cible="motif-acceptation-{{ a.pk }}-compteur" class="field-input">{% if f.acceptation_id == a.pk %}{{ f.motif }}{% endif %}</textarea>
+      <p id="motif-acceptation-{{ a.pk }}-aide" class="mt-1.5 flex justify-between gap-3 text-xs text-ink-600">
+        <span>{% translate "Indiquez des faits liés au dossier, sans donnée sensible." %}</span>
+        <span class="shrink-0 tabular-nums"><span id="motif-acceptation-{{ a.pk }}-compteur" data-compteur>{% if f.acceptation_id == a.pk %}{{ f.motif|length }}{% else %}0{% endif %}</span> / {{ motif_max }}</span>
+      </p>
+    </div>
+    <label class="chip"><input type="checkbox" name="confirmation" value="1" required> <span>{% translate "Je confirme avoir vérifié la nouvelle version de la pièce" %}</span></label>
+    <div><button type="submit" class="btn-primary">{% translate "Accepter la nouvelle version" %}</button></div>
+  </form>
+</details>

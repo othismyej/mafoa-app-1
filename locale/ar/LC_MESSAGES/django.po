@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-16 01:18+0000\n"
+"POT-Creation-Date: 2026-12-16 21:06+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -44,7 +44,7 @@ msgstr ""
 msgid "CV"
 msgstr ""
 
-#: apps/adequation/models.py:27 apps/evaluation/anomalies/presentation.py:145
+#: apps/adequation/models.py:27 apps/evaluation/anomalies/presentation.py:148
 msgid "Données déclarées"
 msgstr ""
 
@@ -493,185 +493,186 @@ msgstr ""
 msgid "Autre document"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:21
+#: apps/evaluation/anomalies/presentation.py:22
 msgid "Autre compte candidat dans le même concours"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:24
+#: apps/evaluation/anomalies/presentation.py:25
 msgid "Même compte candidat à un autre poste du concours"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:27
+#: apps/evaluation/anomalies/presentation.py:28
 msgid "Dossier modifié sur le site après son dépôt"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:29
+#: apps/evaluation/anomalies/presentation.py:30
 msgid "Autre compte candidat à la même offre"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:30
+#: apps/evaluation/anomalies/presentation.py:31
 msgid "Autre compte candidat de même CIN"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:31
+#: apps/evaluation/anomalies/presentation.py:32
 msgid "Autre compte candidat rapproché"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:33
+#: apps/evaluation/anomalies/presentation.py:34
 msgid "Autre compte candidat rapproché par le téléphone seul"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:36
+#: apps/evaluation/anomalies/presentation.py:37
 msgid "Valeur de rapprochement partagée par de nombreux comptes"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:39
+#: apps/evaluation/anomalies/presentation.py:40
 msgid "Fichier identique à celui d’un autre compte candidat"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:41
+#: apps/evaluation/anomalies/presentation.py:42
 msgid "Fichier présent deux fois dans le dossier"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:43
+#: apps/evaluation/anomalies/presentation.py:44
 msgid "Fichier partagé par de nombreux comptes candidats"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:45
+#: apps/evaluation/anomalies/presentation.py:46
 msgid "Fin d’expérience avant le début"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:47
+#: apps/evaluation/anomalies/presentation.py:48
 msgid "Expérience commençant après la candidature"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:50
+#: apps/evaluation/anomalies/presentation.py:51
 msgid "Diplôme obtenu après la candidature"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:52
+#: apps/evaluation/anomalies/presentation.py:53
 msgid "Date d’expérience absente ou illisible"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:53
+#: apps/evaluation/anomalies/presentation.py:54
 msgid "Expériences qui se chevauchent"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:55
+#: apps/evaluation/anomalies/presentation.py:56
 msgid "Expérience antérieure au diplôme"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:58
+#: apps/evaluation/anomalies/presentation.py:59
 msgid "Titulaire de la pièce différent du candidat"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:60
+#: apps/evaluation/anomalies/presentation.py:61
 msgid "Niveau lu inférieur au niveau déclaré"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:62
+#: apps/evaluation/anomalies/presentation.py:63
 msgid "Spécialité lue différente de la déclaration"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:65
+#: apps/evaluation/anomalies/presentation.py:66
 msgid "Année d’obtention lue différente de la déclaration"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:67
+#: apps/evaluation/anomalies/presentation.py:68
 msgid "Période attestée différente de la déclaration"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:68
+#: apps/evaluation/anomalies/presentation.py:69
 msgid "Pièce non lue automatiquement — à vérifier"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:70
+#: apps/evaluation/anomalies/presentation.py:71
 msgid "Pages non lues automatiquement — à vérifier"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:73
+#: apps/evaluation/anomalies/presentation.py:74
 #, python-format
 msgid "Pièce obligatoire manquante — %(piece)s"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:75
+#: apps/evaluation/anomalies/presentation.py:76
 msgid "Dossier de candidature absent"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:77
+#: apps/evaluation/anomalies/presentation.py:78
 #, python-format
 msgid ""
 "Pièce obligatoire non trouvée dans le dossier — %(piece)s (découpage "
 "automatique)"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:80
+#: apps/evaluation/anomalies/presentation.py:81
 msgid "email"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:81
+#: apps/evaluation/anomalies/presentation.py:82
 msgid "téléphone"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:82
+#: apps/evaluation/anomalies/presentation.py:83
 msgid "identité"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:83 apps/exports/candidatures.py:70
+#: apps/evaluation/anomalies/presentation.py:84 apps/exports/candidatures.py:70
 #: templates/recruitment/candidature_detail.html:194
 msgid "CIN"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:148
+#: apps/evaluation/anomalies/presentation.py:151
 #, python-format
 msgid "Compte rapproché par : %(c)s"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:152
+#: apps/evaluation/anomalies/presentation.py:155
 msgid "Candidatures du même compte"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:154
+#: apps/evaluation/anomalies/presentation.py:157
 msgid "Documents trouvés dans le dossier lu (découpage automatique)"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:156
+#: apps/evaluation/anomalies/presentation.py:159
 msgid "Synchronisation avec le site"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:158
+#: apps/evaluation/anomalies/presentation.py:161
 msgid "Lecture automatique des pièces"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:162
+#: apps/evaluation/anomalies/presentation.py:165
 #, python-format
 msgid "Extraction du %(d)s, modèle %(m)s, prompt %(p)s, confiance %(c)s"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:173
+#: apps/evaluation/anomalies/presentation.py:176
 #, python-format
 msgid "Pièce : %(t)s (%(f)s)"
 msgstr ""
 
-#: apps/evaluation/anomalies/resolution.py:68
+#: apps/evaluation/anomalies/resolution.py:70
 msgid "Choisissez l’issue de la vérification."
 msgstr ""
 
-#: apps/evaluation/anomalies/resolution.py:70
+#: apps/evaluation/anomalies/resolution.py:72
 msgid "Issue de résolution inconnue."
 msgstr ""
 
-#: apps/evaluation/anomalies/resolution.py:76
+#: apps/evaluation/anomalies/resolution.py:78
+#: apps/recruitment/acceptation_empreinte.py:125
 msgid "Cette anomalie a déjà été résolue. La fiche a été actualisée."
 msgstr ""
 
-#: apps/evaluation/anomalies/resolution.py:83
+#: apps/evaluation/anomalies/resolution.py:85
 msgid ""
 "« Cause disparue, confirmée » n’est possible que pour une anomalie dont la "
 "cause a disparu."
 msgstr ""
 
-#: apps/evaluation/anomalies/resolution.py:120
+#: apps/evaluation/anomalies/resolution.py:122
 msgid "Cette anomalie a déjà été rouverte. La fiche a été actualisée."
 msgstr ""
 
@@ -984,23 +985,111 @@ msgid ""
 "restreignez les filtres."
 msgstr ""
 
-#: apps/recruitment/anomalie_views.py:67
+#: apps/recruitment/acceptation_empreinte.py:80
+#: apps/recruitment/acceptation_empreinte.py:114
+msgid ""
+"Pièce trop volumineuse pour être relue à la source : la nouvelle version ne "
+"peut pas être acceptée (on ne peut pas accepter ce qu’on ne peut pas lire)."
+msgstr ""
+
+#: apps/recruitment/acceptation_empreinte.py:88
+msgid ""
+"Emplacement du fichier non autorisé à la lecture : acceptation impossible."
+msgstr ""
+
+#: apps/recruitment/acceptation_empreinte.py:94
+msgid "Fichier introuvable à la source : acceptation impossible."
+msgstr ""
+
+#: apps/recruitment/acceptation_empreinte.py:101
+msgid ""
+"Source des pièces momentanément indisponible. Réessayez dans quelques "
+"instants."
+msgstr ""
+
+#: apps/recruitment/acceptation_empreinte.py:107
+msgid "Le fichier reçu de la source est vide : acceptation impossible."
+msgstr ""
+
+#: apps/recruitment/acceptation_empreinte.py:148
+msgid ""
+"Ce constat est périmé : l’empreinte enregistrée de la pièce a changé depuis. "
+"Rien n’a été enregistré. La fiche a été actualisée."
+msgstr ""
+
+#: apps/recruitment/acceptation_empreinte.py:175
+msgid "Cette action ne concerne que les anomalies d’empreinte de pièce."
+msgstr ""
+
+#: apps/recruitment/acceptation_empreinte.py:181
+msgid ""
+"Cochez la case pour confirmer avoir vérifié la nouvelle version de la pièce."
+msgstr ""
+
+#: apps/recruitment/acceptation_empreinte.py:194
+msgid ""
+"L’empreinte affichée dans le formulaire ne correspond pas à celle de "
+"l’anomalie. Rien n’a été enregistré. La fiche a été actualisée."
+msgstr ""
+
+#: apps/recruitment/acceptation_empreinte.py:212
+msgid ""
+"Le contenu à la source correspond de nouveau à l’empreinte enregistrée : il "
+"n’y a pas de nouvelle version à accepter. Résolvez l’anomalie si besoin."
+msgstr ""
+
+#: apps/recruitment/acceptation_empreinte.py:217
+msgid ""
+"L’empreinte constatée n’avait pas pu être calculée et le contenu actuel à la "
+"source n’a pas été vérifié : relancez la synchronisation pour obtenir un "
+"nouveau constat. Rien n’a été enregistré."
+msgstr ""
+
+#: apps/recruitment/acceptation_empreinte.py:223
+msgid ""
+"Le contenu de la pièce a encore changé à la source depuis le constat de "
+"l’anomalie. Rien n’a été enregistré : vérifiez de nouveau la pièce."
+msgstr ""
+
+#: apps/recruitment/acceptation_empreinte.py:237
+msgid ""
+"Cette version de la pièce a déjà été acceptée. La fiche a été actualisée."
+msgstr ""
+
+#: apps/recruitment/anomalie_views.py:69
 msgid "La détection n’a pas pu aboutir. Réessayez dans quelques instants."
 msgstr ""
 
-#: apps/recruitment/anomalie_views.py:71
+#: apps/recruitment/anomalie_views.py:73
 #, python-format
 msgid ""
 "Détection effectuée : %(n)d nouvelle(s) anomalie(s), %(d)d marquée(s) « "
 "cause disparue »."
 msgstr ""
 
-#: apps/recruitment/anomalie_views.py:113
+#: apps/recruitment/anomalie_views.py:115
 msgid "Anomalie résolue."
 msgstr ""
 
-#: apps/recruitment/anomalie_views.py:116
+#: apps/recruitment/anomalie_views.py:118
 msgid "Anomalie rouverte."
+msgstr ""
+
+#: apps/recruitment/anomalie_views.py:186
+msgid "Nouvelle version de la pièce acceptée ; anomalie résolue."
+msgstr ""
+
+#: apps/recruitment/anomalie_views.py:188
+msgid "Relecture IA de la pièce mise en file."
+msgstr ""
+
+#: apps/recruitment/anomalie_views.py:190
+msgid "Relecture IA non lancée : IA non configurée."
+msgstr ""
+
+#: apps/recruitment/anomalie_views.py:192
+#: templates/recruitment/_accepter_empreinte.html:13
+msgid "Une décision existe déjà : elle n’est pas modifiée."
 msgstr ""
 
 #: apps/recruitment/filters.py:36 apps/recruitment/models.py:602
@@ -1402,7 +1491,12 @@ msgid ""
 "dossiers de candidature et les CV sont lus)."
 msgstr ""
 
-#: apps/recruitment/views.py:582
+#: apps/recruitment/views.py:586
+#, python-format
+msgid "Pièce trop volumineuse pour la visionneuse (maximum : %(max)s Mo)."
+msgstr ""
+
+#: apps/recruitment/views.py:591
 #, python-format
 msgid ""
 "Pièce trop volumineuse pour la visionneuse (taille : %(taille)s Mo ; "
@@ -2212,18 +2306,49 @@ msgstr ""
 msgid "reçues"
 msgstr ""
 
-#: templates/recruitment/_anomalie_form.html:9
-msgid "Issue de la vérification"
+#: templates/recruitment/_accepter_empreinte.html:5
+#: templates/recruitment/_accepter_empreinte.html:23
+msgid "Accepter la nouvelle version"
 msgstr ""
 
+#: templates/recruitment/_accepter_empreinte.html:10
+#, python-format
+msgid "Version à accepter : empreinte %(debut)s…"
+msgstr ""
+
+#: templates/recruitment/_accepter_empreinte.html:10
+msgid "Empreinte de la nouvelle version non calculée (pièce trop volumineuse)."
+msgstr ""
+
+#: templates/recruitment/_accepter_empreinte.html:11
+msgid ""
+"Téléchargez et vérifiez la version actuelle de la pièce avant de l’accepter. "
+"Au moment de l’acceptation, la pièce est relue à la source : si son contenu "
+"a encore changé depuis le constat, rien n’est enregistré."
+msgstr ""
+
+#: templates/recruitment/_accepter_empreinte.html:12
+msgid "Télécharger la version actuelle à la source"
+msgstr ""
+
+#: templates/recruitment/_accepter_empreinte.html:15
 #: templates/recruitment/_anomalie_form.html:18
 #: templates/recruitment/_decisions.html:28
 msgid "Motif (obligatoire, 10 caractères minimum)"
 msgstr ""
 
+#: templates/recruitment/_accepter_empreinte.html:18
 #: templates/recruitment/_anomalie_form.html:21
 #: templates/recruitment/_decisions.html:31
 msgid "Indiquez des faits liés au dossier, sans donnée sensible."
+msgstr ""
+
+#: templates/recruitment/_accepter_empreinte.html:22
+msgid "Je confirme avoir vérifié la nouvelle version de la pièce"
+msgstr ""
+
+#: templates/recruitment/_anomalie_form.html:9
+msgid "Issue de la vérification"
 msgstr ""
 
 #: templates/recruitment/_anomalie_form.html:25
@@ -2282,23 +2407,23 @@ msgstr ""
 msgid "Anomalie correspondante sur la candidature liée : non résolue"
 msgstr ""
 
-#: templates/recruitment/_anomalies.html:53
+#: templates/recruitment/_anomalies.html:55
 msgid "Résoudre l’anomalie"
 msgstr ""
 
-#: templates/recruitment/_anomalies.html:61
+#: templates/recruitment/_anomalies.html:63
 #: templates/recruitment/_spontanees_resultats.html:50
 msgid "Aucune anomalie"
 msgstr ""
 
-#: templates/recruitment/_anomalies.html:63
+#: templates/recruitment/_anomalies.html:65
 msgid ""
 "Une anomalie est un signalement : elle ne change ni le statut, ni le "
 "verdict, ni les décisions. Toute résolution est humaine, motivée et inscrite "
 "au journal d’audit."
 msgstr ""
 
-#: templates/recruitment/_anomalies.html:67
+#: templates/recruitment/_anomalies.html:70
 #: templates/recruitment/candidature_detail.html:43
 #, python-format
 msgid "%(n)s anomalie non résolue"
@@ -3101,6 +3226,11 @@ msgstr[3] ""
 msgstr[4] ""
 msgstr[5] ""
 
+#: templates/recruitment/_piece_badge_anomalie.html:1
+#: templates/recruitment/_visionneuse.html:8
+msgid "anomalie"
+msgstr ""
+
 #: templates/recruitment/_poste_calendrier.html:8
 msgid "Clôture des candidatures"
 msgstr ""
@@ -3182,11 +3312,6 @@ msgstr[5] ""
 #: templates/recruitment/_visionneuse.html:5
 #, python-format
 msgid "Pièce %(n)s sur %(total)s"
-msgstr ""
-
-#: templates/recruitment/_visionneuse.html:8
-#: templates/recruitment/candidature_detail.html:216
-msgid "anomalie"
 msgstr ""
 
 #: templates/recruitment/_visionneuse.html:11
