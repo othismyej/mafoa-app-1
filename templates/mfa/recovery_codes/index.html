@@ -1,0 +1,37 @@
+{% extends "mfa/recovery_codes/base.html" %}
+{% load i18n static %}
+{% comment %}
+Codes de récupération (KAN-18, règles 7 à 10) : affichés juste après l'activation du TOTP,
+puis consultables après nouvelle authentification. Téléchargement, impression, régénération.
+{% endcomment %}
+{% block head_title %}{% translate "Codes de récupération" %}{% endblock head_title %}
+{% block extra_head %}<script src="{% static 'js/copier.js' %}" defer></script>{% endblock %}
+{% block content %}
+  <h1>{% translate "Codes de récupération" %}</h1>
+  {% translate "Conservez ces codes en lieu sûr, hors de votre téléphone (document imprimé rangé, gestionnaire de mots de passe). Si vous perdez votre téléphone, chaque code permet de vous connecter une seule fois, à la place du code de l’application." as conseil %}
+  {% include "components/alert.html" with message=conseil tone="warning" role="note" %}
+  <p>{% blocktranslate trimmed count restants=unused_codes|length %}
+    {{ restants }} code disponible sur {{ total_count }}.
+  {% plural %}
+    {{ restants }} codes disponibles sur {{ total_count }}.
+  {% endblocktranslate %}</p>
+  {% if can_view_codes and unused_codes %}
+    <ul class="grid grid-cols-2 gap-2 font-mono text-base tracking-wider" dir="ltr" aria-label="{% translate 'Codes de récupération non utilisés' %}">
+      {% for code in unused_codes %}<li class="rounded-control border border-ink-200 bg-ink-50 px-3 py-2 text-center tabular-nums">{{ code }}</li>{% endfor %}
+    </ul>
+  {% endif %}
+  <div class="no-print mt-6 flex flex-wrap gap-3">
+    {% if can_download_codes %}
+      <a href="{% url 'mfa_download_recovery_codes' %}" class="btn-secondary">{% translate "Télécharger" %}</a>
+      <button type="button" class="btn-secondary" data-imprimer>{% translate "Imprimer" %}</button>
+    {% endif %}
+    {% if can_generate_codes %}
+      <a href="{% url 'mfa_generate_recovery_codes' %}" class="btn-secondary">{% translate "Générer de nouveaux codes" %}</a>
+    {% endif %}
+  </div>
+  <form method="post" action="{% url 'mfa_codes_conserves' %}" class="no-print">
+    {% csrf_token %}
+    <button type="submit">{% translate "J’ai conservé mes codes" %}</button>
+  </form>
+  <p class="hint no-print">{% translate "Générer de nouveaux codes rend les anciens inutilisables." %}</p>
+{% endblock content %}

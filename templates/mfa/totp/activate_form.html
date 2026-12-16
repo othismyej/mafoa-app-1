@@ -1,0 +1,47 @@
+{% extends "mfa/totp/base.html" %}
+{% load i18n static %}
+{% comment %}
+Activation du TOTP (KAN-18, règles 4 à 6) : parcours guidé en trois étapes.
+Le secret reste le même pendant la session : recharger la page ne rend pas le QR code caduc.
+{% endcomment %}
+{% block head_title %}{% translate "Activer la double authentification" %}{% endblock head_title %}
+{% block extra_head %}<script src="{% static 'js/copier.js' %}" defer></script>{% endblock %}
+{% block content %}
+  <h1>{% translate "Activer la double authentification" %}</h1>
+  <p>{% blocktranslate trimmed %}
+    Pour protéger votre compte, chaque connexion demandera, en plus du mot de passe, un code à
+    6 chiffres généré par une application installée sur votre téléphone.
+  {% endblocktranslate %}</p>
+
+  <h2>{% translate "1. Installez une application d’authentification" %}</h2>
+  <p>{% blocktranslate trimmed %}
+    Par exemple Google Authenticator, Microsoft Authenticator, FreeOTP ou votre gestionnaire de
+    mots de passe (1Password, Bitwarden…). Vérifiez que la date et l’heure du téléphone sont
+    réglées automatiquement.
+  {% endblocktranslate %}</p>
+
+  <h2>{% translate "2. Scannez le QR code" %}</h2>
+  <p>{% translate "Dans l’application, choisissez « Ajouter un compte » puis « Scanner un QR code »." %}</p>
+  <img src="{{ totp_svg_data_uri }}" alt="{% translate 'QR code à scanner avec l’application d’authentification' %}" width="192" height="192">
+  <p>{% translate "Impossible de scanner ? Saisissez plutôt cette clé dans l’application (type « basé sur le temps ») :" %}</p>
+  <div class="flex flex-wrap items-end gap-2">
+    <div class="min-w-0 flex-1">
+      <label for="cle-totp">{% translate "Clé de configuration" %}</label>
+      <input id="cle-totp" type="text" value="{{ form.secret }}" readonly spellcheck="false" autocomplete="off" class="font-mono tracking-wider" dir="ltr">
+    </div>
+    <button type="button" class="btn-secondary" data-copier="cle-totp" data-copie-ok="{% translate 'Clé copiée' %}">{% translate "Copier la clé" %}</button>
+  </div>
+  <p class="hint" id="cle-totp-etat" role="status" aria-live="polite"></p>
+
+  <h2>{% translate "3. Saisissez le code affiché" %}</h2>
+  <form method="post" action="{% url 'mfa_activate_totp' %}" novalidate>
+    {% csrf_token %}
+    {% if form.non_field_errors %}{{ form.non_field_errors }}{% endif %}
+    <label for="{{ form.code.id_for_label }}">{{ form.code.label }}</label>
+    {{ form.code }}
+    {% if form.code.errors %}{{ form.code.errors }}{% endif %}
+    <p class="hint">{% translate "Le code change toutes les 30 secondes : saisissez celui qui est affiché au moment de valider." %}</p>
+    <button type="submit">{% translate "Activer" %}</button>
+  </form>
+  <p class="hint">{% translate "Après l’activation, des codes de récupération vous seront présentés : conservez-les, ils permettent de vous connecter si vous perdez votre téléphone." %}</p>
+{% endblock content %}

@@ -1,5 +1,9 @@
+from allauth.mfa.models import Authenticator
+from allauth.mfa.totp.forms import ActivateTOTPForm
+from allauth.mfa.totp.internal import auth as totp_auth
 from django import forms
 from django.contrib.auth import password_validation
+from django.utils.translation import gettext_lazy as _
 
 
 class AcceptInvitationForm(forms.Form):
@@ -27,3 +31,49 @@ class AcceptInvitationForm(forms.Form):
             except forms.ValidationError as exc:
                 self.add_error("password1", exc)
         return data
+
+
+def marquer_code_totp_utilise(user, code: str) -> bool:
+    """Inscrit ``code`` dans l'anti-rejeu d'allauth pour ``user`` (KAN-18, règle 2).
+
+    Même clé et même durée que ``TOTP.validate_code`` : le code ne pourra pas resservir pendant
+    la fenêtre de tolérance. Renvoie ``False`` si le code était déjà marqué.
+    """
+    instance = Authenticator(user_id=user.pk, type=Authenticator.Type.TOTP)
+    return totp_auth.TOTP(instance)._mark_code_used(code)
+
+
+class ActivationTOTPForm(ActivateTOTPForm):
+    """Activation du TOTP (KAN-18).
+
+    Différences avec allauth :
+
+    - le secret n'est **pas régénéré** à chaque affichage : recharger la page (ou l'ouvrir dans
+      un second onglet) après avoir scanné le QR code ne rend plus tous les codes invalides
+      (règle 4). Il reste propre à la session et en est retiré à l'activation ;
+    - le code d'activation est marqué comme utilisé : il ne peut pas servir à se connecter
+      (règle 2).
+    """
+
+    code = forms.CharField(
+        label=_("Code à 6 chiffres affiché par l’application"),
+        max_length=16,
+        widget=forms.TextInput(
+            attrs={
+                "autocomplete": "one-time-code",
+                "inputmode": "numeric",
+                "placeholder": "123 456",
+                "autofocus": True,
+            }
+        ),
+    )
+
+    def __init__(self, *args, **kwargs) -> None:
+        self.user = kwargs.pop("user")
+        forms.Form.__init__(self, *args, **kwargs)
+        self.secret = totp_auth.get_totp_secret(regenerate=False)
+
+    def clean_code(self) -> str:
+        code = super().clean_code()
+        marquer_code_totp_utilise(self.user, code)
+        return code
