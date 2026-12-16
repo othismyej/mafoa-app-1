@@ -133,8 +133,8 @@ de l'IA sont échappées (aucun filtre « safe »).
           {% if r.erreur %}<p class="field-error" role="alert" id="erreur-correction-{{ r.code }}">{{ r.erreur }}</p>{% endif %}
           <fieldset class="flex flex-wrap items-end gap-4">
             <legend class="sr-only">{% translate "Nouvelle valeur" %}</legend>
-            <label class="flex items-center gap-2 text-sm"><input type="radio" name="mode" value="note"{% if not r.valeurs.non_evaluable %} checked{% endif %}> {% translate "Note" %}</label>
-            <label class="text-sm"><span class="sr-only">{% translate "Note" %}</span>
+            <label class="flex items-center gap-2 text-sm"><input type="radio" name="mode" value="note"{% if not r.valeurs.non_evaluable %} checked{% endif %}> {% translate "Note" context "note sur grille" %}</label>
+            <label class="text-sm"><span class="sr-only">{% translate "Note" context "note sur grille" %}</span>
               <input type="text" inputmode="decimal" name="note" value="{{ r.valeurs.note|default:'' }}" class="field-input w-28 tabular-nums" dir="ltr" maxlength="10" aria-describedby="aide-note-{{ r.code }}"></label>
             <span class="meta" id="aide-note-{{ r.code }}">{% blocktranslate with b=k.bareme_max|floatformat:"-2" %}0 à {{ b }}, 2 décimales au plus{% endblocktranslate %}</span>
             <label class="flex items-center gap-2 text-sm"><input type="radio" name="mode" value="non_evaluable"{% if r.valeurs.non_evaluable %} checked{% endif %}> {% translate "Non évaluable" %}</label>

@@ -1,7 +1,9 @@
 """Classeur Excel des candidatures d'un poste ou d'un concours (spec KAN-37).
 
 Une ligne par candidature : identité, formation et expériences déclarées, décision humaine en
-vigueur, verdict du moteur avec le détail critère par critère, anomalies non résolues.
+vigueur, verdict du moteur avec le détail critère par critère, anomalies non résolues, puis note
+sur grille (KAN-47, règle 49 : notes globales, état, version de grille et une colonne par critère
+de la version active du poste ; ni justification ni extrait).
 
 Le nombre de requêtes est constant (règle 19) : candidatures en une requête, puis dernières
 vérifications, dernières décisions et anomalies non résolues du périmètre en une requête chacune.
@@ -28,8 +30,19 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 from apps.audit.exports import sanitize
+from apps.evaluation import notation, notation_liste
 from apps.evaluation.eligibility.experience import compute_experience
-from apps.evaluation.models import Anomalie, Decision, Verdict, VerificationEligibilite
+from apps.evaluation.models import (
+    Anomalie,
+    Critere,
+    Decision,
+    EtatNote,
+    GrilleEvaluation,
+    ScoreCritere,
+    Verdict,
+    VerificationEligibilite,
+)
+from apps.evaluation.notation_presenters import ETATS as ETATS_CRITERE
 from apps.evaluation.services import profil_from_declared
 from apps.recruitment import presenters
 from apps.recruitment.models import Candidature, Concours, PosteConcours
@@ -45,6 +58,7 @@ CRITERES_EXPORTES = ("niveau_etudes", "specialite", "experience")
 # --------------------------------------------------------------------------------------
 
 TEXT, WRAP, DATE, DATETIME, NUMBER, INT = "text", "wrap", "date", "datetime", "number", "int"
+NOTE = "note"  # note sur 100, une décimale (KAN-47)
 PHONE = "phone"
 # Numéro de téléphone « +212 6… » : écrit tel quel (cellule texte, jamais une formule dans un
 # .xlsx), sans l'apostrophe de neutralisation qui le rendrait illisible.
@@ -59,8 +73,9 @@ class Colonne:
     role: str = ""  # "statut" / "verdict" : fond coloré selon la valeur (règle 13)
 
 
-def colonnes() -> list[Colonne]:
-    """En-têtes, dans l'ordre des règles 4 à 10 de la spec."""
+def colonnes(criteres: Iterable[Critere] = ()) -> list[Colonne]:
+    """En-têtes, dans l'ordre des règles 4 à 10 de la spec, puis la note sur grille (KAN-47,
+    règle 49) : ``criteres`` = critères de la version active de la grille du poste."""
     cols = [
         Colonne(_("N° de dossier"), 11, INT),
         Colonne(_("Poste"), 30),
@@ -92,6 +107,7 @@ def colonnes() -> list[Colonne]:
         "specialite": _("Spécialité"),
         "experience": _("Expérience"),
     }
+    note_retenue = _("Note retenue (/100)")
     for key in CRITERES_EXPORTES:
         lib = libelles[key]
         cols += [
@@ -104,7 +120,17 @@ def colonnes() -> list[Colonne]:
         Colonne(_("Autres critères (vérification humaine)"), 40, WRAP),
         Colonne(_("Anomalies non résolues (nombre)"), 12, INT),
         Colonne(_("Anomalies non résolues"), 45, WRAP),
+        # Le rappel de la règle 2 figure dans l'en-tête de la première colonne de note.
+        Colonne(f"{note_retenue}\n{notation.AIDE_DECISION}", 24, NOTE),
+        Colonne(_("Note IA (/100)"), 11, NOTE),
+        Colonne(_("Couverture (%)"), 11, INT),
+        Colonne(_("Notes corrigées"), 11, INT),
+        Colonne(_("État de la note"), 13),
+        Colonne(_("Grille (version)"), 10, INT),
     ]
+    for k in criteres:
+        bareme = f"{k.bareme_max:f}".rstrip("0").rstrip(".")
+        cols.append(Colonne(f"{k.libelle} (/{bareme})", 16, NUMBER))
     return cols
 
 
@@ -134,7 +160,7 @@ FONT_TOTAL = Font(bold=True)
 ALIGN_ENTETE = Alignment(wrap_text=True, vertical="top")
 ALIGN_WRAP = Alignment(wrap_text=True, vertical="top")
 ALIGN_TOP = Alignment(vertical="top")
-FORMATS = {DATE: "DD/MM/YYYY", DATETIME: "DD/MM/YYYY HH:MM", NUMBER: "0.00"}
+FORMATS = {DATE: "DD/MM/YYYY", DATETIME: "DD/MM/YYYY HH:MM", NUMBER: "0.00", NOTE: "0.0"}
 
 FILL_PAR_CODE = {
     Candidature.Statut.ELIGIBLE: FILL_VERT,
@@ -187,11 +213,59 @@ class Contexte:
     verifications: dict[int, VerificationEligibilite] = field(default_factory=dict)
     decisions: dict[int, Decision] = field(default_factory=dict)
     anomalies: dict[int, list[Anomalie]] = field(default_factory=dict)
+    # Note sur grille (KAN-47, règle 49).
+    notes: dict[int, notation_liste.NoteExport] = field(default_factory=dict)
+    #: Poste → (identifiant de la grille active, ses critères dans l'ordre).
+    grilles: dict[int, tuple[int, list[Critere]]] = field(default_factory=dict)
+    #: Score courant → critère → note du critère.
+    lignes_notes: dict[int, dict[int, ScoreCritere]] = field(default_factory=dict)
+    versions: dict[int, int] = field(default_factory=dict)
+
+    def criteres(self, poste_id: int) -> list[Critere]:
+        return self.grilles.get(poste_id, (None, []))[1]
 
 
-def charger_contexte(**perimetre) -> Contexte:
+def charger_notes(ctx: Contexte, candidature_ids: Iterable[int], **perimetre) -> None:
+    """Notes sur grille en un nombre constant de requêtes (KAN-47, règle 49) : scores courants
+    et péremption des **seules candidatures exportées** (``candidature_ids``, après filtres),
+    critères des grilles actives du périmètre, notes des critères des scores courants faits sur
+    la version active, numéros de version."""
+    cand = {k.removeprefix("candidature__"): v for k, v in perimetre.items()}
+    ctx.notes = notation_liste.notes_export(candidature_ids)
+    grilles: dict[int, tuple[int, list[Critere]]] = {}
+    for k in (
+        Critere.objects.filter(
+            grille__statut=GrilleEvaluation.Statut.ACTIVE,
+            **{f"grille__{c}": v for c, v in cand.items()},
+        )
+        .select_related("grille")
+        .order_by("ordre", "id")
+    ):
+        grilles.setdefault(k.grille.poste_concours_id, (k.grille_id, []))[1].append(k)
+    ctx.grilles = grilles
+    actives = {gid for gid, _k in grilles.values()}
+    scores = [n.score for n in ctx.notes.values() if n.score is not None]
+    sur_active = [s.pk for s in scores if s.grille_id in actives]
+    lignes: dict[int, dict[int, ScoreCritere]] = defaultdict(dict)
+    if sur_active:
+        for ligne in ScoreCritere.objects.filter(score_id__in=sur_active).only(
+            "id", "score_id", "critere_id", "etat_retenu", "note_retenue"
+        ):
+            lignes[ligne.score_id][ligne.critere_id] = ligne
+    ctx.lignes_notes = dict(lignes)
+    grille_ids = {s.grille_id for s in scores}
+    ctx.versions = (
+        dict(GrilleEvaluation.objects.filter(pk__in=grille_ids).values_list("pk", "version"))
+        if grille_ids
+        else {}
+    )
+
+
+def charger_contexte(candidature_ids: Iterable[int], **perimetre) -> Contexte:
     """Trois requêtes pour tout le périmètre (``candidature__poste_concours=…`` ou
-    ``candidature__poste_concours__concours=…``), quel que soit le nombre de candidatures."""
+    ``candidature__poste_concours__concours=…``), quel que soit le nombre de candidatures,
+    plus celles, en nombre constant, de la note sur grille (KAN-47) des candidatures
+    exportées ``candidature_ids``."""
     verifs = (
         VerificationEligibilite.objects.filter(**perimetre)
         .order_by("candidature_id", "-created_at", "-id")
@@ -209,11 +283,13 @@ def charger_contexte(**perimetre) -> Contexte:
         "candidature_id", "created_at", "id"
     ):
         anomalies[a.candidature_id].append(a)
-    return Contexte(
+    ctx = Contexte(
         verifications={v.candidature_id: v for v in verifs},
         decisions={d.candidature_id: d for d in decisions},
         anomalies=dict(anomalies),
     )
+    charger_notes(ctx, candidature_ids, **perimetre)
+    return ctx
 
 
 def _local(value: datetime | None) -> datetime | None:
@@ -280,6 +356,37 @@ def experience_calculee(donnees, poste: PosteConcours) -> Decimal | None:
     return compute_experience(profil.experiences, reference).annees
 
 
+ETATS_NOTE_LIBELLES = dict(notation_liste.ETAT_NOTE_CHOICES)
+
+
+def colonnes_note(c: Candidature, poste: PosteConcours, ctx: Contexte) -> list:
+    """Colonnes de la note sur grille (KAN-47, règle 49). Notation écartée ou en échec : aucun
+    score courant, colonnes de note vides. Score d'une version non active : colonnes globales
+    seulement (état « Périmée »)."""
+    note = ctx.notes.get(c.pk)
+    score = note.score if note is not None else None
+    etat = note.etat if note is not None else notation_liste.SANS_NOTE
+    row = [
+        score.note_retenue if score is not None else None,
+        score.note_globale if score is not None else None,
+        score.couverture_retenue if score is not None else None,
+        score.nb_corrections if score is not None else None,
+        str(ETATS_NOTE_LIBELLES[etat]),
+        ctx.versions.get(score.grille_id) if score is not None else None,
+    ]
+    grille_id, criteres = ctx.grilles.get(poste.pk, (None, []))
+    lignes = ctx.lignes_notes.get(score.pk, {}) if score and score.grille_id == grille_id else None
+    for k in criteres:
+        ligne = lignes.get(k.pk) if lignes is not None else None
+        if ligne is None:
+            row.append(None)
+        elif ligne.etat_retenu == EtatNote.EVALUE:
+            row.append(ligne.note_retenue)
+        else:
+            row.append(str(ETATS_CRITERE.get(ligne.etat_retenu, "")) or None)
+    return row
+
+
 def ligne_candidature(c: Candidature, poste: PosteConcours, ctx: Contexte) -> list:
     candidat = c.candidat
     donnees = c.donnees_declarees or {}
@@ -329,6 +436,7 @@ def ligne_candidature(c: Candidature, poste: PosteConcours, ctx: Contexte) -> li
             for a in anomalies
         ),
     ]
+    row += colonnes_note(c, poste, ctx)
     return row
 
 
@@ -392,7 +500,7 @@ def _codes(c: Candidature, ctx: Contexte) -> list[str | None]:
 
 
 def ecrire_onglet(wb: Workbook, title: str, poste: PosteConcours, candidatures, ctx: Contexte):
-    cols = colonnes()
+    cols = colonnes(ctx.criteres(poste.pk))
     ws = wb.create_sheet(title)
     _prepare(ws, cols)
     roles = [i for i, col in enumerate(cols) if col.role]
@@ -420,7 +528,9 @@ def _save(wb: Workbook) -> bytes:
 def classeur_poste(poste: PosteConcours, candidatures: QuerySet[Candidature]) -> bytes:
     """Un onglet : les candidatures données (déjà filtrées et triées), avec ``candidat`` chargé."""
     wb = Workbook(write_only=True)
-    ctx = charger_contexte(candidature__poste_concours=poste)
+    # Note sur grille : seulement les candidatures retenues par les filtres (minimisation).
+    ids = list(candidatures.order_by().values_list("pk", flat=True))
+    ctx = charger_contexte(ids, candidature__poste_concours=poste)
     title = SheetTitles(reserved=[SYNTHESE])(*poste_sheet_base(poste))
     ecrire_onglet(wb, title, poste, candidatures.iterator(chunk_size=2000), ctx)
     return _save(wb)
@@ -473,7 +583,8 @@ def classeur_concours(concours: Concours) -> tuple[bytes, int, int]:
     par_poste: dict[int, list[Candidature]] = defaultdict(list)
     for c in candidatures_concours(concours):
         par_poste[c.poste_concours_id].append(c)
-    ctx = charger_contexte(candidature__poste_concours__concours=concours)
+    ids = [c.pk for cands in par_poste.values() for c in cands]
+    ctx = charger_contexte(ids, candidature__poste_concours__concours=concours)
     wb = Workbook(write_only=True)
     _ecrire_synthese(wb, postes, par_poste, ctx)
     titles = SheetTitles(reserved=[SYNTHESE])

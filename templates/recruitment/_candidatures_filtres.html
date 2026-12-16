@@ -44,6 +44,17 @@
     {% endfor %}
     </div>
   </fieldset>
+  {% if etat_note_choices %}
+  <fieldset data-filtre="etat_note">
+    <legend class="field-legend">{% translate "État de la note" %}</legend>
+    <div class="flex flex-wrap gap-2">
+    {% for value, label in etat_note_choices %}
+    <label class="chip"><input type="checkbox" name="etat_note" value="{{ value }}" {% if value in flt.etats_note %}checked{% endif %}> {{ label }}</label>
+    {% endfor %}
+    </div>
+    <p class="hint mt-1.5" data-aide-etat-note>{% translate "Choix cumulables (l’un ou l’autre). « Sans note » inclut les candidatures dont la notation est en cours sans note retenue." %}</p>
+  </fieldset>
+  {% endif %}
   <div class="flex flex-col gap-4">
     <label class="field-label mb-0">{% translate "Lignes par page" %}
       <select name="taille" class="field-input mt-1.5 w-auto">

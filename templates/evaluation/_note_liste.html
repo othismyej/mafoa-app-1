@@ -1,0 +1,5 @@
+{% load i18n %}{% comment %}
+Cellule « Note » de la liste d'un poste (KAN-47, règle 46) : note globale retenue du score
+courant, nombre neutre avec marqueurs textuels ; « en cours » ; « — » sinon. Réutilisable
+(tableau ou carte) : attend une ligne « c » préparée par notation_liste.colonne_note.
+{% endcomment %}{% if c.note_affichage == "note" %}<span class="font-semibold tabular-nums text-ink-900" dir="ltr" data-note-valeur>{{ c.note_valeur|floatformat:1 }}</span>{% for m in c.note_marqueurs %} <span class="text-xs {% if m == 'perimee' %}text-amber-800{% else %}text-ink-600{% endif %}" data-note-marqueur="{{ m }}">{% if m == "corrigee" %}{% translate "corrigée" %}{% elif m == "partielle" %}{% translate "partielle" %}{% elif m == "perimee" %}{% translate "périmée" %}{% else %}{% translate "en cours" %}{% endif %}</span>{% endfor %}{% elif c.note_affichage == "en_cours" %}<span class="meta" data-note-etat="en_cours">{% translate "en cours" %}</span>{% else %}<span class="text-ink-600" data-note-etat="aucune">—</span>{% endif %}

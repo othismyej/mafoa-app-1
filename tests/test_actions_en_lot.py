@@ -519,7 +519,14 @@ def test_ca16_decisions_proposees(client, direction_user, ref):
     doc = parse(client.get(url_liste(ref.p1)).content.decode())
     select = fa(doc, attrs={"id": "lot-action"})[0]
     valeurs = [o.attrs["value"] for o in fa(select, "option") if o.attrs.get("value")]
-    assert valeurs == ["relance_eligibilite", "eligible", "preselectionnee", "convoquee"]
+    # « noter_grille » : notation sur grille en lot, sans décision (KAN-47, règle 47).
+    assert valeurs == [
+        "relance_eligibilite",
+        "noter_grille",
+        "eligible",
+        "preselectionnee",
+        "convoquee",
+    ]
     libelles = texte_select(select)
     for interdit in ("Non éligible", "Rejetée", "Retenue"):
         assert interdit not in libelles

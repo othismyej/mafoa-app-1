@@ -52,6 +52,8 @@ LIBELLES_POSTE = {
     "statut": "Statut",
     "verdict": "Verdict d’éligibilité",
     "anomalies": "Anomalies",
+    # Note sur grille (KAN-47, lot 3, règle 46).
+    "note": "Note",
 }
 
 
@@ -92,6 +94,7 @@ def test_ca1_cartes_et_libelles_traduits(client, direction_user, ref):  # noqa: 
         "statut",
         "verdict",
         "anomalies",
+        "note",
     ]
 
 

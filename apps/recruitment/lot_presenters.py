@@ -11,7 +11,8 @@ from django.utils.translation import gettext as _
 from django.utils.translation import gettext_noop
 
 from apps.evaluation import decisions as rules
-from apps.evaluation import lots
+from apps.evaluation import lots, notation
+from apps.evaluation.notation_liste import ETAT_NOTE_CHOICES
 
 from .filters import (
     ANOMALIE_CHOICES,
@@ -26,7 +27,15 @@ from .models import Candidature
 S = Candidature.Statut
 NOMS_PAR_GROUPE = 100
 
-ORDRE_NC = (lots.NC_CONCOURS_TERMINE, lots.NC_TRANSITION, lots.NC_DEJA, lots.NC_REVISION)
+ORDRE_NC = (
+    lots.NC_CONCOURS_TERMINE,
+    lots.NC_TRANSITION,
+    lots.NC_DEJA,
+    lots.NC_REVISION,
+    lots.NC_NON_NOTABLE,
+    lots.NC_NOTATION_EN_COURS,
+    lots.NC_NOTE_A_JOUR,
+)
 STATUT_RANG = {v: i for i, v in enumerate(S.values)}
 
 
@@ -37,6 +46,8 @@ def libelle_statut(code: str) -> str:
 def libelle_action(operation: str, decision: str) -> str:
     if operation == lots.OPERATION_RELANCE:
         return _("Relancer le calcul d’éligibilité")
+    if operation == lots.OPERATION_NOTATION:
+        return _("Noter sur la grille (IA)")
     return _("Décision : %(d)s") % {"d": libelle_statut(decision)}
 
 
@@ -47,6 +58,13 @@ def libelle_non_concernee(raison: str, statut: str) -> str:
         return _("Déjà %(s)s") % {"s": libelle_statut(statut)}
     if raison == lots.NC_REVISION:
         return _("Révision : à faire depuis la fiche")
+    if raison == lots.NC_NON_NOTABLE:
+        # ``statut`` porte ici le motif de non-notation (KAN-47, règle 23).
+        return str(notation.MOTIFS_NON_NOTABLE.get(statut, _("Notation non proposée")))
+    if raison == lots.NC_NOTE_A_JOUR:
+        return _("Note à jour")
+    if raison == lots.NC_NOTATION_EN_COURS:
+        return _("Notation en cours")
     return _("Concours terminé")
 
 
@@ -56,6 +74,11 @@ def libelle_echec(raison: str) -> str:
         lots.ECHEC_TRANSITION: _("Transition devenue interdite"),
         lots.ECHEC_CONCOURS_TERMINE: _("Concours terminé entre-temps"),
         lots.ECHEC_AVERTISSEMENT: _("Nouvel avertissement non confirmé"),
+        lots.ECHEC_NOTATION_EN_COURS: _("Une notation est déjà en cours"),
+        lots.ECHEC_GRILLE_NON_CONFORME: _(
+            "Grille non conforme : corrigez la grille avant de noter"
+        ),
+        lots.ECHEC_IA_NON_CONFIGUREE: _("Notation IA indisponible : service non configuré"),
         lots.ECHEC_TECHNIQUE: _("Erreur technique"),
     }.get(raison, raison)
 
@@ -68,6 +91,14 @@ AVERTISSEMENT_TITRES = {
     rules.AVERTISSEMENT_VERDICT: (
         gettext_noop("Verdict du moteur non favorable"),
         rules.AVERTISSEMENT_LIBELLES[rules.AVERTISSEMENT_VERDICT],
+    ),
+    lots.AVERTISSEMENT_NOTES_CORRIGEES: (
+        gettext_noop("Notes corrigées"),
+        gettext_noop(
+            "La note actuelle de ces dossiers est périmée et comporte des notes corrigées : les "
+            "corrections ne seront pas reprises par la nouvelle notation (elles restent dans "
+            "l’historique)."
+        ),
     ),
     rules.AVERTISSEMENT_ABSENTE: (
         gettext_noop("Absentes du site"),
@@ -113,6 +144,11 @@ def resume_filtres(payload: dict, recherche: str = "") -> list[str]:
         resume.append(
             _("Présence sur le site : %(v)s") % {"v": dict(PRESENCE_CHOICES)[flt.presence]}
         )
+    if flt.etats_note:
+        labels = dict(ETAT_NOTE_CHOICES)
+        resume.append(
+            _("État de la note : %(v)s") % {"v": ", ".join(str(labels[v]) for v in flt.etats_note)}
+        )
     if flt.search_tokens:
         resume.append(_("Recherche : « %(v)s »") % {"v": flt.q})
     return resume or [_("Aucun filtre : toutes les candidatures du poste")]
@@ -148,12 +184,16 @@ def contexte_recapitulatif(
             }
         )
     nb_concernees = len(payload["c"])
+    notation_lot = operation == lots.OPERATION_NOTATION
     return {
         "etat": "recap",
+        # Notation en lot (KAN-47, règle 47) : libellé de la règle 2 et appels IA prévus.
+        "aide_decision": notation.AIDE_DECISION if notation_lot else "",
+        "nb_appels_ia": nb_concernees if notation_lot else 0,
         "jeton": jeton,
         "operation": operation,
         "decision": decision,
-        "action": operation if operation == lots.OPERATION_RELANCE else decision,
+        "action": decision if operation == lots.OPERATION_DECISION else operation,
         "action_libelle": libelle_action(operation, decision),
         "decision_libelle": libelle_statut(decision) if decision else "",
         "nb_selectionnees": payload["n"],

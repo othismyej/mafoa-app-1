@@ -13,6 +13,7 @@ validés (CandidatureFilter.querystring) sont transmis, préfixés par « lot_ �
     <select id="lot-action" name="action" required class="field-input">
       <option value="">{% translate "— Choisir une action —" %}</option>
       <option value="relance_eligibilite">{% translate "Relancer le calcul d’éligibilité" %}</option>
+      <option value="noter_grille" {% if not lot_notation_ia %}disabled{% endif %} data-lot-option="noter_grille">{% translate "Noter sur la grille (IA)" %}{% if not lot_notation_ia %} — {% translate "Notation IA indisponible : service non configuré." %}{% endif %}</option>
       <optgroup label="{% translate 'Enregistrer une décision' %}">
         {% for value, label in lot_decisions %}<option value="{{ value }}">{% blocktranslate with d=label %}Décision : {{ d }}{% endblocktranslate %}</option>{% endfor %}
       </optgroup>
@@ -25,4 +26,15 @@ validés (CandidatureFilter.querystring) sont transmis, préfixés par « lot_ �
     <button type="submit" name="mode" value="filtre" class="btn-secondary" data-lot-filtre>{% blocktranslate count n=page.paginator.count %}Appliquer au {{ n }} résultat du filtre{% plural %}Appliquer aux {{ n }} résultats du filtre{% endblocktranslate %}</button>
   </div>
   <p class="hint basis-full">{% translate "La sélection ne vaut que pour la page affichée. Un récapitulatif s’affiche avant toute exécution ; les décisions défavorables et « Retenue » se prennent depuis la fiche." %}</p>
+</form>
+{# Notation en lot (KAN-47, règle 47) : récapitulatif en mode filtre, État de la note = sans note, périmée. #}
+<form method="post" action="{% url 'recruitment:lot_recapitulatif' concours.pk poste.pk %}"
+      hx-post="{% url 'recruitment:lot_recapitulatif' concours.pk poste.pk %}" hx-target="#lot-panneau" hx-swap="innerHTML" hx-push-url="false"
+      class="mb-4 flex flex-wrap items-center gap-2 text-sm" data-lot-noter-sans-note>
+  {% csrf_token %}
+  <input type="hidden" name="action" value="noter_grille">
+  <input type="hidden" name="mode" value="filtre">
+  {% for e in lot_notation_etats %}<input type="hidden" name="lot_etat_note" value="{{ e }}">{% endfor %}
+  <button type="submit" class="btn-secondary btn-sm" {% if not lot_notation_ia %}disabled aria-describedby="lot-noter-indisponible"{% endif %}>{% translate "Noter les candidatures sans note à jour" %}</button>
+  {% if not lot_notation_ia %}<span id="lot-noter-indisponible" class="hint">{% translate "Notation IA indisponible : service non configuré." %}</span>{% endif %}
 </form>
