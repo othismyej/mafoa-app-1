@@ -33,7 +33,7 @@ from apps.recruitment.models import (
 )
 
 from . import correspondance, identifiants, spontanees
-from .base import SiteSource, lire_piece
+from .base import PieceTooLarge, SiteSource, lire_piece
 from .identifiants import IDENTIFIANT_INVALIDE
 
 #: Motif de refus d'un objet dont le parent (concours, poste, offre, candidat) a été refusé.
@@ -91,6 +91,11 @@ class SyncReport:
     # KAN-41, règle 18 : pièces créées ou dont l'empreinte a changé (à lire par l'IA).
     pieces_nouvelles_ou_modifiees: list[int] = field(default_factory=list)
     lecture_ia_en_file: int = 0
+    #: KAN-35 : pièces (identifiants internes) dont le contenu lu ne correspond plus à
+    #: l'empreinte enregistrée (empreinte initiale conservée, anomalie créée).
+    empreintes_differentes: list[int] = field(default_factory=list)
+    #: KAN-36 : pièces au-delà de ``PIECE_SYNC_MAX_BYTES``, importées sans empreinte.
+    pieces_trop_volumineuses: list[str] = field(default_factory=list)
     # KAN-46 (règles 2, 18, 28 et 74) : refus par motif (tous objets), objets refusés hors
     # candidatures, référentiels et publications.
     refus_par_motif: Counter = field(default_factory=Counter)
@@ -146,6 +151,10 @@ class SyncReport:
             "souhaits_ignores_detail": self.souhaits_ignores[:MAX_IDS_AUDIT],
             "pieces_ignorees": len(self.pieces_ignorees),
             "lecture_ia_en_file": self.lecture_ia_en_file,
+            "empreintes_differentes": len(self.empreintes_differentes),
+            "empreintes_differentes_detail": self.empreintes_differentes[:MAX_IDS_AUDIT],
+            "pieces_trop_volumineuses": len(self.pieces_trop_volumineuses),
+            "pieces_trop_volumineuses_detail": self.pieces_trop_volumineuses[:MAX_IDS_AUDIT],
             "refus_par_motif": dict(self.refus_par_motif),
             "objets_refuses": len(self.objets_refuses),
             "objets_refuses_detail": self.objets_refuses[:MAX_IDS_AUDIT],
@@ -604,7 +613,9 @@ def _sync_pieces(
     """
     refusees = report.refuses_bruts
     anciennes_empreintes = dict(Piece.objects.values_list("source_id", "sha256"))
+    anciennes_tailles = dict(Piece.objects.values_list("source_id", "taille"))
     cv_courants: dict[int, set[str]] = {}
+    ecarts_empreinte: dict[str, tuple[str, str]] = {}
     for f in _lister(source.list_pieces, since):
         if not _valide(report, identifiants.PIECE, f):
             continue
@@ -627,22 +638,51 @@ def _sync_pieces(
             "recue_le": f.recue_le,
             "remplacee_le": None,
         }
+        content = None
         if compute_hashes:
             # Lecture à la demande : seule l'empreinte est conservée, pas le fichier. La clé de
             # stockage (qui peut contenir la CIN) n'apparaît jamais dans le message d'erreur.
             try:
-                content = lire_piece(source, f.storage_key)
+                content = lire_piece(source, f.storage_key, max_bytes=settings.PIECE_SYNC_MAX_BYTES)
+            except PieceTooLarge as exc:
+                # KAN-36 : importée sans empreinte (taille si connue), la synchronisation
+                # continue ; la visionneuse et la lecture IA la refusent d'après sa taille.
+                report.pieces_trop_volumineuses.append(f.source_id)
+                initiale = (anciennes_empreintes.get(f.source_id) or "").strip().lower()
+                if not initiale:
+                    if exc.size is not None:
+                        values["taille"] = exc.size
+                elif exc.size is not None and exc.size != anciennes_tailles.get(f.source_id):
+                    # KAN-35 : pièce déjà empreinte, devenue trop volumineuse (taille changée,
+                    # donc contenu changé). Empreinte et taille initiales conservées ; l'écart
+                    # est signalé sans lire le fichier.
+                    ecarts_empreinte[f.source_id] = (
+                        initiale,
+                        f"non calculée (pièce de {exc.size} octets, au-delà de la limite)",
+                    )
             except Exception as exc:  # noqa: BLE001 — erreur de la source, quelle qu'elle soit
                 raise SyncError(
                     f"Pièce {f.source_id} : lecture impossible ({type(exc).__name__})."
                 ) from None
-            values["sha256"] = hashlib.sha256(content).hexdigest()
-            values["taille"] = len(content)
+        if content is not None:
+            constatee = hashlib.sha256(content).hexdigest()
+            initiale = (anciennes_empreintes.get(f.source_id) or "").strip().lower()
+            if initiale and initiale != constatee:
+                # KAN-35 : même pièce, contenu différent. L'empreinte (et la taille) initiales
+                # sont conservées ; l'écart devient une anomalie, jamais un écrasement.
+                ecarts_empreinte[f.source_id] = (initiale, constatee)
+            else:
+                values["sha256"] = constatee
+                values["taille"] = len(content)
+            del content
         piece = _upsert(Piece, report, f.source_id, now, **values)
         if f.type == Piece.Type.CV and f.source_id.startswith(f"{f.candidature_source_id}-cv-"):
             cv_courants.setdefault(candidature.pk, set()).add(f.source_id)
-        if f.source_id not in anciennes_empreintes or (
-            compute_hashes and anciennes_empreintes[f.source_id] != values["sha256"]
+        if f.source_id in ecarts_empreinte:
+            _signaler_empreinte_differente(source, report, piece, *ecarts_empreinte[f.source_id])
+        elif f.source_id not in anciennes_empreintes or (
+            "sha256" in values
+            and (anciennes_empreintes[f.source_id] or "").strip().lower() != values["sha256"]
         ):
             report.pieces_nouvelles_ou_modifiees.append(piece.pk)
     # Règle 48 : versions précédentes du CV des candidatures dont la source a renvoyé le CV.
@@ -667,6 +707,36 @@ def _sync_pieces(
         source_id__contains="-ancien-",
         absente_du_site_le__isnull=True,
     ).update(absente_du_site_le=now, source_synced_at=now)
+
+
+def _signaler_empreinte_differente(
+    source, report: SyncReport, piece: Piece, initiale: str, constatee: str
+) -> None:
+    """KAN-35 : anomalie ``empreinte_differente`` (une par empreinte constatée, service commun
+    à la visionneuse et à la lecture IA) et, à sa création, entrée d'audit avant / après
+    limitée aux empreintes. La pièce n'est pas relue par l'IA."""
+    from apps.recruitment import pieces as pieces_service
+
+    report.empreintes_differentes.append(piece.pk)
+    controle = pieces_service.ControleEmpreinte("differente", initiale, constatee)
+    anomalie = pieces_service.signaler_empreinte_differente(piece, controle, None)
+    if anomalie is None:  # déjà signalée (synchronisation précédente, visionneuse, lecture)
+        return
+    log(
+        AuditAction.UPDATE,
+        actor_repr=f"synchronisation ({source.name})",
+        obj=piece,
+        object_repr=f"Pièce #{piece.pk} (Candidature #{piece.candidature_id})",
+        before={"sha256": initiale},
+        after={"sha256": constatee},
+        metadata={
+            "operation": "empreinte_differente",
+            "piece_id": piece.pk,
+            "candidature_id": piece.candidature_id,
+            "anomalie_id": anomalie.pk,
+            "empreinte_conservee": True,
+        },
+    )
 
 
 def _relancer_eligibilite(report: SyncReport, candidatures: dict) -> None:

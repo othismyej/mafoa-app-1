@@ -15,6 +15,9 @@ class AppelIA(models.Model):
     modele = models.CharField("modèle", max_length=100)
     modele_demande = models.CharField("modèle demandé", max_length=100, blank=True)
     repli = models.BooleanField("repli sur un autre modèle", default=False)
+    #: KAN-21 : refus final du modèle (après repli éventuel) et sa catégorie (``cyber``…).
+    refus = models.BooleanField("refus du modèle", default=False)
+    refus_categorie = models.CharField("catégorie du refus", max_length=50, blank=True)
     #: Rattachement au dossier : la trace (entrée pseudonymisée, sortie) est supprimée avec la
     #: pièce ou la candidature (purge des données personnelles, KAN-31).
     piece = models.ForeignKey(

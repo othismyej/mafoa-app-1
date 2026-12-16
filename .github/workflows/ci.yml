@@ -22,25 +22,20 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: pgvector/pgvector:pg16
-        env:
-          POSTGRES_DB: mafoa
-          POSTGRES_USER: mafoa
-          POSTGRES_PASSWORD: mafoa
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U mafoa -d mafoa"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     env:
       DJANGO_SECRET_KEY: ci-only-not-secret
       DATABASE_URL: postgres://mafoa:mafoa@localhost:5432/mafoa
     steps:
       - uses: actions/checkout@v4
+      # PostgreSQL préinstallé sur le runner : évite la limite de
+      # téléchargements de Docker Hub (429). pgvector n'est pas utilisé
+      # par les migrations du MVP.
+      - name: Démarrer PostgreSQL
+        run: |
+          sudo systemctl start postgresql.service
+          until pg_isready -h localhost; do sleep 1; done
+          sudo -u postgres psql -c "CREATE ROLE mafoa WITH LOGIN PASSWORD 'mafoa' CREATEDB;"
+          sudo -u postgres createdb -O mafoa mafoa
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: "3.12"

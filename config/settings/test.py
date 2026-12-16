@@ -17,6 +17,9 @@ CELERY_TASK_ALWAYS_EAGER = True
 # Les tests vérifient le comportement de production : jamais lu depuis .env.
 MFA_REQUIRED = True
 ACCOUNT_RATE_LIMITS = False
+# Cache mémoire local : aucun Redis requis pour les tests (KAN-19). Les tests des limites de
+# connexion réactivent ACCOUNT_RATE_LIMITS et vident ce cache.
+CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
 ANTHROPIC_API_KEY = ""
 # WhiteNoise inutile en test (et STATIC_ROOT n'existe pas avant collectstatic).
 MIDDLEWARE = [m for m in MIDDLEWARE if m != "whitenoise.middleware.WhiteNoiseMiddleware"]  # noqa: F405

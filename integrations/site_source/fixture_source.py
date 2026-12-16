@@ -61,7 +61,7 @@ from reportlab.pdfgen import canvas
 from apps.evaluation.eligibility import referentiels
 
 from . import correspondance, identifiants
-from .base import SiteSource
+from .base import PieceTooLarge, SiteSource
 from .dto import (
     CandidatDTO,
     CandidatureDTO,
@@ -1533,7 +1533,14 @@ class FixtureSource(SiteSource):
     def read_piece(
         self, storage_key: str, *, max_bytes: int | None = None, timeout: float | None = None
     ) -> bytes:
-        # PDF générés en mémoire, quelques Ko : max_bytes et timeout sont sans objet ici.
+        # PDF générés en mémoire (quelques Ko) : le timeout est sans objet ; la borne
+        # ``max_bytes`` est appliquée comme le ferait une source réseau (KAN-36).
+        content = self._contenu_piece(storage_key)
+        if max_bytes is not None and len(content) > max_bytes:
+            raise PieceTooLarge(len(content))
+        return content
+
+    def _contenu_piece(self, storage_key: str) -> bytes:
         self._dataset  # noqa: B018  (initialise self._pdf_specs)
         if storage_key not in self._pdf_specs and storage_key.startswith("fixture://media/"):
             self.list_pieces()  # spécifications des dossiers et CV
@@ -1542,7 +1549,7 @@ class FixtureSource(SiteSource):
             # Jamais la clé dans le message : un chemin du site peut contenir la CIN.
             raise FileNotFoundError("Pièce fictive introuvable.")
         if spec["same_as"]:
-            return self.read_piece(spec["same_as"])
+            return self._contenu_piece(spec["same_as"])
         if spec["type"] == "dossier":
             return _render_dossier(spec)
         if spec.get("format") in ("doc", "docx"):

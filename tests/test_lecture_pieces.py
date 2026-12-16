@@ -655,6 +655,19 @@ def test_ca10_erreurs_source(ia, src, cand, valeur, code, django_capture_on_comm
     assert (e.statut, e.code) == (Extraction.Statut.ECHEC, code) and ia.calls == []
 
 
+@pytest.mark.parametrize("taille", [123_456_789, None])
+def test_kan36_piece_too_large_ignoree(ia, src, cand, taille, django_capture_on_commit_callbacks):
+    """KAN-36 : ``PieceTooLarge`` levée par la source → lecture ignorée ``trop_volumineuse``
+    (et non « source indisponible »), aucun appel IA."""
+    from integrations.site_source.base import PieceTooLarge
+
+    p = add_piece(src, cand, Piece.Type.CV, PieceTooLarge(taille))
+    lire([p], capture=django_capture_on_commit_callbacks)
+    e = Extraction.objects.get(piece=p)
+    assert (e.statut, e.code) == (Extraction.Statut.IGNOREE, "trop_volumineuse")
+    assert ia.calls == []
+
+
 def test_ca10_empreinte_differente(ia, src, cand, django_capture_on_commit_callbacks):
     p = add_piece(src, cand, Piece.Type.DIPLOME, DIPLOME_PDF, sha256="0" * 64)
     lire([p], capture=django_capture_on_commit_callbacks)
@@ -795,7 +808,9 @@ def test_ca14_empreinte_modifiee_relue(ia, monkeypatch, django_capture_on_commit
     with override_settings(ANTHROPIC_API_KEY=""):
         sync_from_source(fixture)
     piece = Piece.objects.filter(type=Piece.Type.CV).first()
-    Piece.objects.filter(pk=piece.pk).update(sha256="f" * 64)  # ancienne empreinte différente
+    # Empreinte encore inconnue : renseignée par la synchronisation et la pièce lue. (Une
+    # empreinte enregistrée différente n'est plus écrasée ni relue : anomalie, KAN-35.)
+    Piece.objects.filter(pk=piece.pk).update(sha256="")
     with django_capture_on_commit_callbacks(execute=True):
         report = sync_from_source(fixture)
     assert report.pieces_nouvelles_ou_modifiees == [piece.pk]
@@ -1401,6 +1416,22 @@ def test_ca33_modele_reellement_utilise(ia, dossier, django_capture_on_commit_ca
     assert e.modele == "modele-de-repli"
     entree = JournalAudit.objects.filter(action=AuditAction.AI_CALL).latest("id")
     assert entree.metadata["modele"] == "modele-de-repli"
+
+
+def test_kan21_refus_apres_repli_trace(ia, dossier, django_capture_on_commit_callbacks):
+    """KAN-21 : refus de toute la chaîne → échec ``refus`` ; l'extraction et le journal portent
+    le modèle qui a refusé en dernier, l'``AppelIA`` le refus et sa catégorie."""
+    ia.reponses[LectureAttestation] = AIRefusal(
+        "refus", modele="modele-de-repli", repli=True, categorie="cyber"
+    )
+    lire([dossier["attestation"]], capture=django_capture_on_commit_callbacks)
+    e = Extraction.objects.get(piece=dossier["attestation"])
+    assert (e.statut, e.code, e.modele) == (Extraction.Statut.ECHEC, "refus", "modele-de-repli")
+    appel = e.appel_ia
+    assert (appel.refus, appel.refus_categorie, appel.repli) == (True, "cyber", True)
+    assert (appel.modele, appel.modele_demande) == ("modele-de-repli", "modele-test")
+    entree = JournalAudit.objects.filter(action=AuditAction.AI_CALL).latest("id")
+    assert entree.metadata["modele"] == "modele-de-repli" and entree.metadata["code"] == "refus"
 
 
 def test_ca33_transport_reel_lit_response_model(settings, monkeypatch):

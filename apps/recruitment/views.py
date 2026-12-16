@@ -25,7 +25,7 @@ from apps.evaluation.anomalies import presentation as presentation_anomalies
 from apps.evaluation.decisions import ConfirmationRequise, DecisionError
 from apps.evaluation.models import Anomalie, Decision, VerificationEligibilite
 from apps.evaluation.services import record_decision
-from integrations.site_source.base import CleNonAutorisee, get_source, lire_piece
+from integrations.site_source.base import CleNonAutorisee, PieceTooLarge, get_source, lire_piece
 
 from . import pieces as pieces_service
 from . import presenters
@@ -560,7 +560,11 @@ def piece_contenu(request, pk: int, piece_pk: int):
         _journaliser_piece(request, pk, piece_pk, refus="droits")
         return permission_denied(request, PermissionDenied())
     piece = Piece.objects.filter(pk=piece_pk).only(*PIECE_FIELDS).first()
-    if piece is None or not Candidature.objects.filter(pk=pk).exists():
+    if piece is None:
+        return _page_erreur_piece(request, "piece_inconnue")
+    if not Candidature.objects.filter(pk=pk).exists():
+        # KAN-36 : pièce existante demandée sous une candidature inexistante (URL forgée ?).
+        _journaliser_piece(request, pk, piece_pk, refus="candidature_inexistante")
         return _page_erreur_piece(request, "piece_inconnue")
     if piece.candidature_id != pk:
         _journaliser_piece(request, pk, piece_pk, refus="piece_hors_candidature")
@@ -577,11 +581,16 @@ def piece_contenu(request, pk: int, piece_pk: int):
 
     max_bytes = settings.PIECE_VIEWER_MAX_BYTES
 
-    def trop_volumineuse(octets: int, **extra):
-        message = _(
-            "Pièce trop volumineuse pour la visionneuse (taille : %(taille)s Mo ; "
-            "maximum : %(max)s Mo)."
-        ) % {"taille": _taille_mo(octets), "max": _taille_mo(max_bytes)}
+    def trop_volumineuse(octets: int | None, **extra):
+        if octets is None:  # la source sait seulement que la borne est dépassée (KAN-36)
+            message = _("Pièce trop volumineuse pour la visionneuse (maximum : %(max)s Mo).") % {
+                "max": _taille_mo(max_bytes)
+            }
+        else:
+            message = _(
+                "Pièce trop volumineuse pour la visionneuse (taille : %(taille)s Mo ; "
+                "maximum : %(max)s Mo)."
+            ) % {"taille": _taille_mo(octets), "max": _taille_mo(max_bytes)}
         return refus("trop_volumineuse", message, **extra)
 
     if piece.taille is not None and piece.taille > max_bytes:
@@ -596,6 +605,10 @@ def piece_contenu(request, pk: int, piece_pk: int):
         )
     except CleNonAutorisee:
         return refus("cle_non_autorisee")
+    except PieceTooLarge as exc:
+        # Contrat de lecture bornée (KAN-36) : rien au-delà de ``max_bytes`` n'est chargé.
+        extra = {"taille": exc.size} if exc.size is not None else {}
+        return trop_volumineuse(exc.size, **extra)
     except FileNotFoundError:
         return refus("introuvable")
     except Exception as exc:  # noqa: BLE001 — toute erreur de la source : 503, jamais 500
