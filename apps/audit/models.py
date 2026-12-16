@@ -11,6 +11,13 @@ class AuditAction(models.TextChoices):
     LOGOUT = "logout", "Déconnexion"
     MFA_ACTIVATED = "mfa_activated", "Double authentification activée"
     MFA_DEACTIVATED = "mfa_deactivated", "Double authentification désactivée"
+    MFA_FAILED = "mfa_failed", "Code de double authentification refusé"
+    MFA_RECOVERY_CODE_USED = "mfa_recovery_code_used", "Code de récupération utilisé"
+    MFA_RECOVERY_CODES_REGENERATED = (
+        "mfa_recovery_codes_regenerated",
+        "Codes de récupération régénérés",
+    )
+    MFA_RESET = "mfa_reset", "Double authentification réinitialisée"
     INVITATION_CREATED = "invitation_created", "Invitation créée"
     INVITATION_ACCEPTED = "invitation_accepted", "Invitation acceptée"
     VIEW = "view", "Consultation"

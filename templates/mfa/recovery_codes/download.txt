@@ -1,0 +1,6 @@
+{% load i18n %}{% translate "Mafoa AI — codes de récupération de la double authentification" %}
+{{ request.user.email }}
+{% translate "Chaque code ne sert qu’une fois, à la place du code de l’application d’authentification." %}
+
+{% for code in unused_codes %}{{ code }}
+{% endfor %}

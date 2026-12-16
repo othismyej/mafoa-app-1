@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-16 21:26+0000\n"
+"POT-Creation-Date: 2026-12-16 22:00+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -17,6 +17,17 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=6; plural=n==0 ? 0 : n==1 ? 1 : n==2 ? 2 : n%100>=3 "
 "&& n%100<=10 ? 3 : n%100>=11 && n%100<=99 ? 4 : 5;\n"
+
+#: apps/accounts/adapters.py:82
+msgid ""
+"Code refusé. Vérifiez que la date et l’heure de votre téléphone sont réglées "
+"automatiquement, puis saisissez le code actuellement affiché par "
+"l’application (un code déjà utilisé n’est plus accepté)."
+msgstr ""
+
+#: apps/accounts/forms.py:59
+msgid "Code à 6 chiffres affiché par l’application"
+msgstr ""
 
 #: apps/adequation/models.py:18
 msgid "En attente"
@@ -1857,6 +1868,7 @@ msgstr ""
 #: templates/adequation/_section.html:46
 #: templates/adequation/lot_confirmation.html:24
 #: templates/evaluation/grilles_initialiser.html:25
+#: templates/mfa/authenticate.html:20
 msgid "Annuler"
 msgstr ""
 
@@ -2396,7 +2408,8 @@ msgstr ""
 msgid "Menu utilisateur"
 msgstr ""
 
-#: templates/base.html:55
+#: templates/base.html:55 templates/mfa/authenticate.html:6
+#: templates/mfa/authenticate.html:8
 msgid "Double authentification"
 msgstr ""
 
@@ -3023,6 +3036,162 @@ msgstr ""
 
 #: templates/evaluation/grilles_initialiser.html:24
 msgid "Confirmer l’initialisation"
+msgstr ""
+
+#: templates/mfa/authenticate.html:9
+msgid ""
+"Saisissez le code à 6 chiffres affiché par votre application "
+"d’authentification."
+msgstr ""
+
+#: templates/mfa/authenticate.html:13
+msgid "Code"
+msgstr ""
+
+#: templates/mfa/authenticate.html:16
+msgid "Se connecter"
+msgstr ""
+
+#: templates/mfa/authenticate.html:18
+msgid ""
+"Téléphone perdu ? Saisissez l’un de vos codes de récupération à 8 chiffres "
+"(chacun ne sert qu’une fois). Sans code de récupération, demandez à un "
+"administrateur de réinitialiser votre double authentification."
+msgstr ""
+
+#: templates/mfa/recovery_codes/download.txt:1
+msgid "Mafoa AI — codes de récupération de la double authentification"
+msgstr ""
+
+#: templates/mfa/recovery_codes/download.txt:3
+msgid ""
+"Chaque code ne sert qu’une fois, à la place du code de l’application "
+"d’authentification."
+msgstr ""
+
+#: templates/mfa/recovery_codes/index.html:7
+#: templates/mfa/recovery_codes/index.html:10
+msgid "Codes de récupération"
+msgstr ""
+
+#: templates/mfa/recovery_codes/index.html:11
+msgid ""
+"Conservez ces codes en lieu sûr, hors de votre téléphone (document imprimé "
+"rangé, gestionnaire de mots de passe). Si vous perdez votre téléphone, "
+"chaque code permet de vous connecter une seule fois, à la place du code de "
+"l’application."
+msgstr ""
+
+#: templates/mfa/recovery_codes/index.html:13
+#, python-format
+msgid "%(restants)s code disponible sur %(total_count)s."
+msgid_plural "%(restants)s codes disponibles sur %(total_count)s."
+msgstr[0] ""
+msgstr[1] ""
+msgstr[2] ""
+msgstr[3] ""
+msgstr[4] ""
+msgstr[5] ""
+
+#: templates/mfa/recovery_codes/index.html:19
+msgid "Codes de récupération non utilisés"
+msgstr ""
+
+#: templates/mfa/recovery_codes/index.html:25
+#: templates/recruitment/_visionneuse.html:26
+msgid "Télécharger"
+msgstr ""
+
+#: templates/mfa/recovery_codes/index.html:26
+msgid "Imprimer"
+msgstr ""
+
+#: templates/mfa/recovery_codes/index.html:29
+msgid "Générer de nouveaux codes"
+msgstr ""
+
+#: templates/mfa/recovery_codes/index.html:34
+msgid "J’ai conservé mes codes"
+msgstr ""
+
+#: templates/mfa/recovery_codes/index.html:36
+msgid "Générer de nouveaux codes rend les anciens inutilisables."
+msgstr ""
+
+#: templates/mfa/totp/activate_form.html:7
+#: templates/mfa/totp/activate_form.html:10
+msgid "Activer la double authentification"
+msgstr ""
+
+#: templates/mfa/totp/activate_form.html:11
+msgid ""
+"Pour protéger votre compte, chaque connexion demandera, en plus du mot de "
+"passe, un code à 6 chiffres généré par une application installée sur votre "
+"téléphone."
+msgstr ""
+
+#: templates/mfa/totp/activate_form.html:16
+msgid "1. Installez une application d’authentification"
+msgstr ""
+
+#: templates/mfa/totp/activate_form.html:17
+msgid ""
+"Par exemple Google Authenticator, Microsoft Authenticator, FreeOTP ou votre "
+"gestionnaire de mots de passe (1Password, Bitwarden…). Vérifiez que la date "
+"et l’heure du téléphone sont réglées automatiquement."
+msgstr ""
+
+#: templates/mfa/totp/activate_form.html:23
+msgid "2. Scannez le QR code"
+msgstr ""
+
+#: templates/mfa/totp/activate_form.html:24
+msgid ""
+"Dans l’application, choisissez « Ajouter un compte » puis « Scanner un QR "
+"code »."
+msgstr ""
+
+#: templates/mfa/totp/activate_form.html:25
+msgid "QR code à scanner avec l’application d’authentification"
+msgstr ""
+
+#: templates/mfa/totp/activate_form.html:26
+msgid ""
+"Impossible de scanner ? Saisissez plutôt cette clé dans l’application (type "
+"« basé sur le temps ») :"
+msgstr ""
+
+#: templates/mfa/totp/activate_form.html:29
+msgid "Clé de configuration"
+msgstr ""
+
+#: templates/mfa/totp/activate_form.html:32
+msgid "Clé copiée"
+msgstr ""
+
+#: templates/mfa/totp/activate_form.html:32
+msgid "Copier la clé"
+msgstr ""
+
+#: templates/mfa/totp/activate_form.html:36
+msgid "3. Saisissez le code affiché"
+msgstr ""
+
+#: templates/mfa/totp/activate_form.html:43
+msgid ""
+"Le code change toutes les 30 secondes : saisissez celui qui est affiché au "
+"moment de valider."
+msgstr ""
+
+#: templates/mfa/totp/activate_form.html:44
+msgid "Activer"
+msgstr ""
+
+#: templates/mfa/totp/activate_form.html:46
+msgid ""
+"Après l’activation, des codes de récupération vous seront présentés : "
+"conservez-les, ils permettent de vous connecter si vous perdez votre "
+"téléphone."
 msgstr ""
 
 #: templates/recruitment/_accepter_empreinte.html:5
@@ -4060,10 +4229,6 @@ msgstr ""
 
 #: templates/recruitment/_visionneuse.html:25
 msgid "Ouvrir dans un nouvel onglet"
-msgstr ""
-
-#: templates/recruitment/_visionneuse.html:26
-msgid "Télécharger"
 msgstr ""
 
 #: templates/recruitment/_visionneuse.html:30
