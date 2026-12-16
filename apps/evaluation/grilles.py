@@ -493,7 +493,7 @@ def journaliser_non_conformite(v: Validation, *, acteur, request, contexte, obje
 def _codes_avertissement(v: Validation) -> list[str]:
     return [
         c
-        for c in ("annee_diplome", "ancrage_local")
+        for c in conformite.MESSAGES_AVERTISSEMENT
         if any(c in codes for codes in v.avertissements.values())
     ]
 

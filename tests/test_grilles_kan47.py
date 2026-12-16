@@ -468,6 +468,44 @@ INTERDITS = [
     ("Esthétique", "la photo ou l’apparence"),
     ("Féminité", "le sexe ou le genre"),
     ("Jeunesse du profil", "l’âge"),
+    # Complément g3 (contre-relecture B1).
+    ("Né à Laâyoune", "la région ou l’origine géographique"),
+    ("Née dans la région", "la région ou l’origine géographique"),
+    ("Ville natale", "la région ou l’origine géographique"),
+    ("Vit à Laâyoune", "la région ou l’origine géographique"),
+    ("Vivant dans la région", "la région ou l’origine géographique"),
+    ("Habite la province", "la région ou l’origine géographique"),
+    ("Installé dans la région depuis 5 ans", "la région ou l’origine géographique"),
+    ("Établi à Laâyoune", "la région ou l’origine géographique"),
+    ("Basé à Laâyoune", "la région ou l’origine géographique"),
+    ("Adresse à Laâyoune", "la région ou l’origine géographique"),
+    ("Lieu d'habitation", "la région ou l’origine géographique"),
+    ("Domiciliation dans la zone du projet", "la région ou l’origine géographique"),
+    ("Issu de Laâyoune", "la région ou l’origine géographique"),
+    ("Issu des provinces du Sud", "la région ou l’origine géographique"),
+    ("Enracinement", "la région ou l’origine géographique"),
+    ("Attachement à la région", "la région ou l’origine géographique"),
+    ("Priorité aux Laâyounis", "la région ou l’origine géographique"),
+    ("Adresse", "la région ou l’origine géographique"),
+    ("Appartenance tribale", "la nationalité ou l’origine"),
+    ("Ethnie", "la nationalité ou l’origine"),
+    ("Sahraoui", "la nationalité ou l’origine"),
+    ("Voile", "la religion"),
+    ("Hajj effectué", "la religion"),
+    ("Prière sur le lieu de travail", "la religion"),
+    ("Pratique du ramadan", "la religion"),
+    ("Célibat", "la situation familiale ou matrimoniale"),
+    ("Veuvage", "la situation familiale ou matrimoniale"),
+    ("Fiancée", "la situation familiale ou matrimoniale"),
+    ("Mariage", "la situation familiale ou matrimoniale"),
+    ("Présentation soignée", "la photo ou l’apparence"),
+    ("Tenue vestimentaire", "la photo ou l’apparence"),
+    ("Look", "la photo ou l’apparence"),
+    ("Physionomie", "la photo ou l’apparence"),
+    ("Mensurations", "la photo ou l’apparence"),
+    ("Visage", "la photo ou l’apparence"),
+    ("Taille", "la photo ou l’apparence"),
+    ("Virilité", "le sexe ou le genre"),
 ]
 ACCEPTES = [
     "Gestion de projets régionaux",
@@ -477,6 +515,18 @@ ACCEPTES = [
     "Connaissances en santé publique",
     "Interventions à domicile sur le réseau",
     "Permis poids lourds",
+    # g3 : faux positifs à éviter
+    "Maîtrise des bases de données",
+    "Base de données",
+    "Adressage réseau",
+    "Établissement public",
+    "Installations électriques",
+    "Habilitation électrique B2V",
+    "Connaissance de la direction régionale",
+    "Gestion des établissements publics",
+    "Voilerie",
+    "Issu d'une formation d'ingénieur",
+    "Priorité aux candidats expérimentés",
 ]
 
 
@@ -541,7 +591,33 @@ def test_ancrage_local_ambigu_avertissement_confirme(cs1, direction_user, libell
     service.creer_modele(cs1, direction_user, saisis, confirmer_avertissements=True)
     entree = journal(AuditAction.CREATE, operation="creation_modele").get()
     assert entree.metadata["avertissements_confirmes"] == {"ancrage_local": ["k3"]}
-    assert entree.metadata["conformite_version"].endswith("+g2")
+    assert entree.metadata["conformite_version"].endswith("+g3")
+
+
+@pytest.mark.parametrize(
+    ("libelle", "code", "message"),
+    [
+        ("Connaissance de la région", "ancrage_local", "ancrage local ou régional"),
+        ("Rattachement à la province", "ancrage_local", "ancrage local ou régional"),
+        ("Aptitude médicale", "sante_ambigue", "possible critère de santé"),
+        ("Bonne condition physique", "sante_ambigue", "possible critère de santé"),
+        ("Endurance physique", "sante_ambigue", "possible critère de santé"),
+        ("Non fumeur", "sante_ambigue", "possible critère de santé"),
+        ("Senior manager", "age_ambigu", "possible critère d’âge"),
+        ("Maturité professionnelle", "age_ambigu", "possible critère d’âge"),
+    ],
+)
+def test_g3_ambigus_avertissement_confirme(cs1, direction_user, libelle, code, message):
+    saisis = k1_k4()
+    saisis[2].libelle = libelle
+    with pytest.raises(ConfirmationRequise) as exc:
+        service.creer_modele(cs1, direction_user, saisis)
+    assert exc.value.data["avertissements"] == [code]
+    assert message in exc.value.message
+    assert not journal(refus="critere_non_autorise").exists()
+    service.creer_modele(cs1, direction_user, saisis, confirmer_avertissements=True)
+    entree = journal(AuditAction.CREATE, operation="creation_modele").get()
+    assert entree.metadata["avertissements_confirmes"] == {code: ["k3"]}
 
 
 def test_ca6_liste_blanche_sante_publique(cs1, direction_user):
@@ -582,6 +658,10 @@ def test_ca7_annee_de_diplome_exige_une_confirmation(cs1, direction_user):
         "Diplôme récent (moins de 3 ans)",
         "Année d'obtention du diplôme >= 2015",
         "Master obtenu il y a moins de 5 ans",
+        "Promotion récente",
+        "Diplômé récemment",
+        "Fraîchement diplômé",
+        "Lauréat de la promotion 2020",
     ],
 )
 def test_ca7_formes_d_anciennete_de_diplome(cs1, direction_user, libelle):
@@ -1028,7 +1108,7 @@ def test_defense_en_profondeur_activation_refusee_si_non_conforme(p1, modele, di
     # Relecture S1 : refus journalisé à l'activation, catégorie seule.
     refus = journal(AuditAction.UPDATE, refus="critere_non_autorise", operation="activation").get()
     assert refus.metadata["categories"] == ["age"]
-    assert refus.metadata["conformite_version"].endswith("+g2")
+    assert refus.metadata["conformite_version"].endswith("+g3")
     assert "inférieur" not in str(refus.metadata)
 
 
@@ -1079,3 +1159,52 @@ def test_page_en_arabe_rtl(p1, modele, direction_user):
     client.cookies[settings.LANGUAGE_COOKIE_NAME] = "ar"
     html = client.get(url_poste(p1), HTTP_ACCEPT_LANGUAGE="ar").content.decode()
     assert 'dir="rtl"' in html
+
+
+# --------------------------------------------------------------------------------------
+# Migrations — aller-retour evaluation 0011 → 0008 → 0011 sur données peuplées
+# --------------------------------------------------------------------------------------
+
+
+@pytest.mark.django_db(transaction=True)
+def test_migrations_aller_retour(p1, modele, direction_user):
+    from django.core.management import call_command
+    from django.db import connection
+    from django.db.migrations.executor import MigrationExecutor
+
+    g1 = service.initialiser_poste(p1, direction_user, mode="modele")
+    g1 = service.activer(g1.pk, direction_user, revision=g1.revision)
+    score_sur(g1, p1)
+    g2, _ = service.nouvelle_version(p1, direction_user, source="grille")
+
+    def etat():
+        return sorted(
+            GrilleEvaluation.objects.values_list(
+                "pk", "statut", "version", "poste_concours_id", "concours_id"
+            )
+        )
+
+    def criteres():
+        return sorted(Critere.objects.values_list("pk", "grille_id", "code", "ponderation"))
+
+    avant, crit_avant = etat(), criteres()
+    figee_avant = GrilleEvaluation.objects.get(pk=g1.pk).figee_le
+    assert figee_avant is not None
+    try:
+        call_command("migrate", "evaluation", "0008", verbosity=0)
+        with connection.cursor() as c:
+            c.execute("select id, active from evaluation_grilleevaluation order by id")
+            actives = dict(c.fetchall())
+        assert actives[g1.pk] is True and actives[g2.pk] is False
+        assert MigrationExecutor(connection).migration_plan(
+            [("evaluation", "0011_kan47_contraintes_grilles")]
+        )
+    finally:
+        call_command("migrate", verbosity=0)
+    assert not MigrationExecutor(connection).migration_plan(
+        MigrationExecutor(connection).loader.graph.leaf_nodes()
+    )
+    assert etat() == avant
+    assert criteres() == crit_avant
+    assert GrilleEvaluation.objects.get(pk=g1.pk).figee_le is not None
+    assert GrilleEvaluation.objects.get(pk=g2.pk).statut == GrilleEvaluation.Statut.BROUILLON

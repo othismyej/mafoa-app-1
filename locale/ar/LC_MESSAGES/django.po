@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-16 20:49+0000\n"
+"POT-Creation-Date: 2026-12-16 21:06+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -751,56 +751,68 @@ msgid ""
 "éligibles en lot, vous attestez les avoir examinés."
 msgstr ""
 
-#: apps/evaluation/grille_conformite.py:230
+#: apps/evaluation/grille_conformite.py:359
 #: templates/adequation/_section.html:19
 #: templates/recruitment/offre_detail.html:66
 msgid ""
 "Exigence d’année de diplôme : possible critère d’âge indirect, à vérifier."
 msgstr ""
 
-#: apps/evaluation/grille_conformite.py:233
+#: apps/evaluation/grille_conformite.py:362
 msgid ""
 "Référence à un ancrage local ou régional : possible critère d’origine "
 "géographique, à vérifier."
 msgstr ""
 
-#: apps/evaluation/grille_conformite.py:240
+#: apps/evaluation/grille_conformite.py:366
+msgid ""
+"Exigence d’aptitude physique ou médicale : possible critère de santé, à "
+"vérifier (l’aptitude médicale relève de la médecine du travail)."
+msgstr ""
+
+#: apps/evaluation/grille_conformite.py:370
+msgid ""
+"Référence à la séniorité ou à la maturité : possible critère d’âge, à "
+"vérifier (préférez un nombre d’années d’expérience)."
+msgstr ""
+
+#: apps/evaluation/grille_conformite.py:377
 msgid "le sexe ou le genre"
 msgstr ""
 
-#: apps/evaluation/grille_conformite.py:241
+#: apps/evaluation/grille_conformite.py:378
 msgid "l’âge"
 msgstr ""
 
-#: apps/evaluation/grille_conformite.py:242
+#: apps/evaluation/grille_conformite.py:379
 msgid "la région ou l’origine géographique"
 msgstr ""
 
-#: apps/evaluation/grille_conformite.py:243
+#: apps/evaluation/grille_conformite.py:380
 msgid "la nationalité ou l’origine"
 msgstr ""
 
-#: apps/evaluation/grille_conformite.py:244
+#: apps/evaluation/grille_conformite.py:381
 msgid "la situation familiale ou matrimoniale"
 msgstr ""
 
-#: apps/evaluation/grille_conformite.py:245
+#: apps/evaluation/grille_conformite.py:382
 msgid "la religion"
 msgstr ""
 
-#: apps/evaluation/grille_conformite.py:246
+#: apps/evaluation/grille_conformite.py:383
 msgid "la grossesse"
 msgstr ""
 
-#: apps/evaluation/grille_conformite.py:247
+#: apps/evaluation/grille_conformite.py:384
 msgid "la photo ou l’apparence"
 msgstr ""
 
-#: apps/evaluation/grille_conformite.py:248
+#: apps/evaluation/grille_conformite.py:385
 msgid "la santé ou le handicap"
 msgstr ""
 
-#: apps/evaluation/grille_conformite.py:333
+#: apps/evaluation/grille_conformite.py:481
 #, python-format
 msgid ""
 "Critère non autorisé : il fait référence à %(categorie)s (aucun critère "
