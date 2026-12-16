@@ -224,6 +224,9 @@ def _local(value: datetime | None) -> datetime | None:
 def presence_sur_le_site(c: Candidature) -> str:
     """Colonne « Présence sur le site » (KAN-46, règle 68)."""
     if c.absente_du_site_le is None:
+        if c.presence_verifiee_le is None:
+            # Source sans liste d'identifiants : présence jamais vérifiée, jamais « Présente ».
+            return str(_("Non vérifiée"))
         return str(_("Présente"))
     date = timezone.localtime(c.absente_du_site_le).strftime("%d/%m/%Y")
     motif = _label(Candidature.MotifAbsence, c.motif_absence) or str(_("Absente du site"))

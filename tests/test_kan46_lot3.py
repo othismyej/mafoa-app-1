@@ -848,6 +848,37 @@ def test_synchro_incrementale_candidature_nouvelle_d_un_compte_inchange():
         )
 
 
+class SourceSansIdentifiants(SourceMemoire):
+    def list_identifiants(self):
+        return None
+
+
+def test_presence_non_verifiee_export_et_filtre(client, dir1):
+    from apps.recruitment.filters import CandidatureFilter
+
+    candidats, candidatures = volume(2)
+    sync_from_source(SourceSansIdentifiants(candidats, candidatures), compute_hashes=False)
+    ja = cand("JA-1")
+    assert ja.presence_verifiee_le is None
+    assert presence_sur_le_site(ja) == "Non vérifiée"
+    qs = Candidature.objects.filter(source_id__in=["JA-1", "JA-2"])
+
+    def filtre(presence):
+        flt = CandidatureFilter(presence=presence)
+        return set(flt.apply(qs).values_list("source_id", flat=True))
+
+    assert filtre("presentes") == set()
+    assert filtre("non_verifiees") == {"JA-1", "JA-2"}
+    assert filtre("absentes") == set()
+    # Synchronisation complète avec identifiants : présence vérifiée.
+    sync_from_source(SourceMemoire(candidats, candidatures), compute_hashes=False)
+    ja.refresh_from_db()
+    assert ja.presence_verifiee_le is not None
+    assert presence_sur_le_site(ja) == "Présente"
+    assert filtre("presentes") == {"JA-1", "JA-2"}
+    assert filtre("non_verifiees") == set()
+
+
 def test_requete_en_lecture():
     from integrations.site_source.router import requete_en_lecture
 

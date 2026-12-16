@@ -951,6 +951,9 @@ Corrections après relecture de conformité (PR #28) :
   liste blanche des clés Spaces branchée dans le chemin commun `base.lire_piece`.
 - **Synchronisation incrémentale** : une candidature d'un compte déjà importé dont le profil n'a
   pas changé se rattache au `Candidat` existant (le compte n'est pas dans le lot incrémental).
+- **Présence non vérifiée** : `Candidature.presence_verifiee_le` (migration
+  `recruitment.0010`, réversible) ; sans `list_identifiants()`, l'export affiche « Non vérifiée »
+  et le filtre « Présentes sur le site » ne les compte pas (option « Présence non vérifiée »).
 
 ## Impacts sur les stories livrées
 

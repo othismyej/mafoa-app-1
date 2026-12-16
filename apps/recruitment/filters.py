@@ -46,10 +46,12 @@ ANOMALIE_CHOICES = [
 ]
 # Présence sur le site (KAN-46, règle 68).
 PRESENCE_TOUTES, PRESENCE_PRESENTES, PRESENCE_ABSENTES = "toutes", "presentes", "absentes"
+PRESENCE_NON_VERIFIEES = "non_verifiees"
 PRESENCE_CHOICES = [
     (PRESENCE_TOUTES, _("Toutes")),
     (PRESENCE_PRESENTES, _("Présentes sur le site")),
     (PRESENCE_ABSENTES, _("Absentes du site")),
+    (PRESENCE_NON_VERIFIEES, _("Présence non vérifiée")),
 ]
 SORT_KEYS = ("candidat", "date", "statut", "verdict", "anomalies")
 #: Liste d'une offre : tri supplémentaire par score d'adéquation (KAN-43, règle 34).
@@ -210,9 +212,12 @@ class CandidatureFilter:
         elif self.anomalies == ANOMALIES_SANS:
             qs = qs.filter(nb_anomalies=0)
         if self.presence == PRESENCE_PRESENTES:
-            qs = qs.filter(absente_du_site_le__isnull=True)
+            # Présente = vue par une synchronisation complète et non marquée absente.
+            qs = qs.filter(absente_du_site_le__isnull=True, presence_verifiee_le__isnull=False)
         elif self.presence == PRESENCE_ABSENTES:
             qs = qs.filter(absente_du_site_le__isnull=False)
+        elif self.presence == PRESENCE_NON_VERIFIEES:
+            qs = qs.filter(absente_du_site_le__isnull=True, presence_verifiee_le__isnull=True)
         for token in self.search_tokens:
             qs = qs.filter(candidat__nom_normalise__contains=token)
         return qs.order_by(*self.ordering())

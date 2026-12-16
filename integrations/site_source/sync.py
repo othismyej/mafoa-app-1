@@ -1098,6 +1098,11 @@ def _sync_disparitions(source, report: SyncReport, now, actor, *, seuil: int, fo
     if ids is None:
         report.disparitions = ETAT_NON_VERIFIEES
         return
+    # Présence vérifiée (règle 68) : candidatures vues dans les identifiants du site (une
+    # spontanée hors du périmètre l'est par son profil). Horodatage technique, sans audit.
+    Candidature.objects.filter(source_id__in=list(ids.candidatures | ids.profils)).update(
+        presence_verifiee_le=now
+    )
     etats = {
         "candidatures": _disparitions_candidatures(ids, report, now, actor, seuil, forcer),
         "spontanees_cv_retire": _sorties_cv_retire(ids, report, now, actor, seuil, forcer),

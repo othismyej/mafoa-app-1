@@ -705,6 +705,12 @@ class Candidature(SourceRefMixin, TimeStampedModel):
         blank=True,
         editable=False,
     )
+    # Dernière synchronisation complète ayant vu la candidature dans les identifiants du site
+    # (KAN-46, règle 68) : ``None`` tant que la présence n'a jamais pu être vérifiée (source sans
+    # ``list_identifiants``) ; l'export et le filtre affichent alors « Non vérifiée ».
+    presence_verifiee_le = models.DateTimeField(
+        "présence vérifiée le", null=True, blank=True, editable=False
+    )
     # KAN-46, règles 56 et 57 : candidature spontanée sortie du périmètre (le compte a postulé :
     # sortie définitive ; CV retiré : réintégration si un CV est de nouveau déposé). Dossier figé,
     # plus de décision possible, jamais supprimé.
