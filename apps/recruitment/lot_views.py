@@ -352,31 +352,7 @@ def _executer_decisions(request, poste, payload: dict, jeton: str, retour: str):
 
 def _executer_relance(request, poste, payload: dict, retour: str):
     resultat = lots.executer_relance(payload, poste=poste, user=request.user, request=request)
-    if resultat.echec_file:
-        return _erreur(
-            request,
-            poste,
-            _(
-                "Le calcul en arrière-plan n’a pas pu être lancé (service de file indisponible). "
-                "Aucun verdict n’a été recalculé ; réessayez dans quelques minutes."
-            ),
-            503,
-            retour=retour,
-        )
-    if resultat.asynchrone:
-        context = {
-            "etat": "lance",
-            "nb": resultat.nb,
-            "lot_court": payload["lot"][:8],
-            "action_libelle": presenters.libelle_action(payload["op"], ""),
-        }
-    else:
-        rapport = resultat.rapport
-        context = presenters.contexte_rapport(
-            payload, rapport, _noms(presenters.ids_rapport(rapport))
-        )
-    context["retour_url"] = _url_liste(poste, retour)
-    return _rendre(request, poste, context, rafraichir=True)
+    return _rendu_resultat(request, poste, payload, resultat, retour)
 
 
 def _executer_notation(request, poste, payload: dict, jeton: str, retour: str):
@@ -395,9 +371,38 @@ def _executer_notation(request, poste, payload: dict, jeton: str, retour: str):
             "erreurs": [_("Indiquez si les dossiers signalés sont exclus ou inclus.")],
         }
         return _reafficher(request, poste, payload, jeton, form)
-    rapport = lots.executer_notation(
+    resultat = lots.executer_notation(
         payload, poste=poste, user=request.user, choix=choix, request=request
     )
-    context = presenters.contexte_rapport(payload, rapport, _noms(presenters.ids_rapport(rapport)))
+    return _rendu_resultat(request, poste, payload, resultat, retour)
+
+
+def _rendu_resultat(request, poste, payload: dict, resultat, retour: str):
+    """Rapport (exécution dans la requête), lot lancé (tâche) ou file indisponible."""
+    if resultat.echec_file:
+        if payload["op"] == lots.OPERATION_NOTATION:
+            message = _(
+                "La notation en arrière-plan n’a pas pu être lancée (service de file "
+                "indisponible). Aucune notation n’a été créée ; réessayez dans quelques minutes."
+            )
+        else:
+            message = _(
+                "Le calcul en arrière-plan n’a pas pu être lancé (service de file indisponible). "
+                "Aucun verdict n’a été recalculé ; réessayez dans quelques minutes."
+            )
+        return _erreur(request, poste, message, 503, retour=retour)
+    if resultat.asynchrone:
+        context = {
+            "etat": "lance",
+            "operation": payload["op"],
+            "nb": resultat.nb,
+            "lot_court": payload["lot"][:8],
+            "action_libelle": presenters.libelle_action(payload["op"], ""),
+        }
+    else:
+        rapport = resultat.rapport
+        context = presenters.contexte_rapport(
+            payload, rapport, _noms(presenters.ids_rapport(rapport))
+        )
     context["retour_url"] = _url_liste(poste, retour)
     return _rendre(request, poste, context, rafraichir=True)

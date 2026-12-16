@@ -11,6 +11,15 @@ Lecture seule : aucune fonction de ce module n'écrit, ne lance de tâche ni d'a
   (``notation.empreinte_dossier``) calculée pour toutes les candidatures concernées en un
   nombre constant de requêtes. L'empreinte est un SHA-256 d'un JSON Python : elle ne peut pas
   être recalculée en SQL sans risque d'écart avec la fiche, d'où ce calcul groupé.
+
+**Limite documentée** (filtres « À jour » / « Périmée ») : la péremption est calculée pour
+toutes les candidatures **notées** retenues par les autres filtres du poste (et non pour la
+seule page). Le coût en requêtes est constant (six requêtes) ; le coût mémoire et le temps sont
+proportionnels au nombre de candidatures notées (pièces courantes et en-têtes d'extraction,
+sans texte ni données extraites). La notation est plafonnée à ``GRILLE_LOT_MAX`` (200) par lot :
+le volume noté d'un poste reste de l'ordre de quelques milliers au plus, ce qui reste
+compatible avec un calcul en une passe. Au-delà, la piste prévue est de mémoriser l'empreinte
+courante du dossier à la lecture des pièces (hors lot 3).
 """
 
 from __future__ import annotations
@@ -257,15 +266,17 @@ class NoteExport:
         return EN_COURS if self.en_cours else SANS_NOTE
 
 
-def notes_export(**perimetre) -> dict[int, NoteExport]:
-    """Notes de toutes les candidatures du périmètre (``poste_concours=…`` ou
-    ``poste_concours__concours=…``), en un nombre constant de requêtes."""
-    candidatures = Candidature.objects.filter(**perimetre)
-    courants = scores_courants(candidatures.values_list("pk", flat=True))
+def notes_export(candidature_ids: Iterable[int]) -> dict[int, NoteExport]:
+    """Notes des seules candidatures exportées (après filtres), en un nombre constant de
+    requêtes : la péremption n'est calculée que pour elles."""
+    ids = list(candidature_ids)
+    if not ids:
+        return {}
+    courants = scores_courants(ids)
     motifs = motifs_peremption(courants)
     en_cours = set(
         Score.objects.filter(
-            candidature__in=candidatures,
+            candidature_id__in=ids,
             statut__in=Score.STATUTS_ACTIFS,
             created_at__gte=notation.delai_limite(),
         ).values_list("candidature_id", flat=True)

@@ -724,3 +724,139 @@ def test_peremption_identique_a_la_fiche(ref, direction_user):
         ctx = notation_presenters.fiche_context(c)
         assert bool(ctx["ng_perimee"]) == (c.pk in perimees)
     assert perimees == {ref["a4"].pk}
+
+
+# --------------------------------------------------------------------------------------
+# Relecture conformité du lot 3
+# --------------------------------------------------------------------------------------
+
+
+def test_export_entete_de_critere_neutralise(ia, p1, g1, a1, direction_user, noter):
+    """Un libellé de critère commençant par « = » n'est jamais une formule dans l'export."""
+    from apps.evaluation.models import Critere
+
+    Critere.objects.filter(grille=g1, code="k1").update(libelle="=1+1")
+    noter(a1, direction_user)
+    entetes, _l = _feuille(logged(direction_user), p1)
+    titres = [str(t) for t in entetes]
+    assert "'=1+1 (/20)" in titres
+    assert not any(t.startswith(("=", "+", "-", "@")) for t in titres)
+
+
+def test_export_notes_des_seules_candidatures_exportees(ref, direction_user, p1, monkeypatch):
+    vus = []
+    origine = liste.notes_export
+
+    def espion(ids):
+        ids = list(ids)
+        vus.append(set(ids))
+        return origine(ids)
+
+    monkeypatch.setattr(liste, "notes_export", espion)
+    _entetes, lignes_ = _feuille(logged(direction_user), p1, {"etat_note": "perimee"})
+    assert set(lignes_) == {ref["a4"].pk}
+    assert vus == [{ref["a4"].pk}]
+
+
+def test_peremption_groupee_requetes_constantes(p1, g1, direction_user):
+    _peupler(p1, g1, direction_user, 3)
+    ids = list(Candidature.objects.values_list("pk", flat=True))
+
+    def compter(ids) -> int:
+        with CaptureQueriesContext(connection) as ctx:
+            liste.ids_perimees(ids)
+        return len(ctx.captured_queries)
+
+    petit = compter(ids)
+    _peupler(p1, g1, direction_user, 60)
+    tous = list(Candidature.objects.values_list("pk", flat=True))
+    assert compter(tous) == petit
+    assert liste.ids_perimees(tous) == set(tous)  # empreinte « x » : toutes périmées
+
+
+def test_aide_du_filtre_sans_note_inclut_en_cours(ref, direction_user, p1):
+    html = logged(direction_user).get(url_liste(p1)).content.decode()
+    assert "« Sans note » inclut les candidatures dont la notation est en cours" in html
+
+
+def test_lot_au_dela_du_seuil_synchrone_en_tache(selection, direction_user, p1, settings):
+    """Même schéma que la relance d'éligibilité : lancement journalisé dans la requête,
+    notations et fin dans la tâche Celery (exécutée immédiatement en test)."""
+    settings.LOT_ELIGIBILITE_SYNC_MAX = 1
+    client = logged(direction_user)
+    html = recap(client, p1, [c.pk for c in selection.values()]).content.decode()
+    response = executer(client, p1, html)
+    assert response.status_code == 200
+    assert "Notation lancée en arrière-plan pour 3 candidatures" in response.content.decode()
+    nouveaux = Score.objects.filter(lot_id__isnull=False)
+    assert nouveaux.count() == 3 and {s.statut for s in nouveaux} == {S.EN_ATTENTE}
+    lot_id = str(nouveaux.first().lot_id)
+    etapes = [e.metadata["etape"] for e in journal(AuditAction.LOT, lot_id=lot_id)]
+    assert etapes == ["lance", "termine"]
+
+
+def test_tache_de_lot_idempotente_et_utilisateur_revérifie(selection, direction_user, p1):
+    from apps.evaluation import lots
+
+    client = logged(direction_user)
+    html = recap(client, p1, [selection["sans1"].pk, selection["sans2"].pk]).content.decode()
+    payload = lots.lire_jeton(jeton(html), user=direction_user, poste=p1)
+    meta = lots.meta_lot(payload, exclues=[], a_traiter=payload["c"])
+    lots.journaliser_lancement(p1, direction_user, None, meta)
+    args = {
+        "lot_id": payload["lot"],
+        "user_id": direction_user.pk,
+        "poste_id": p1.pk,
+        "items": payload["c"],
+        "inclus": [],
+        "exclues": [],
+        "meta": meta,
+        "ip": None,
+        "user_agent": "",
+    }
+    premier = lots.noter_en_tache(**args)
+    second = lots.noter_en_tache(**args)  # tâche relivrée
+    assert len(premier.succes) == 2 and len(second.succes) == 2
+    assert Score.objects.filter(lot_id=payload["lot"]).count() == 2
+    assert journal(AuditAction.LOT, lot_id=payload["lot"], etape="termine").count() == 1
+    assert journal(AuditAction.CREATE, lot_id=payload["lot"]).count() == 2
+
+
+def test_tache_de_lot_utilisateur_desactive(selection, direction_user, p1):
+    from apps.evaluation import lots
+
+    client = logged(direction_user)
+    html = recap(client, p1, [selection["sans1"].pk]).content.decode()
+    payload = lots.lire_jeton(jeton(html), user=direction_user, poste=p1)
+    meta = lots.meta_lot(payload, exclues=[], a_traiter=payload["c"])
+    direction_user.is_active = False
+    direction_user.save()
+    rapport = lots.noter_en_tache(
+        lot_id=payload["lot"],
+        user_id=direction_user.pk,
+        poste_id=p1.pk,
+        items=payload["c"],
+        inclus=[],
+        exclues=[],
+        meta=meta,
+        ip=None,
+        user_agent="",
+    )
+    assert rapport.nb_echecs == 1 and not Score.objects.filter(lot_id=payload["lot"]).exists()
+    fin = journal(AuditAction.LOT, lot_id=payload["lot"], etape="termine").get()
+    assert fin.metadata["cause"] == "utilisateur_non_autorise"
+
+
+def test_lot_file_indisponible(selection, direction_user, p1, settings, monkeypatch):
+    from apps.evaluation import tasks
+
+    def panne(**kwargs):
+        raise ConnectionError("broker")
+
+    settings.LOT_ELIGIBILITE_SYNC_MAX = 0
+    monkeypatch.setattr(tasks.noter_grille_lot, "delay", panne)
+    client = logged(direction_user)
+    html = recap(client, p1, [selection["sans1"].pk]).content.decode()
+    response = executer(client, p1, html)
+    assert response.status_code == 503
+    assert not Score.objects.filter(lot_id__isnull=False).exists()

@@ -53,3 +53,28 @@ def noter_sur_grille(score_id: int) -> dict:
     if score is None:
         return {"score_id": score_id, "statut": "sans_effet"}
     return {"score_id": score.pk, "statut": score.statut, "motif": score.motif_echec}
+
+
+@shared_task(name="evaluation.noter_grille_lot")
+def noter_grille_lot(
+    *, lot_id, user_id, poste_id, items, inclus, exclues, meta, ip=None, user_agent=""
+) -> dict:
+    """Notation sur grille en lot au-delà du seuil synchrone (KAN-47, règle 47 ; même schéma
+    que la relance d'éligibilité KAN-15). Au nom de l'utilisateur qui a lancé le lot ; crée une
+    notation « en attente » par candidature (idempotent par lot et candidature) ; ne crée
+    jamais de ``Decision`` ni ne modifie un statut ; l'entrée ``lot`` de fin n'est écrite
+    qu'une fois, même si la tâche est relivrée."""
+    from .lots import noter_en_tache
+
+    rapport = noter_en_tache(
+        lot_id=lot_id,
+        user_id=user_id,
+        poste_id=poste_id,
+        items=items,
+        inclus=inclus,
+        exclues=exclues,
+        meta=meta,
+        ip=ip,
+        user_agent=user_agent,
+    )
+    return rapport.as_metadata()

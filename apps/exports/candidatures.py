@@ -225,12 +225,13 @@ class Contexte:
         return self.grilles.get(poste_id, (None, []))[1]
 
 
-def charger_notes(ctx: Contexte, **perimetre) -> None:
-    """Notes sur grille du périmètre en un nombre constant de requêtes (KAN-47, règle 49) :
-    scores courants et péremption (``notation_liste``), critères des grilles actives, notes des
-    critères des scores courants faits sur la version active, numéros de version."""
+def charger_notes(ctx: Contexte, candidature_ids: Iterable[int], **perimetre) -> None:
+    """Notes sur grille en un nombre constant de requêtes (KAN-47, règle 49) : scores courants
+    et péremption des **seules candidatures exportées** (``candidature_ids``, après filtres),
+    critères des grilles actives du périmètre, notes des critères des scores courants faits sur
+    la version active, numéros de version."""
     cand = {k.removeprefix("candidature__"): v for k, v in perimetre.items()}
-    ctx.notes = notation_liste.notes_export(**cand)
+    ctx.notes = notation_liste.notes_export(candidature_ids)
     grilles: dict[int, tuple[int, list[Critere]]] = {}
     for k in (
         Critere.objects.filter(
@@ -260,10 +261,11 @@ def charger_notes(ctx: Contexte, **perimetre) -> None:
     )
 
 
-def charger_contexte(**perimetre) -> Contexte:
+def charger_contexte(candidature_ids: Iterable[int], **perimetre) -> Contexte:
     """Trois requêtes pour tout le périmètre (``candidature__poste_concours=…`` ou
     ``candidature__poste_concours__concours=…``), quel que soit le nombre de candidatures,
-    plus celles, en nombre constant, de la note sur grille (KAN-47)."""
+    plus celles, en nombre constant, de la note sur grille (KAN-47) des candidatures
+    exportées ``candidature_ids``."""
     verifs = (
         VerificationEligibilite.objects.filter(**perimetre)
         .order_by("candidature_id", "-created_at", "-id")
@@ -286,7 +288,7 @@ def charger_contexte(**perimetre) -> Contexte:
         decisions={d.candidature_id: d for d in decisions},
         anomalies=dict(anomalies),
     )
-    charger_notes(ctx, **perimetre)
+    charger_notes(ctx, candidature_ids, **perimetre)
     return ctx
 
 
@@ -526,7 +528,9 @@ def _save(wb: Workbook) -> bytes:
 def classeur_poste(poste: PosteConcours, candidatures: QuerySet[Candidature]) -> bytes:
     """Un onglet : les candidatures données (déjà filtrées et triées), avec ``candidat`` chargé."""
     wb = Workbook(write_only=True)
-    ctx = charger_contexte(candidature__poste_concours=poste)
+    # Note sur grille : seulement les candidatures retenues par les filtres (minimisation).
+    ids = list(candidatures.order_by().values_list("pk", flat=True))
+    ctx = charger_contexte(ids, candidature__poste_concours=poste)
     title = SheetTitles(reserved=[SYNTHESE])(*poste_sheet_base(poste))
     ecrire_onglet(wb, title, poste, candidatures.iterator(chunk_size=2000), ctx)
     return _save(wb)
@@ -579,7 +583,8 @@ def classeur_concours(concours: Concours) -> tuple[bytes, int, int]:
     par_poste: dict[int, list[Candidature]] = defaultdict(list)
     for c in candidatures_concours(concours):
         par_poste[c.poste_concours_id].append(c)
-    ctx = charger_contexte(candidature__poste_concours__concours=concours)
+    ids = [c.pk for cands in par_poste.values() for c in cands]
+    ctx = charger_contexte(ids, candidature__poste_concours__concours=concours)
     wb = Workbook(write_only=True)
     _ecrire_synthese(wb, postes, par_poste, ctx)
     titles = SheetTitles(reserved=[SYNTHESE])

@@ -34,7 +34,7 @@ from apps.recruitment.models import Candidature, Concours, PosteConcours
 
 from . import decisions
 from .decisions import ConfirmationRequise, DecisionError
-from .models import Decision, Verdict, VerificationEligibilite
+from .models import Decision, Score, Verdict, VerificationEligibilite
 
 logger = logging.getLogger(__name__)
 
@@ -698,43 +698,158 @@ CODES_ECHEC_NOTATION = {
 }
 
 
-def executer_notation(payload: dict, *, poste, user, choix: dict[str, str], request) -> Rapport:
-    """Crée une notation « en attente » et sa tâche par candidature concernée, avec le
-    ``lot_id`` du lot (KAN-47, règle 47) ; chacune par ``notation.lancer_notation`` dans sa
-    propre transaction (contrôles, entrée ``create``, mise en file). Aucune ``Decision``,
-    aucun changement de statut.
+def _notation_deja_faite(lot_id: str, candidature_id: int) -> bool:
+    """Notation déjà créée pour cette candidature par ce lot (tâche relivrée)."""
+    return Score.objects.filter(candidature_id=candidature_id, lot_id=lot_id).exists()
+
+
+def _noter_une(pk: int, *, poste_id: int, lot_id: str, user, request, confirmer: bool) -> str:
+    """Lance la notation d'une candidature dans sa propre transaction ; idempotente par
+    (lot, candidature). Renvoie ``""`` (lancée ou déjà lancée par ce lot) ou la raison
+    d'échec. Le verrou consultatif (lot, candidature) sérialise deux exécutions concurrentes
+    de la même tâche (``CELERY_TASK_ACKS_LATE``) : la seconde voit la notation de la première."""
+    from . import notation
+
+    with transaction.atomic():
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT pg_advisory_xact_lock(hashtext(%s))", [f"lot-notation:{lot_id}:{pk}"]
+            )
+        if _notation_deja_faite(lot_id, pk):
+            return ""
+        candidature = Candidature.objects.select_related("poste_concours__concours").get(
+            pk=pk, poste_concours_id=poste_id
+        )
+        try:
+            notation.lancer_notation(
+                candidature,
+                user,
+                confirmer=confirmer,
+                request=request,
+                lot_id=uuid.UUID(str(lot_id)),
+            )
+        except notation.NotationIndisponible as exc:
+            # Refus rendu (pas levé) : sa trace éventuelle (grille non conforme) est conservée.
+            if exc.data.get("notabilite") == "concours_termine":
+                return ECHEC_CONCOURS_TERMINE
+            return CODES_ECHEC_NOTATION.get(exc.code, ECHEC_TECHNIQUE)
+    return ""
+
+
+def noter(
+    items: list[list], *, poste_id: int, lot_id: str, inclus, user, request, exclues=()
+) -> Rapport:
+    """Lance une notation par candidature (par identifiant croissant), une transaction
+    chacune ; une erreur n'interrompt jamais le lot. Aucune ``Decision``, aucun statut modifié.
 
     La confirmation de relance (règle 25) n'est donnée que pour les dossiers à notes corrigées
     que l'utilisateur a explicitement inclus ; une note devenue à jour entre le récapitulatif et
-    l'exécution n'est pas relancée (échec « modifiée entre-temps »).
-    """
-    from . import notation
+    l'exécution n'est pas relancée (échec « modifiée entre-temps »)."""
+    inclus = set(inclus)
+    rapport = Rapport(OPERATION_NOTATION, exclues=list(exclues))
+    for pk, _statut, _derniere in sorted(items, key=lambda c: c[0]):
+        try:
+            raison = _noter_une(
+                pk,
+                poste_id=poste_id,
+                lot_id=lot_id,
+                user=user,
+                request=request,
+                confirmer=pk in inclus,
+            )
+        except Candidature.DoesNotExist:
+            raison = ECHEC_MODIFIEE
+        except Exception:  # noqa: BLE001 — une erreur n'interrompt jamais le lot (règle 20)
+            logger.exception("Lot %s : erreur technique sur la candidature #%s", lot_id, pk)
+            raison = ECHEC_TECHNIQUE
+        if raison:
+            rapport.echecs[raison].append(pk)
+        else:
+            rapport.succes.append(pk)
+    return rapport
 
+
+def executer_notation(
+    payload: dict, *, poste, user, choix: dict[str, str], request
+) -> ResultatRelance:
+    """Notation sur grille en lot (KAN-47, règle 47), même schéma que la relance
+    d'éligibilité (KAN-15, règle 25) : entrée ``lot`` de lancement dans la requête ; jusqu'à
+    ``LOT_ELIGIBILITE_SYNC_MAX`` candidatures, création des notations et entrée ``lot`` de fin
+    dans la requête ; au-delà, dans la tâche Celery ``evaluation.noter_grille_lot`` (au nom de
+    l'utilisateur, revérifié ; idempotente par candidature ; fin écrite une fois).
+
+    Chaque notation créée a le ``lot_id`` du lot et met en file sa propre tâche de notation."""
     exclues, inclus = partager_signales(payload, choix)
     a_traiter = [c for c in payload["c"] if c[0] not in set(exclues)]
     meta = meta_lot(payload, exclues=exclues, a_traiter=a_traiter)
     journaliser_lancement(poste, user, request, meta)
-    lot_uuid = uuid.UUID(payload["lot"])
-    rapport = Rapport(OPERATION_NOTATION, exclues=exclues)
-    for pk, _statut, _derniere in sorted(a_traiter, key=lambda c: c[0]):
+    if len(a_traiter) > seuil_synchrone():
+        from .tasks import noter_grille_lot
+
         try:
-            candidature = Candidature.objects.select_related("poste_concours__concours").get(
-                pk=pk, poste_concours_id=poste.pk
+            noter_grille_lot.delay(
+                lot_id=payload["lot"],
+                user_id=user.pk,
+                poste_id=poste.pk,
+                items=a_traiter,
+                inclus=sorted(inclus),
+                exclues=exclues,
+                meta=meta,
+                ip=meta_ip(request),
+                user_agent=request.META.get("HTTP_USER_AGENT", "")[:255] if request else "",
             )
-            notation.lancer_notation(
-                candidature, user, confirmer=pk in inclus, request=request, lot_id=lot_uuid
-            )
-        except notation.NotationIndisponible as exc:
-            raison = CODES_ECHEC_NOTATION.get(exc.code, ECHEC_TECHNIQUE)
-            if exc.data.get("notabilite") == "concours_termine":
-                raison = ECHEC_CONCOURS_TERMINE
-            rapport.echecs[raison].append(pk)
-        except Candidature.DoesNotExist:
-            rapport.echecs[ECHEC_MODIFIEE].append(pk)
-        except Exception:  # noqa: BLE001 — une erreur n'interrompt jamais le lot (règle 20)
-            logger.exception("Lot %s : erreur technique sur la candidature #%s", payload["lot"], pk)
-            rapport.echecs[ECHEC_TECHNIQUE].append(pk)
-        else:
-            rapport.succes.append(pk)
+        except Exception:  # noqa: BLE001 — broker indisponible : lot clos en erreur technique
+            logger.exception("Lot %s : mise en file de la notation impossible", payload["lot"])
+            rapport = Rapport(OPERATION_NOTATION, exclues=exclues)
+            rapport.echecs[ECHEC_TECHNIQUE].extend(c[0] for c in a_traiter)
+            journaliser_fin(poste, user, request, meta, rapport, cause="file_indisponible")
+            return ResultatRelance(rapport, False, len(a_traiter), echec_file=True)
+        return ResultatRelance(None, True, len(a_traiter))
+    rapport = noter(
+        a_traiter,
+        poste_id=poste.pk,
+        lot_id=payload["lot"],
+        inclus=inclus,
+        user=user,
+        request=request,
+        exclues=exclues,
+    )
     journaliser_fin(poste, user, request, meta, rapport)
+    return ResultatRelance(rapport, False, len(a_traiter))
+
+
+def noter_en_tache(
+    *, lot_id, user_id, poste_id, items, inclus, exclues, meta, ip, user_agent
+) -> Rapport:
+    """Corps de la tâche Celery : agit au nom de l'utilisateur revérifié (actif, ``admin`` ou
+    ``direction``) ; ne crée jamais de décision. Concours terminé entre-temps : rien n'est
+    lancé."""
+    from django.contrib.auth import get_user_model
+
+    from apps.accounts.permissions import DIRECTION_ROLES
+
+    user = get_user_model().objects.get(pk=user_id)
+    poste = PosteConcours.objects.select_related("concours").get(pk=poste_id)
+    request = _requete_differee(user, ip, user_agent)
+    ids = sorted(c[0] for c in items)
+    cause = ""
+    if not (user.is_active and user.has_role(*DIRECTION_ROLES)):
+        logger.warning("Lot %s : utilisateur #%s plus autorisé, notation annulée", lot_id, user_id)
+        rapport = Rapport(OPERATION_NOTATION, exclues=list(exclues))
+        rapport.echecs[ECHEC_TECHNIQUE].extend(ids)
+        cause = "utilisateur_non_autorise"
+    elif poste.concours.statut == Concours.Statut.TERMINE:
+        rapport = Rapport(OPERATION_NOTATION, exclues=list(exclues))
+        rapport.echecs[ECHEC_CONCOURS_TERMINE].extend(ids)
+    else:
+        rapport = noter(
+            items,
+            poste_id=poste_id,
+            lot_id=lot_id,
+            inclus=inclus,
+            user=user,
+            request=request,
+            exclues=exclues,
+        )
+    journaliser_fin(poste, user, request, meta, rapport, cause=cause)
     return rapport

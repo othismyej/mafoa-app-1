@@ -1,5 +1,7 @@
 {% load i18n accord %}
-{% if etat == "lance" %}
+{% if etat == "lance" and operation == "noter_grille" %}
+<div aria-live="polite" data-lot-annonce>{% blocktranslate count n=nb with id=lot_court asvar message %}Notation lancée en arrière-plan pour {{ n }} candidature (lot {{ id }}). Rechargez la liste dans quelques instants pour voir les notes ; aucun statut n’est modifié.{% plural %}Notation lancée en arrière-plan pour {{ n }} candidatures (lot {{ id }}). Rechargez la liste dans quelques instants pour voir les notes ; aucun statut n’est modifié.{% endblocktranslate %}{% include "components/alert.html" with message=message tone="info" role="status" %}</div>
+{% elif etat == "lance" %}
 <div aria-live="polite" data-lot-annonce>{% blocktranslate count n=nb with id=lot_court asvar message %}Relance lancée en arrière-plan pour {{ n }} candidature (lot {{ id }}). Le calcul se poursuit en arrière-plan : rechargez la liste dans quelques instants pour voir les verdicts à jour.{% plural %}Relance lancée en arrière-plan pour {{ n }} candidatures (lot {{ id }}). Le calcul se poursuit en arrière-plan : rechargez la liste dans quelques instants pour voir les verdicts à jour.{% endblocktranslate %}{% include "components/alert.html" with message=message tone="info" role="status" %}</div>
 {% else %}
 <div aria-live="polite" data-lot-annonce>

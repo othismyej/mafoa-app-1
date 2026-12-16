@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-16 23:05+0000\n"
+"POT-Creation-Date: 2026-12-16 23:08+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -33,7 +33,7 @@ msgstr ""
 msgid "En attente"
 msgstr ""
 
-#: apps/adequation/models.py:19 apps/evaluation/notation_liste.py:47
+#: apps/adequation/models.py:19 apps/evaluation/notation_liste.py:56
 msgid "En cours"
 msgstr ""
 
@@ -91,7 +91,7 @@ msgstr ""
 msgid "Couverte"
 msgstr ""
 
-#: apps/adequation/presenters.py:35 apps/evaluation/notation_liste.py:45
+#: apps/adequation/presenters.py:35 apps/evaluation/notation_liste.py:54
 msgid "Partielle"
 msgstr ""
 
@@ -1164,19 +1164,19 @@ msgstr ""
 msgid "Aucune modification."
 msgstr ""
 
-#: apps/evaluation/notation_liste.py:42
+#: apps/evaluation/notation_liste.py:51
 msgid "Sans note"
 msgstr ""
 
-#: apps/evaluation/notation_liste.py:43
+#: apps/evaluation/notation_liste.py:52
 msgid "À jour"
 msgstr ""
 
-#: apps/evaluation/notation_liste.py:44
+#: apps/evaluation/notation_liste.py:53
 msgid "Périmée"
 msgstr ""
 
-#: apps/evaluation/notation_liste.py:46
+#: apps/evaluation/notation_liste.py:55
 msgid "Corrigée"
 msgstr ""
 
@@ -1417,51 +1417,51 @@ msgstr ""
 msgid "Non évaluées"
 msgstr ""
 
-#: apps/exports/candidatures.py:303
+#: apps/exports/candidatures.py:305
 msgid "Non vérifiée"
 msgstr ""
 
-#: apps/exports/candidatures.py:304
+#: apps/exports/candidatures.py:306
 msgid "Présente"
 msgstr ""
 
-#: apps/exports/candidatures.py:306
+#: apps/exports/candidatures.py:308
 msgid "Absente du site"
 msgstr ""
 
-#: apps/exports/candidatures.py:307
+#: apps/exports/candidatures.py:309
 #, python-format
 msgid "%(motif)s (depuis le %(date)s)"
 msgstr ""
 
-#: apps/exports/candidatures.py:320 apps/recruitment/filters.py:40
+#: apps/exports/candidatures.py:322 apps/recruitment/filters.py:40
 #: templates/components/verdict.html:4
 msgid "Non évaluée"
 msgstr ""
 
-#: apps/exports/candidatures.py:330
+#: apps/exports/candidatures.py:332
 #: templates/recruitment/candidature_detail.html:88
 msgid "Aucune formation déclarée"
 msgstr ""
 
-#: apps/exports/candidatures.py:336
+#: apps/exports/candidatures.py:338
 msgid "Non renseignées"
 msgstr ""
 
-#: apps/exports/candidatures.py:339
+#: apps/exports/candidatures.py:341
 msgid "Sans intitulé"
 msgstr ""
 
-#: apps/exports/candidatures.py:341
+#: apps/exports/candidatures.py:343
 #: templates/recruitment/candidature_detail.html:102
 msgid "Aucune expérience déclarée"
 msgstr ""
 
-#: apps/exports/candidatures.py:412
+#: apps/exports/candidatures.py:414
 msgid "Aucune décision humaine"
 msgstr ""
 
-#: apps/exports/candidatures.py:569 templates/dashboard/index.html:76
+#: apps/exports/candidatures.py:573 templates/dashboard/index.html:76
 #: templates/recruitment/concours_detail.html:69
 msgid "Total"
 msgstr ""
@@ -1891,7 +1891,7 @@ msgstr ""
 msgid "Aucune candidature concernée : rien à exécuter."
 msgstr ""
 
-#: apps/recruitment/lot_views.py:340 apps/recruitment/lot_views.py:395
+#: apps/recruitment/lot_views.py:340 apps/recruitment/lot_views.py:371
 msgid "Indiquez si les dossiers signalés sont exclus ou inclus."
 msgstr ""
 
@@ -1899,7 +1899,14 @@ msgstr ""
 msgid "Cochez la case de confirmation pour enregistrer les décisions."
 msgstr ""
 
-#: apps/recruitment/lot_views.py:360
+#: apps/recruitment/lot_views.py:385
+msgid ""
+"La notation en arrière-plan n’a pas pu être lancée (service de file "
+"indisponible). Aucune notation n’a été créée ; réessayez dans quelques "
+"minutes."
+msgstr ""
+
+#: apps/recruitment/lot_views.py:390
 msgid ""
 "Le calcul en arrière-plan n’a pas pu être lancé (service de file "
 "indisponible). Aucun verdict n’a été recalculé ; réessayez dans quelques "
@@ -2554,7 +2561,7 @@ msgstr ""
 
 #: templates/audit/_journal_resultats.html:59
 #: templates/audit/journal_liste.html:62
-#: templates/recruitment/_candidatures_filtres.html:65
+#: templates/recruitment/_candidatures_filtres.html:66
 #: templates/recruitment/_candidatures_resultats.html:74
 #: templates/recruitment/_spontanees_filtres.html:86
 #: templates/recruitment/_spontanees_resultats.html:71
@@ -2687,7 +2694,7 @@ msgid "Inclure les consultations du journal"
 msgstr ""
 
 #: templates/audit/journal_liste.html:61
-#: templates/recruitment/_candidatures_filtres.html:64
+#: templates/recruitment/_candidatures_filtres.html:65
 #: templates/recruitment/_spontanees_filtres.html:85
 #: templates/recruitment/offres_liste.html:24
 msgid "Filtrer"
@@ -3885,7 +3892,13 @@ msgstr ""
 msgid "Au moins 2 caractères"
 msgstr ""
 
-#: templates/recruitment/_candidatures_filtres.html:58
+#: templates/recruitment/_candidatures_filtres.html:55
+msgid ""
+"Choix cumulables (l’un ou l’autre). « Sans note » inclut les candidatures "
+"dont la notation est en cours sans note retenue."
+msgstr ""
+
+#: templates/recruitment/_candidatures_filtres.html:59
 #: templates/recruitment/_spontanees_filtres.html:79
 msgid "Lignes par page"
 msgstr ""
@@ -4412,11 +4425,28 @@ msgid "Récapitulatif avant exécution"
 msgstr ""
 
 #: templates/recruitment/_lot_panneau.html:14
-#: templates/recruitment/_lot_rapport.html:28
+#: templates/recruitment/_lot_rapport.html:30
 msgid "Revenir à la liste"
 msgstr ""
 
 #: templates/recruitment/_lot_rapport.html:3
+#, python-format
+msgid ""
+"Notation lancée en arrière-plan pour %(n)s candidature (lot %(id)s). "
+"Rechargez la liste dans quelques instants pour voir les notes ; aucun statut "
+"n’est modifié."
+msgid_plural ""
+"Notation lancée en arrière-plan pour %(n)s candidatures (lot %(id)s). "
+"Rechargez la liste dans quelques instants pour voir les notes ; aucun statut "
+"n’est modifié."
+msgstr[0] ""
+msgstr[1] ""
+msgstr[2] ""
+msgstr[3] ""
+msgstr[4] ""
+msgstr[5] ""
+
+#: templates/recruitment/_lot_rapport.html:5
 #, python-format
 msgid ""
 "Relance lancée en arrière-plan pour %(n)s candidature (lot %(id)s). Le "
@@ -4433,7 +4463,7 @@ msgstr[3] ""
 msgstr[4] ""
 msgstr[5] ""
 
-#: templates/recruitment/_lot_rapport.html:6
+#: templates/recruitment/_lot_rapport.html:8
 #, python-format
 msgid "%(n)s décision enregistrée"
 msgid_plural "%(n)s décisions enregistrées"
@@ -4444,7 +4474,7 @@ msgstr[3] ""
 msgstr[4] ""
 msgstr[5] ""
 
-#: templates/recruitment/_lot_rapport.html:6
+#: templates/recruitment/_lot_rapport.html:8
 #, python-format
 msgid "%(n)s non enregistrée"
 msgid_plural "%(n)s non enregistrées"
@@ -4455,7 +4485,7 @@ msgstr[3] ""
 msgstr[4] ""
 msgstr[5] ""
 
-#: templates/recruitment/_lot_rapport.html:6
+#: templates/recruitment/_lot_rapport.html:8
 #, python-format
 msgid "%(n)s notation lancée en arrière-plan"
 msgid_plural "%(n)s notations lancées en arrière-plan"
@@ -4466,7 +4496,7 @@ msgstr[3] ""
 msgstr[4] ""
 msgstr[5] ""
 
-#: templates/recruitment/_lot_rapport.html:6
+#: templates/recruitment/_lot_rapport.html:8
 #, python-format
 msgid "%(n)s non lancée"
 msgid_plural "%(n)s non lancées"
@@ -4477,7 +4507,7 @@ msgstr[3] ""
 msgstr[4] ""
 msgstr[5] ""
 
-#: templates/recruitment/_lot_rapport.html:6
+#: templates/recruitment/_lot_rapport.html:8
 #, python-format
 msgid "%(n)s verdict recalculé"
 msgid_plural "%(n)s verdicts recalculés"
@@ -4488,7 +4518,7 @@ msgstr[3] ""
 msgstr[4] ""
 msgstr[5] ""
 
-#: templates/recruitment/_lot_rapport.html:6
+#: templates/recruitment/_lot_rapport.html:8
 #, python-format
 msgid "dont %(n)s statut modifié"
 msgid_plural "dont %(n)s statuts modifiés"
@@ -4499,7 +4529,7 @@ msgstr[3] ""
 msgstr[4] ""
 msgstr[5] ""
 
-#: templates/recruitment/_lot_rapport.html:6
+#: templates/recruitment/_lot_rapport.html:8
 #, python-format
 msgid "%(n)s en échec"
 msgid_plural "%(n)s en échec"
@@ -4510,15 +4540,15 @@ msgstr[3] ""
 msgstr[4] ""
 msgstr[5] ""
 
-#: templates/recruitment/_lot_rapport.html:10
+#: templates/recruitment/_lot_rapport.html:12
 msgid "Non traitées"
 msgstr ""
 
-#: templates/recruitment/_lot_rapport.html:23
+#: templates/recruitment/_lot_rapport.html:25
 msgid "Exclus par l’utilisateur (avertissement)"
 msgstr ""
 
-#: templates/recruitment/_lot_rapport.html:28
+#: templates/recruitment/_lot_rapport.html:30
 msgid "Recharger la liste"
 msgstr ""
 
