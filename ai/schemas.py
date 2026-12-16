@@ -228,3 +228,39 @@ class AdequationCV(_Strict):
     points_forts: list[PointFortAdequation] = Field(default_factory=list)
     ecarts: list[EcartAdequation] = Field(default_factory=list)
     questions: list[QuestionEntretien] = Field(default_factory=list)
+
+
+# --------------------------------------------------------------------------------------
+# Notation sur grille d'un poste de concours (KAN-47, règles 28 à 30)
+# --------------------------------------------------------------------------------------
+# L'IA ne propose qu'un **niveau** de l'échelle décrite de chaque critère, une justification et
+# des citations : aucune note, aucun score global, aucune pondération, aucun barème, aucun
+# classement ni recommandation (CA18). Les notes sont calculées par le code
+# (``apps.evaluation.grille_calcul``) et chaque citation est vérifiée mot pour mot.
+
+
+class CitationGrille(_Strict):
+    document: str = Field(
+        description="Référence du document cité : « D1 », « D2 »… ou « DD » (données déclarées)."
+    )
+    citation: str = Field(description="Passage recopié mot pour mot du document cité.")
+
+
+class CritereGrilleNote(_Strict):
+    code: str = Field(description="Code du critère, tel que fourni (« k1 », « k2 »…).")
+    statut: Literal["evalue", "non_evaluable", "incertain"]
+    niveau: int | None = Field(
+        None, ge=0, description="Niveau de l'échelle du critère ; null sauf si « evalue »."
+    )
+    justification: str = Field(
+        description="Deux phrases au plus, factuelles, sans jugement sur la personne."
+    )
+    extraits: list[CitationGrille] = Field(
+        default_factory=list, description="0 à 3 citations exactes du dossier."
+    )
+
+
+class ScoreGrille(_Strict):
+    """Sortie de la notation sur grille (prompt ``score_grille``)."""
+
+    criteres: list[CritereGrilleNote] = Field(default_factory=list)

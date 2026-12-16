@@ -1,4 +1,4 @@
-// Formulaires de décision (KAN-13), d'anomalie (KAN-42) et d'adéquation (KAN-43) : les refus
+// Formulaires de décision (KAN-13), d'anomalie (KAN-42), d'adéquation (KAN-43) et de note sur grille (KAN-47) : les refus
 // 400 (règle non respectée) et 409 (conflit de concurrence), ainsi que l'échec 503 d'une relance de détection, renvoient
 // le bloc avec son message. Limité à ces formulaires ET aux réponses de l'application (en-tête
 // ``X-Mafoa-Fragment``) : une page d'erreur d'un proxy ou d'un équilibreur n'est jamais insérée,
@@ -20,7 +20,7 @@ document.addEventListener("htmx:beforeSwap", function (evt) {
     source.closest &&
     source.closest(
       "[data-decision-form], [data-anomalie-form], [data-relancer-detection], " +
-        "[data-adequation-form], [data-adequation-confirmation]"
+        "[data-adequation-form], [data-adequation-confirmation], [data-note-grille-form]"
     );
   if (cible) {
     evt.detail.shouldSwap = true;
