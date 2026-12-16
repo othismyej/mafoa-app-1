@@ -12,6 +12,7 @@
     {% blocktranslate count n=page.paginator.count with m=total %}{{ n }} candidature affichée sur {{ m }}{% plural %}{{ n }} candidatures affichées sur {{ m }}{% endblocktranslate %}
   </p>
   {% if page.paginator.count %}<p class="hint">{% translate "Le verdict est celui du moteur d’éligibilité ; il ne constitue pas une décision." %}</p>
+  {% if poste %}<p class="hint w-full" data-aide-note>{% translate "Note" %} : {% translate "Aide à la décision, pas une décision : cette note ne modifie pas le statut de la candidature. La décision reste humaine et motivée." %}</p>{% endif %}
   {% if offre %}<p class="hint w-full" data-aide-adequation>{% translate "Adéquation : aide à la décision, pas une décision : ce score ne modifie pas le statut de la candidature. La décision reste humaine et motivée." %}</p>{% endif %}
   {# L'export KAN-37 ne couvre que les postes de concours : pas de bouton sur la page d'une offre. #}
   {% if poste %}<a class="btn-secondary btn-sm" href="{% url 'exports:poste_candidatures_xlsx' concours.pk poste.pk %}{% if querystring %}?{{ querystring }}{% endif %}" hx-boost="false" download data-export="poste">{% include "components/icon.html" with name="file" size="h-4 w-4" %}{% translate "Exporter en Excel (filtres appliqués)" %}</a>{% endif %}{% endif %}
@@ -51,6 +52,7 @@
         {% else %}<span class="text-ink-600" data-adequation-etat="aucun">—</span>{% endif %}
       </td>
       {% endif %}
+      {% if poste %}<td data-col="note" class="whitespace-nowrap">{% include "evaluation/_note_liste.html" %}</td>{% endif %}
     </tr>
   {% endfor %}
   </tbody>

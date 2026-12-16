@@ -1,4 +1,5 @@
-"""Actions en lot sur la liste des candidatures d'un poste (spec KAN-15).
+"""Actions en lot sur la liste des candidatures d'un poste (spec KAN-15 ; notation sur grille
+en lot, KAN-47 règle 47).
 
 Deux points d'entrée ``POST`` : le récapitulatif (aucune écriture métier) et l'exécution.
 Réponse HTMX : fragment inséré dans ``#lot-panneau`` ; sans JavaScript : page complète.
@@ -16,11 +17,12 @@ from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy
 from django.views.decorators.http import require_POST
 
+from ai.client import ia_configuree
 from apps.accounts.permissions import DIRECTION_ROLES
 from apps.audit.models import AuditAction
 from apps.audit.services import deny, log, log_consultation
 from apps.evaluation import decisions as rules
-from apps.evaluation import lots
+from apps.evaluation import lots, notation
 from apps.evaluation.decisions import DecisionError
 
 from . import lot_presenters as presenters
@@ -101,8 +103,8 @@ def _erreur(request, poste, message: str, status: int = 400, *, retour: str = ""
 
 def _lire_action(valeur: str) -> tuple[str, str]:
     """``action`` du formulaire → (opération, décision). Liste fermée (règles 1 à 3)."""
-    if valeur == lots.OPERATION_RELANCE:
-        return lots.OPERATION_RELANCE, ""
+    if valeur in (lots.OPERATION_RELANCE, lots.OPERATION_NOTATION):
+        return valeur, ""
     if valeur in rules.DECISIONS_LOT:
         return lots.OPERATION_DECISION, valeur
     if valeur in Candidature.Statut.values:
@@ -140,6 +142,27 @@ def _params_filtre(data) -> QueryDict:
     return params
 
 
+def _refus_ia(request, poste, retour: str = ""):
+    """IA non configurée (KAN-47, règle 26) : aucune notation possible, rien n'est créé."""
+    return _erreur(request, poste, str(notation.REFUS["ia_non_configuree"][0]), 503, retour=retour)
+
+
+def _au_dela_du_plafond_notation(request, poste, nb: int, retour: str = ""):
+    """Plafond ``GRILLE_LOT_MAX`` de concernées (KAN-47, règle 47) : refus sans troncature."""
+    if nb <= lots.notation_max():
+        return None
+    return _erreur(
+        request,
+        poste,
+        _(
+            "%(n)d candidatures sont concernées par la notation, au-delà du plafond de %(max)d "
+            "par lot. Affinez les filtres."
+        )
+        % {"n": nb, "max": lots.notation_max()},
+        retour=retour,
+    )
+
+
 def _refus_action(request, poste_pk, exc: lots.LotError, etape: str, valeur: str):
     if exc.code == "valeur_interdite_en_lot":
         _journaliser_refus(request, poste_pk, exc.code, etape, decision=valeur[:50])
@@ -163,6 +186,8 @@ def lot_recapitulatif(request, concours_pk: int, poste_pk: int):
     mode = data.get("mode", "")
     if mode not in lots.MODES:
         return _erreur(request, poste, _("Mode de sélection inconnu."), retour=retour)
+    if operation == lots.OPERATION_NOTATION and not ia_configuree():
+        return _refus_ia(request, poste, retour)
 
     queryset, flt_lot = filter_candidatures(poste, flt if mode == "filtre" else CandidatureFilter())
     if mode == "ids":
@@ -202,6 +227,10 @@ def lot_recapitulatif(request, concours_pk: int, poste_pk: int):
         flt=flt,
         candidatures=candidatures,
     )
+    if operation == lots.OPERATION_NOTATION:
+        refus = _au_dela_du_plafond_notation(request, poste, len(payload["c"]), retour)
+        if refus is not None:
+            return refus
     # Liste nominative affichée : c'est une consultation (règle 31).
     log_consultation(
         request,
@@ -287,6 +316,8 @@ def lot_executer(request, concours_pk: int, poste_pk: int):
     try:
         if payload["op"] == lots.OPERATION_DECISION:
             return _executer_decisions(request, poste, payload, jeton, retour)
+        if payload["op"] == lots.OPERATION_NOTATION:
+            return _executer_notation(request, poste, payload, jeton, retour)
         return _executer_relance(request, poste, payload, retour)
     except lots.LotDejaExecute:
         return _erreur(request, poste, deja, 409, retour=retour)
@@ -344,5 +375,29 @@ def _executer_relance(request, poste, payload: dict, retour: str):
         context = presenters.contexte_rapport(
             payload, rapport, _noms(presenters.ids_rapport(rapport))
         )
+    context["retour_url"] = _url_liste(poste, retour)
+    return _rendre(request, poste, context, rafraichir=True)
+
+
+def _executer_notation(request, poste, payload: dict, jeton: str, retour: str):
+    """Notation sur grille en lot (KAN-47, règle 47) : une notation « en attente » et une
+    tâche par candidature concernée, sans décision ni changement de statut."""
+    if not ia_configuree():
+        return _refus_ia(request, poste, retour)
+    refus = _au_dela_du_plafond_notation(request, poste, len(payload["c"]), retour)
+    if refus is not None:
+        return refus
+    data = request.POST
+    choix = {t: data.get(f"choix_{t}", "") for t in payload["w"]}
+    if any(v not in (lots.CHOIX_EXCLURE, lots.CHOIX_INCLURE) for v in choix.values()):
+        form = {
+            "choix": choix,
+            "erreurs": [_("Indiquez si les dossiers signalés sont exclus ou inclus.")],
+        }
+        return _reafficher(request, poste, payload, jeton, form)
+    rapport = lots.executer_notation(
+        payload, poste=poste, user=request.user, choix=choix, request=request
+    )
+    context = presenters.contexte_rapport(payload, rapport, _noms(presenters.ids_rapport(rapport)))
     context["retour_url"] = _url_liste(poste, retour)
     return _rendre(request, poste, context, rafraichir=True)

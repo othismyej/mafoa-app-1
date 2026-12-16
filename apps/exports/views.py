@@ -82,6 +82,7 @@ def export_poste(request, concours_pk: int, poste_pk: int):
                 "statuts": flt.statuts,
                 "verdicts": flt.verdicts,
                 "anomalies": flt.anomalies,
+                "etats_note": flt.etats_note,
                 "tri": flt.tri_param,
                 # Jamais le terme lui-même : il peut contenir un nom (règle 9 de KAN-14).
                 "recherche_appliquee": bool(flt.search_tokens),

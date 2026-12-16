@@ -625,12 +625,14 @@ def test_nom_mene_a_la_fiche_candidature(client, direction_user, ref):
 def test_liste_en_lecture_seule(client, direction_user, ref):
     """Règle 29, modifiée par KAN-15 et KAN-37 — La seule action de modification est la barre
     d'actions en lot (formulaire POST ``#lot`` vers le récapitulatif, sans écriture directe) ;
-    l'export Excel (KAN-37) est un simple lien GET ; ni changement de statut ni suppression."""
+    l'export Excel (KAN-37) est un simple lien GET ; ni changement de statut ni suppression.
+    KAN-47 (règle 47) : le lien « Noter les candidatures sans note à jour » ouvre le même
+    récapitulatif (aucune écriture directe)."""
     html = main_html(get(client, direction_user, ref).content.decode())
     forms = re.findall(r"<form[^>]*method=[\"']?post[^>]*>", html, re.I)
-    assert len(forms) == 1 and 'id="lot"' in forms[0]
+    assert len(forms) == 2 and 'id="lot"' in forms[0] and "data-lot-noter-sans-note" in forms[1]
     recap = reverse("recruitment:lot_recapitulatif", args=[ref["concours"].pk, ref["p1"].pk])
-    assert re.findall(r'hx-post="([^"]+)"', html) == [recap]
+    assert re.findall(r'hx-post="([^"]+)"', html) == [recap, recap]
     for word in ("Décider", "Changer le statut", "Supprimer"):
         assert word not in html
     export = reverse("exports:poste_candidatures_xlsx", args=[ref["concours"].pk, ref["p1"].pk])
@@ -768,7 +770,8 @@ def test_aucun_filtre_ni_tri_sur_les_donnees_sensibles(client, direction_user, r
     for forbidden in ("sexe", "age", "region", "ville", "photo", "situation_familiale"):
         assert forbidden not in names
     tri_keys = {n.attrs["data-tri"] for n in root.find_all(lambda n: "data-tri" in n.attrs)}
-    assert tri_keys == {"candidat", "date", "statut", "verdict", "anomalies"}
+    # « note » : note sur grille (KAN-47, règle 46).
+    assert tri_keys == {"candidat", "date", "statut", "verdict", "anomalies", "note"}
 
 
 def test_lien_a_verifier_de_la_fiche_concours_ouvre_la_liste_prefiltree(
@@ -1017,7 +1020,7 @@ def test_liens_de_tri_presents_pour_chaque_colonne(client, direction_user, ref):
     """Règle 17 — Chaque colonne triable porte un lien de tri qui conserve les filtres."""
     root = parse(get(client, direction_user, ref, {"statut": "a_verifier"}))
     links = {n.attrs["data-tri"]: n for n in root.find_all(lambda n: "data-tri" in n.attrs)}
-    assert set(links) == {"candidat", "date", "statut", "verdict", "anomalies"}
+    assert set(links) == {"candidat", "date", "statut", "verdict", "anomalies", "note"}
     href = links["candidat"].attrs["href"]
     qs = parse_qs(urlparse(href).query)
     assert qs.get("statut") == ["a_verifier"]

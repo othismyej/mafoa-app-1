@@ -1,7 +1,8 @@
 """Actions en lot sur les candidatures d'un poste (spec KAN-15).
 
-Deux actions seulement : relancer le calcul d'éligibilité, ou enregistrer une même décision
-d'avancement (éligible, présélectionnée, convoquée) avec un motif commun.
+Trois actions : relancer le calcul d'éligibilité, enregistrer une même décision d'avancement
+(éligible, présélectionnée, convoquée) avec un motif commun, ou noter sur la grille (IA) les
+candidatures sans note à jour (KAN-47, règle 47 : action **sans décision**, aucun statut modifié).
 
 Déroulé :
 
@@ -41,6 +42,7 @@ S = Candidature.Statut
 
 OPERATION_DECISION = "decision"
 OPERATION_RELANCE = "relance_eligibilite"
+OPERATION_NOTATION = "noter_grille"
 MODES = ("ids", "filtre")
 
 # Raisons « non concernée » (règle 13).
@@ -48,6 +50,11 @@ NC_TRANSITION = "transition_interdite"
 NC_DEJA = "deja"
 NC_REVISION = "revision"
 NC_CONCOURS_TERMINE = "concours_termine"
+# Notation en lot (KAN-47, règle 47) : candidature non notable (le motif de la règle 23 est
+# porté par le second élément du groupe), note à jour, notation en cours.
+NC_NON_NOTABLE = "non_notable"
+NC_NOTE_A_JOUR = "note_a_jour"
+NC_NOTATION_EN_COURS = "notation_en_cours"
 
 # Raisons d'échec à l'exécution (règle 21).
 ECHEC_MODIFIEE = "modifiee"
@@ -55,19 +62,30 @@ ECHEC_TRANSITION = "transition"
 ECHEC_CONCOURS_TERMINE = "concours_termine"
 ECHEC_AVERTISSEMENT = "nouvel_avertissement"
 ECHEC_TECHNIQUE = "erreur_technique"
+# Notation en lot (KAN-47) : refus de ``notation.lancer_notation`` à l'exécution.
+ECHEC_NOTATION_EN_COURS = "notation_en_cours"
+ECHEC_GRILLE_NON_CONFORME = "grille_non_conforme"
+ECHEC_IA_NON_CONFIGUREE = "ia_non_configuree"
 ECHECS = (
     ECHEC_MODIFIEE,
     ECHEC_TRANSITION,
     ECHEC_CONCOURS_TERMINE,
     ECHEC_AVERTISSEMENT,
+    ECHEC_NOTATION_EN_COURS,
+    ECHEC_GRILLE_NON_CONFORME,
+    ECHEC_IA_NON_CONFIGUREE,
     ECHEC_TECHNIQUE,
 )
 
 CHOIX_EXCLURE, CHOIX_INCLURE = "exclure", "inclure"
+#: Notation en lot : score courant périmé portant des corrections humaines, qui ne seront pas
+#: reprises par la nouvelle notation (KAN-47, règle 25 appliquée au lot).
+AVERTISSEMENT_NOTES_CORRIGEES = "notes_corrigees"
 AVERTISSEMENTS_LOT = (
     decisions.AVERTISSEMENT_ANOMALIE,
     decisions.AVERTISSEMENT_VERDICT,
     decisions.AVERTISSEMENT_ABSENTE,
+    AVERTISSEMENT_NOTES_CORRIGEES,
 )
 
 JETON_SALT = "mafoa.kan15.lot"
@@ -84,6 +102,11 @@ def seuil_synchrone() -> int:
 
 def duree_jeton() -> int:
     return int(getattr(settings, "LOT_JETON_DUREE", 30 * 60))
+
+
+def notation_max() -> int:
+    """Plafond de notations par lot (KAN-47, règle 47), sans troncature."""
+    return int(getattr(settings, "GRILLE_LOT_MAX", 200))
 
 
 class LotError(Exception):
@@ -155,6 +178,7 @@ def filtres_sans_recherche(flt) -> dict:
         "verdicts": meta["verdicts"],
         "anomalies": meta["anomalies"],
         "presence": meta["presence"],
+        "etats_note": meta["etats_note"],
         "tri": meta["tri"],
         "taille": meta["taille"],
     }
@@ -181,7 +205,11 @@ def preparer_lot(
     groupes: dict[tuple[str, str], list[int]] = defaultdict(list)
     signales: dict[str, list[int]] = defaultdict(list)
     deja_decidees: list[int] = []
-    for c in sorted(candidatures, key=lambda c: c.pk):
+    a_classer = candidatures
+    if operation == OPERATION_NOTATION:
+        concernees, groupes, signales = classer_notation(poste, candidatures)
+        a_classer = []
+    for c in sorted(a_classer, key=lambda c: c.pk):
         a_decision = c.derniere_decision_id is not None
         if operation == OPERATION_RELANCE:
             raison = NC_CONCOURS_TERMINE if termine else None
@@ -224,6 +252,51 @@ def preparer_lot(
         "dd": deja_decidees,
         "ct": termine,
     }
+
+
+def classer_notation(poste: PosteConcours, candidatures: list[Candidature]):
+    """Notation en lot (KAN-47, règle 47) : concernées = notables (règle 23, fonction unique
+    ``notation.notabilite``), sans notation en cours et sans score courant à jour (règle 37,
+    ``notation.motifs_peremption``). Aucune écriture ; requêtes en nombre constant.
+
+    ``candidatures`` : objets de ``filter_candidatures`` (annotés ``dernier_verdict`` et
+    ``note_en_cours``) puis ``annoter_pour_lot`` (``derniere_decision_id``).
+    """
+    from . import notation, notation_liste
+
+    grille = notation.grille_active(poste.pk)
+    concernees: list[list] = []
+    groupes: dict[tuple[str, str], list[int]] = defaultdict(list)
+    signales: dict[str, list[int]] = defaultdict(list)
+    notables: list[Candidature] = []
+    for c in sorted(candidatures, key=lambda c: c.pk):
+        c.poste_concours = poste  # même poste pour toutes : aucune requête par ligne
+        n = notation.notabilite(
+            c,
+            grille=grille,
+            verdict=c.dernier_verdict,
+            a_decision=c.derniere_decision_id is not None,
+        )
+        if not n.ok:
+            if n.code == "concours_termine":
+                groupes[(NC_CONCOURS_TERMINE, "")].append(c.pk)
+            else:
+                groupes[(NC_NON_NOTABLE, n.code)].append(c.pk)
+        elif getattr(c, "note_en_cours", False):
+            groupes[(NC_NOTATION_EN_COURS, "")].append(c.pk)
+        else:
+            notables.append(c)
+    courants = notation_liste.scores_courants(c.pk for c in notables)
+    motifs = notation_liste.motifs_peremption(courants)
+    for c in notables:
+        courant = courants.get(c.pk)
+        if courant is not None and not motifs.get(c.pk):
+            groupes[(NC_NOTE_A_JOUR, "")].append(c.pk)
+            continue
+        concernees.append([c.pk, c.statut, c.derniere_decision_id])
+        if courant is not None and courant.nb_corrections:
+            signales[AVERTISSEMENT_NOTES_CORRIGEES].append(c.pk)
+    return concernees, groupes, signales
 
 
 def ids_selection(payload: dict) -> list[int]:
@@ -307,6 +380,8 @@ def meta_lot(payload: dict, *, motif: str = "", exclues: list[int], a_traiter: l
     }
     if payload["op"] == OPERATION_DECISION:
         meta["motif"] = motif
+    elif payload["op"] == OPERATION_NOTATION:
+        meta["nb_appels_ia_prevus"] = len(a_traiter)
     else:
         meta["nb_deja_decidees"] = len(payload["dd"])
     return meta
@@ -603,5 +678,63 @@ def relancer_en_tache(
     rapport = relancer(
         list(candidature_ids), poste_id=poste_id, lot_id=lot_id, user=user, request=request
     )
+    journaliser_fin(poste, user, request, meta, rapport)
+    return rapport
+
+
+# --------------------------------------------------------------------------------------
+# Notation sur grille en lot (KAN-47, règle 47)
+# --------------------------------------------------------------------------------------
+
+#: Refus de ``notation.lancer_notation`` → raison d'échec du rapport.
+CODES_ECHEC_NOTATION = {
+    "deja_en_cours": ECHEC_NOTATION_EN_COURS,
+    "grille_non_conforme": ECHEC_GRILLE_NON_CONFORME,
+    "ia_non_configuree": ECHEC_IA_NON_CONFIGUREE,
+    # Note devenue à jour, candidature devenue non notable : modifiée depuis le récapitulatif.
+    "confirmation_requise": ECHEC_MODIFIEE,
+    "non_notable": ECHEC_MODIFIEE,
+    "hors_concours": ECHEC_MODIFIEE,
+}
+
+
+def executer_notation(payload: dict, *, poste, user, choix: dict[str, str], request) -> Rapport:
+    """Crée une notation « en attente » et sa tâche par candidature concernée, avec le
+    ``lot_id`` du lot (KAN-47, règle 47) ; chacune par ``notation.lancer_notation`` dans sa
+    propre transaction (contrôles, entrée ``create``, mise en file). Aucune ``Decision``,
+    aucun changement de statut.
+
+    La confirmation de relance (règle 25) n'est donnée que pour les dossiers à notes corrigées
+    que l'utilisateur a explicitement inclus ; une note devenue à jour entre le récapitulatif et
+    l'exécution n'est pas relancée (échec « modifiée entre-temps »).
+    """
+    from . import notation
+
+    exclues, inclus = partager_signales(payload, choix)
+    a_traiter = [c for c in payload["c"] if c[0] not in set(exclues)]
+    meta = meta_lot(payload, exclues=exclues, a_traiter=a_traiter)
+    journaliser_lancement(poste, user, request, meta)
+    lot_uuid = uuid.UUID(payload["lot"])
+    rapport = Rapport(OPERATION_NOTATION, exclues=exclues)
+    for pk, _statut, _derniere in sorted(a_traiter, key=lambda c: c[0]):
+        try:
+            candidature = Candidature.objects.select_related("poste_concours__concours").get(
+                pk=pk, poste_concours_id=poste.pk
+            )
+            notation.lancer_notation(
+                candidature, user, confirmer=pk in inclus, request=request, lot_id=lot_uuid
+            )
+        except notation.NotationIndisponible as exc:
+            raison = CODES_ECHEC_NOTATION.get(exc.code, ECHEC_TECHNIQUE)
+            if exc.data.get("notabilite") == "concours_termine":
+                raison = ECHEC_CONCOURS_TERMINE
+            rapport.echecs[raison].append(pk)
+        except Candidature.DoesNotExist:
+            rapport.echecs[ECHEC_MODIFIEE].append(pk)
+        except Exception:  # noqa: BLE001 — une erreur n'interrompt jamais le lot (règle 20)
+            logger.exception("Lot %s : erreur technique sur la candidature #%s", payload["lot"], pk)
+            rapport.echecs[ECHEC_TECHNIQUE].append(pk)
+        else:
+            rapport.succes.append(pk)
     journaliser_fin(poste, user, request, meta, rapport)
     return rapport
