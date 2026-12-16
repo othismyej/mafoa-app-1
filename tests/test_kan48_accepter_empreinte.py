@@ -706,6 +706,34 @@ def test_sequence_a_b_a_b_cree_toujours_une_anomalie_ouverte(
     assert _ouvertes(piece).count() == 1
 
 
+def test_acceptation_rouverte_garde_la_borne_de_dedoublonnage(
+    client, direction_user, db, source, file_ia
+):
+    """Remarque Codex : une acceptation rouverte (KAN-42, ``resolue_le`` effacé) borne toujours
+    le dédoublonnage ; un retour à un couple déjà résolu avant elle crée une anomalie."""
+    from apps.evaluation.anomalies.resolution import rouvrir
+
+    candidature, piece = _dossier()
+    Piece.objects.filter(pk=piece.pk).update(sha256=SHA_A, taille=len(V_A))
+    client.force_login(direction_user)
+    # A → B accepté, puis B → A accepté : le couple (B, A) est résolu par la 2e acceptation.
+    for contenu in (V_B, V_A):
+        anomalie = _constater(piece, contenu)
+        source.content = contenu
+        assert envoyer(client, candidature, anomalie, **HX).status_code == 200
+    premiere = Anomalie.objects.filter(piece=piece).order_by("pk").first()
+    seconde = Anomalie.objects.filter(piece=piece).order_by("pk").last()
+    # Réouverture de la dernière acceptation, puis résolution administrative sans acceptation.
+    rouvrir(seconde.pk, direction_user, "Réouverture pour contrôle complémentaire")
+    seconde.refresh_from_db()
+    assert seconde.resolue_le is None
+    Anomalie.objects.filter(pk=seconde.pk).update(resolue=True)
+    # La pièce enregistrée vaut A ; le contenu repasse à B : le couple (A, B) de la première
+    # anomalie (avant la dernière acceptation) ne doit pas masquer le nouveau constat.
+    assert premiere.pk != seconde.pk
+    assert _constater(piece, V_B) is not None
+
+
 def test_resolution_kan42_sans_acceptation_reste_dedoublonnee(db):
     """Une anomalie résolue sans acceptation (KAN-42) continue de dédoublonner le constat."""
     _candidature, piece = _dossier()

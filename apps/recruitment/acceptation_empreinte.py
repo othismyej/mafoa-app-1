@@ -250,7 +250,12 @@ def accepter(
         anomalie.issue_resolution = Anomalie.Issue.CONFIRMEE
         anomalie.motif_resolution = motif
         # Marque d'acceptation : borne le dédoublonnage des constats suivants (KAN-35).
-        anomalie.details = {**(anomalie.details or {}), pieces_service.DETAIL_ACCEPTATION: True}
+        # Horodatage ISO conservé dans ``details`` : la réouverture KAN-42 efface ``resolue_le``
+        # mais pas cette marque, qui reste la borne du dédoublonnage.
+        anomalie.details = {
+            **(anomalie.details or {}),
+            pieces_service.DETAIL_ACCEPTATION: anomalie.resolue_le.isoformat(),
+        }
         anomalie.save(
             update_fields=[
                 "resolue",

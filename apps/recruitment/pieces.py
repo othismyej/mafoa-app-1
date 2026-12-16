@@ -157,6 +157,24 @@ def empreinte_attendue(anomalie: Anomalie) -> str | None:
     return trouvee.group(1).lower() if trouvee else None
 
 
+def _derniere_acceptation(anomalies):
+    """Date de la dernière acceptation d'une nouvelle version (KAN-48), lue dans la marque
+    ``details`` (horodatage ISO) que la réouverture d'une anomalie ne modifie pas."""
+    from datetime import datetime
+
+    dates = []
+    for details in anomalies.filter(
+        **{f"details__{DETAIL_ACCEPTATION}__isnull": False}
+    ).values_list("details", flat=True):
+        valeur = (details or {}).get(DETAIL_ACCEPTATION)
+        if isinstance(valeur, str):
+            try:
+                dates.append(datetime.fromisoformat(valeur))
+            except ValueError:
+                continue
+    return max(dates, default=None)
+
+
 def signaler_empreinte_differente(
     piece: Piece, controle: ControleEmpreinte, user
 ) -> Anomalie | None:
@@ -174,12 +192,7 @@ def signaler_empreinte_differente(
         anomalies = Anomalie.objects.filter(
             piece_id=piece.pk, type=Anomalie.Type.EMPREINTE_DIFFERENTE
         )
-        derniere_acceptation = (
-            anomalies.filter(**{f"details__{DETAIL_ACCEPTATION}__isnull": False})
-            .order_by("-resolue_le")
-            .values_list("resolue_le", flat=True)
-            .first()
-        )
+        derniere_acceptation = _derniere_acceptation(anomalies)
         if derniere_acceptation is not None:
             anomalies = anomalies.filter(created_at__gt=derniere_acceptation)
         if (
