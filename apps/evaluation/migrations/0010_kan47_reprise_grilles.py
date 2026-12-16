@@ -57,7 +57,7 @@ def statut_depuis_active(apps, schema_editor):
     postes.filter(active=False).update(statut="archivee")
     # Retour d'un aller-retour 0011 → 0008 → 0011 : une version inactive plus récente que la
     # version active du poste ne peut être qu'un brouillon (l'activation archive toujours les
-    # versions antérieures). Sans version active, l'option prudente reste « archivée ».
+    # versions antérieures).
     for active in postes.filter(active=True).values("poste_concours", "version"):
         brouillon = (
             postes.filter(
@@ -70,6 +70,19 @@ def statut_depuis_active(apps, schema_editor):
         )
         if brouillon is not None:
             Grille.objects.filter(pk=brouillon.pk).update(statut="brouillon")
+    # Poste sans aucune version active (brouillon v1 initialisé, jamais activé) : sa version la
+    # plus récente redevient un brouillon, à condition qu'aucun score ne la référence ; elle
+    # reste ainsi modifiable et activable. Les versions plus anciennes restent archivées.
+    sans_active = (
+        postes.values_list("poste_concours", flat=True)
+        .order_by()
+        .distinct()
+        .exclude(poste_concours__in=postes.filter(active=True).values("poste_concours"))
+    )
+    for poste_id in sans_active:
+        derniere = postes.filter(poste_concours=poste_id).order_by("-version").first()
+        if derniere is not None and not Score.objects.filter(grille_id=derniere.pk).exists():
+            Grille.objects.filter(pk=derniere.pk).update(statut="brouillon")
     # Règle 19 : une version déjà référencée par un score est figée.
     for grille_id in Score.objects.values_list("grille_id", flat=True).order_by().distinct():
         premier = Score.objects.filter(grille_id=grille_id).order_by("created_at").first()

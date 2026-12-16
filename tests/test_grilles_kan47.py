@@ -1215,7 +1215,7 @@ def test_page_en_arabe_rtl(p1, modele, direction_user):
 
 
 @pytest.mark.django_db(transaction=True)
-def test_migrations_aller_retour(p1, modele, direction_user):
+def test_migrations_aller_retour(p1, p2, modele, direction_user):
     from django.core.management import call_command
     from django.db import connection
     from django.db.migrations.executor import MigrationExecutor
@@ -1224,6 +1224,9 @@ def test_migrations_aller_retour(p1, modele, direction_user):
     g1 = service.activer(g1.pk, direction_user, revision=g1.revision)
     score_sur(g1, p1)
     g2, _ = service.nouvelle_version(p1, direction_user, source="grille")
+    # Remarque Codex : poste dont la seule version est un brouillon v1 jamais activé.
+    g3 = service.initialiser_poste(p2, direction_user, mode="modele")
+    assert g3.statut == GrilleEvaluation.Statut.BROUILLON
 
     def etat():
         return sorted(
@@ -1256,3 +1259,4 @@ def test_migrations_aller_retour(p1, modele, direction_user):
     assert criteres() == crit_avant
     assert GrilleEvaluation.objects.get(pk=g1.pk).figee_le is not None
     assert GrilleEvaluation.objects.get(pk=g2.pk).statut == GrilleEvaluation.Statut.BROUILLON
+    assert GrilleEvaluation.objects.get(pk=g3.pk).statut == GrilleEvaluation.Statut.BROUILLON
