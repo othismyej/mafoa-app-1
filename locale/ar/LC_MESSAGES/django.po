@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-16 22:43+0000\n"
+"POT-Creation-Date: 2026-12-16 22:57+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -52,7 +52,7 @@ msgstr ""
 #: apps/adequation/models.py:26 apps/documents/presenters.py:100
 #: apps/evaluation/notation_presenters.py:30
 #: templates/adequation/_consulter.html:1
-#: templates/recruitment/_spontanees_resultats.html:43
+#: templates/recruitment/_spontanees_resultats.html:44
 msgid "CV"
 msgstr ""
 
@@ -493,7 +493,7 @@ msgid "Confiance faible"
 msgstr ""
 
 #: apps/documents/presenters.py:46 apps/recruitment/presenters.py:69
-#: templates/recruitment/_candidatures_resultats.html:48
+#: templates/recruitment/_candidatures_resultats.html:46
 msgid "en cours"
 msgstr ""
 
@@ -1218,6 +1218,8 @@ msgstr ""
 
 #: apps/exports/candidatures.py:67 apps/recruitment/spontanee_views.py:28
 #: apps/recruitment/views.py:145
+#: templates/recruitment/_candidatures_resultats.html:39
+#: templates/recruitment/_spontanees_resultats.html:39
 msgid "Date de candidature"
 msgstr ""
 
@@ -1898,23 +1900,27 @@ msgid "Pièce n° %(n)s"
 msgstr ""
 
 #: apps/recruitment/spontanee_views.py:29
+#: templates/recruitment/_spontanees_resultats.html:40
 msgid "Poste / fonction actuels"
 msgstr ""
 
 #: apps/recruitment/spontanee_views.py:30
 #: templates/recruitment/_fiche_spontanee.html:18
 #: templates/recruitment/_spontanees_filtres.html:32
+#: templates/recruitment/_spontanees_resultats.html:41
 msgid "Secteur actuel"
 msgstr ""
 
 #: apps/recruitment/spontanee_views.py:31
 #: templates/recruitment/_fiche_spontanee.html:20
 #: templates/recruitment/_spontanees_filtres.html:41
+#: templates/recruitment/_spontanees_resultats.html:42
 msgid "Pays de recherche"
 msgstr ""
 
 #: apps/recruitment/spontanee_views.py:32
 #: templates/recruitment/_spontanees_filtres.html:63
+#: templates/recruitment/_spontanees_resultats.html:43
 #: templates/recruitment/candidature_detail.html:205
 msgid "Pièces"
 msgstr ""
@@ -1923,8 +1929,10 @@ msgstr ""
 #: templates/dashboard/index.html:42
 #: templates/evaluation/grille_editeur.html:236
 #: templates/recruitment/_candidatures_filtres.html:16
+#: templates/recruitment/_candidatures_resultats.html:40
 #: templates/recruitment/_offres_tableau.html:8
 #: templates/recruitment/_spontanees_filtres.html:16
+#: templates/recruitment/_spontanees_resultats.html:47
 #: templates/recruitment/candidature_detail.html:39
 #: templates/recruitment/concours_detail.html:22
 #: templates/recruitment/offre_detail.html:15
@@ -1934,7 +1942,9 @@ msgstr ""
 #: apps/recruitment/spontanee_views.py:34 apps/recruitment/views.py:148
 #: templates/recruitment/_anomalies.html:5
 #: templates/recruitment/_candidatures_filtres.html:32
+#: templates/recruitment/_candidatures_resultats.html:42
 #: templates/recruitment/_spontanees_filtres.html:71
+#: templates/recruitment/_spontanees_resultats.html:48
 #: templates/recruitment/candidature_detail.html:41
 msgid "Anomalies"
 msgstr ""
@@ -1944,7 +1954,7 @@ msgid "Avec CV"
 msgstr ""
 
 #: apps/recruitment/spontanees.py:66
-#: templates/recruitment/_spontanees_resultats.html:43
+#: templates/recruitment/_spontanees_resultats.html:44
 msgid "Sans CV"
 msgstr ""
 
@@ -1954,10 +1964,12 @@ msgstr ""
 
 #: apps/recruitment/views.py:147
 #: templates/recruitment/_candidatures_filtres.html:24
+#: templates/recruitment/_candidatures_resultats.html:41
 msgid "Verdict d’éligibilité"
 msgstr ""
 
 #: apps/recruitment/views.py:150
+#: templates/recruitment/_candidatures_resultats.html:45
 msgid "Adéquation"
 msgstr ""
 
@@ -2422,30 +2434,30 @@ msgid "entrée n° %(id)s"
 msgstr ""
 
 #: templates/audit/_journal_resultats.html:46
-#: templates/recruitment/_candidatures_resultats.html:60
-#: templates/recruitment/_spontanees_resultats.html:59
+#: templates/recruitment/_candidatures_resultats.html:58
+#: templates/recruitment/_spontanees_resultats.html:60
 #: templates/recruitment/offres_liste.html:41
 msgid "Pagination"
 msgstr ""
 
 #: templates/audit/_journal_resultats.html:48
-#: templates/recruitment/_candidatures_resultats.html:61
-#: templates/recruitment/_spontanees_resultats.html:60
+#: templates/recruitment/_candidatures_resultats.html:59
+#: templates/recruitment/_spontanees_resultats.html:61
 #: templates/recruitment/offres_liste.html:42
 #, python-format
 msgid "Page %(num)s sur %(total)s"
 msgstr ""
 
 #: templates/audit/_journal_resultats.html:50
-#: templates/recruitment/_candidatures_resultats.html:63
-#: templates/recruitment/_spontanees_resultats.html:62
+#: templates/recruitment/_candidatures_resultats.html:61
+#: templates/recruitment/_spontanees_resultats.html:63
 #: templates/recruitment/offres_liste.html:44
 msgid "Précédente"
 msgstr ""
 
 #: templates/audit/_journal_resultats.html:51
-#: templates/recruitment/_candidatures_resultats.html:64
-#: templates/recruitment/_spontanees_resultats.html:63
+#: templates/recruitment/_candidatures_resultats.html:62
+#: templates/recruitment/_spontanees_resultats.html:64
 #: templates/recruitment/offres_liste.html:45
 msgid "Suivante"
 msgstr ""
@@ -2457,9 +2469,9 @@ msgstr ""
 #: templates/audit/_journal_resultats.html:59
 #: templates/audit/journal_liste.html:62
 #: templates/recruitment/_candidatures_filtres.html:55
-#: templates/recruitment/_candidatures_resultats.html:72
+#: templates/recruitment/_candidatures_resultats.html:70
 #: templates/recruitment/_spontanees_filtres.html:86
-#: templates/recruitment/_spontanees_resultats.html:71
+#: templates/recruitment/_spontanees_resultats.html:72
 #: templates/recruitment/offres_liste.html:25
 #: templates/recruitment/offres_liste.html:34
 msgid "Réinitialiser"
@@ -3746,7 +3758,8 @@ msgid "Résoudre l’anomalie"
 msgstr ""
 
 #: templates/recruitment/_anomalies.html:63
-#: templates/recruitment/_spontanees_resultats.html:50
+#: templates/recruitment/_candidatures_resultats.html:43
+#: templates/recruitment/_spontanees_resultats.html:51
 msgid "Aucune anomalie"
 msgstr ""
 
@@ -3823,43 +3836,52 @@ msgid "Exporter en Excel (filtres appliqués)"
 msgstr ""
 
 #: templates/recruitment/_candidatures_resultats.html:25
+#: templates/recruitment/_spontanees_resultats.html:23
+msgid "Trier par :"
+msgstr ""
+
+#: templates/recruitment/_candidatures_resultats.html:26
+msgid "Tout sélectionner"
+msgstr ""
+
+#: templates/recruitment/_candidatures_resultats.html:26
 msgid "Sélectionner toutes les candidatures de la page"
 msgstr ""
 
-#: templates/recruitment/_candidatures_resultats.html:25
+#: templates/recruitment/_candidatures_resultats.html:26
 msgid "Signalement"
 msgstr ""
 
-#: templates/recruitment/_candidatures_resultats.html:36
+#: templates/recruitment/_candidatures_resultats.html:37
 #, python-format
 msgid "Sélectionner %(nom)s"
 msgstr ""
 
 #: templates/recruitment/_candidatures_resultats.html:43
-#: templates/recruitment/_spontanees_resultats.html:49
+#: templates/recruitment/_spontanees_resultats.html:50
 msgid "haute"
 msgstr ""
 
 #: templates/recruitment/_candidatures_resultats.html:43
-#: templates/recruitment/_spontanees_resultats.html:49
+#: templates/recruitment/_spontanees_resultats.html:50
 msgid "moyenne"
 msgstr ""
 
 #: templates/recruitment/_candidatures_resultats.html:43
-#: templates/recruitment/_spontanees_resultats.html:49
+#: templates/recruitment/_spontanees_resultats.html:50
 msgid "info"
 msgstr ""
 
-#: templates/recruitment/_candidatures_resultats.html:50
+#: templates/recruitment/_candidatures_resultats.html:48
 msgid "périmée"
 msgstr ""
 
-#: templates/recruitment/_candidatures_resultats.html:50
+#: templates/recruitment/_candidatures_resultats.html:48
 msgid "partiel"
 msgstr ""
 
-#: templates/recruitment/_candidatures_resultats.html:71
-#: templates/recruitment/_spontanees_resultats.html:70
+#: templates/recruitment/_candidatures_resultats.html:69
+#: templates/recruitment/_spontanees_resultats.html:71
 msgid "Aucune candidature ne correspond à ces critères."
 msgstr ""
 
@@ -4627,13 +4649,13 @@ msgid ""
 "par le candidat sur son profil."
 msgstr ""
 
-#: templates/recruitment/_spontanees_resultats.html:20
+#: templates/recruitment/_spontanees_resultats.html:21
 msgid ""
 "Candidatures spontanées : candidat, date, situation actuelle, pays de "
 "recherche, pièces, statut et anomalies"
 msgstr ""
 
-#: templates/recruitment/_spontanees_resultats.html:36
+#: templates/recruitment/_spontanees_resultats.html:37
 #, python-format
 msgid "%(n)s dossier spontané"
 msgid_plural "%(n)s dossiers spontanés"
@@ -4644,7 +4666,7 @@ msgstr[3] ""
 msgstr[4] ""
 msgstr[5] ""
 
-#: templates/recruitment/_spontanees_resultats.html:44
+#: templates/recruitment/_spontanees_resultats.html:45
 #, python-format
 msgid "%(n)s pièce"
 msgid_plural "%(n)s pièces"
