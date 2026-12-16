@@ -58,11 +58,15 @@ class VerificationEligibiliteAdmin(ConsultationLoggingAdminMixin, admin.ModelAdm
     list_filter = ("resultat",)
     raw_id_fields = ("candidature",)
 
-    # Produites uniquement par le moteur d'éligibilité, jamais saisies à la main.
+    # Produites uniquement par le moteur d'éligibilité, jamais saisies à la main ni supprimées :
+    # le verdict fonde le statut et reste la trace d'un éventuel recours (KAN-40, règle 1).
     def has_add_permission(self, request):
         return False
 
     def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
         return False
 
 

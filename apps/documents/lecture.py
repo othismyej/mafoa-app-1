@@ -92,6 +92,7 @@ MOTIFS = {
     ),
     "file_indisponible": _("File de traitement indisponible"),
     "lecture_interrompue": _("Lecture interrompue (délai dépassé)"),
+    "spontanee": _("Lecture des pièces non disponible pour une candidature spontanée."),
 }
 
 
@@ -226,9 +227,7 @@ def mettre_en_file(
 def lancer_pour_candidature(candidature: Candidature, *, force: bool, user) -> RapportMiseEnFile:
     """Bouton « Lire les pièces » / « Relire » de la fiche (règle 17)."""
     if candidature.est_spontanee:
-        raise LectureIndisponible(
-            "spontanee", _("Lecture des pièces non disponible pour une candidature spontanée.")
-        )
+        raise LectureIndisponible("spontanee", MOTIFS["spontanee"])
     # Pièces courantes seulement (KAN-46, règle 49) : une version remplacée n'est pas relue.
     pieces = list(candidature.pieces.filter(type__in=TYPES_LUS).courantes().order_by("type", "id"))
     return mettre_en_file(pieces, force=force, user=user)
@@ -803,6 +802,10 @@ def executer_lecture(extraction_id: int, *, client: AIClient | None = None) -> E
     piece = extraction.piece
     resultat: Extraction | None = extraction
     try:
+        if piece.candidature.est_spontanee:
+            # Défense en profondeur (KAN-40, règle 9 ; KAN-41, Q3) : aucune pièce d'une
+            # spontanée n'est envoyée à l'IA, quel que soit le chemin de mise en file.
+            raise _ignoree("spontanee")
         if piece.type not in SCHEMAS:
             raise _ignoree("format_non_lu", "type de pièce non lu")
         prompt = prompt_pour(piece.type)
@@ -881,6 +884,8 @@ def executer_lecture(extraction_id: int, *, client: AIClient | None = None) -> E
         logger.warning("Extraction #%s close pendant la lecture : résultat ignoré", extraction.pk)
         return None
     _journaliser(extraction, piece)
+    if extraction.code == "spontanee":  # rien n'a été lu : ni éligibilité ni détection
+        return extraction
     _reevaluer_si_termine(piece.candidature_id)
     _signaler_detection(extraction, piece)
     _reprendre_adequation(piece.candidature_id)

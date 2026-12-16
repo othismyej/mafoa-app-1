@@ -45,6 +45,8 @@
     {% empty %}<p class="hint">{% translate "Aucun pays renseigné." %}</p>
     {% endfor %}
     </div>
+    {# KAN-40, règles 12 et 13 : préférence de mobilité, jamais un critère d’élimination. #}
+    <p class="hint mt-1.5" data-aide-mobilite>{% translate "Préférence de mobilité déclarée par le candidat : jamais un motif d’écartement." %}</p>
   </fieldset>
   <fieldset data-filtre="periode">
     <legend class="field-legend">{% translate "Période de candidature" %}</legend>

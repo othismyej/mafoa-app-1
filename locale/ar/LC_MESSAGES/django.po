@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-16 22:21+0000\n"
+"POT-Creation-Date: 2026-12-16 22:43+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -456,7 +456,7 @@ msgstr ""
 msgid "Lecture interrompue (délai dépassé)"
 msgstr ""
 
-#: apps/documents/lecture.py:230
+#: apps/documents/lecture.py:95
 msgid "Lecture des pièces non disponible pour une candidature spontanée."
 msgstr ""
 
@@ -997,167 +997,167 @@ msgid ""
 "de la candidature. La décision reste humaine et motivée."
 msgstr ""
 
-#: apps/evaluation/notation.py:132
+#: apps/evaluation/notation.py:133
 msgid ""
 "La notation sur grille ne concerne que les candidatures à un poste de "
 "concours."
 msgstr ""
 
-#: apps/evaluation/notation.py:135
+#: apps/evaluation/notation.py:136
 msgid "Notation IA indisponible : service non configuré."
 msgstr ""
 
-#: apps/evaluation/notation.py:136
+#: apps/evaluation/notation.py:137
 msgid "Une notation est déjà en cours pour cette candidature."
 msgstr ""
 
-#: apps/evaluation/notation.py:141 templates/evaluation/_note_grille.html:39
+#: apps/evaluation/notation.py:142 templates/evaluation/_note_grille.html:39
 msgid ""
 "La note actuelle est à jour ; une nouvelle notation sera créée et remplacera "
 "l’affichage."
 msgstr ""
 
-#: apps/evaluation/notation.py:148
+#: apps/evaluation/notation.py:149
 msgid "Candidature retirée du site"
 msgstr ""
 
-#: apps/evaluation/notation.py:149
+#: apps/evaluation/notation.py:150
 msgid "Aucune grille active pour ce poste"
 msgstr ""
 
-#: apps/evaluation/notation.py:150
+#: apps/evaluation/notation.py:151
 msgid "Candidature non éligible ou rejetée : notation non proposée"
 msgstr ""
 
-#: apps/evaluation/notation.py:151
+#: apps/evaluation/notation.py:152
 msgid "Éligibilité non vérifiée"
 msgstr ""
 
-#: apps/evaluation/notation.py:153
+#: apps/evaluation/notation.py:154
 msgid "Classée non éligible par le moteur : statuez d’abord sur l’éligibilité"
 msgstr ""
 
-#: apps/evaluation/notation.py:156
+#: apps/evaluation/notation.py:157
 msgid ""
 "Le concours est terminé : les notations et corrections sont en lecture seule."
 msgstr ""
 
-#: apps/evaluation/notation.py:162
+#: apps/evaluation/notation.py:163
 msgid "pages numérisées non lues"
 msgstr ""
 
-#: apps/evaluation/notation.py:163
+#: apps/evaluation/notation.py:164
 msgid "document numérisé sans données lues"
 msgstr ""
 
-#: apps/evaluation/notation.py:164
+#: apps/evaluation/notation.py:165
 msgid "lecture en échec"
 msgstr ""
 
-#: apps/evaluation/notation.py:165
+#: apps/evaluation/notation.py:166
 msgid "lecture ignorée"
 msgstr ""
 
-#: apps/evaluation/notation.py:166
+#: apps/evaluation/notation.py:167
 msgid "Délai dépassé : la notation n’a pas abouti ; vous pouvez la relancer."
 msgstr ""
 
-#: apps/evaluation/notation.py:168
+#: apps/evaluation/notation.py:169
 msgid ""
 "Résultat écarté par le contrôle de conformité. Relancez la notation ; si le "
 "problème persiste, signalez-le à un administrateur."
 msgstr ""
 
-#: apps/evaluation/notation.py:172
+#: apps/evaluation/notation.py:173
 msgid ""
 "Dossier trop volumineux pour la notation automatique : notez manuellement."
 msgstr ""
 
-#: apps/evaluation/notation.py:174
+#: apps/evaluation/notation.py:175
 msgid "File de traitement indisponible : relancez la notation."
 msgstr ""
 
-#: apps/evaluation/notation.py:176
+#: apps/evaluation/notation.py:177
 msgid ""
 "La notation n’a pas abouti à la suite d’une erreur interne : vous pouvez la "
 "relancer."
 msgstr ""
 
-#: apps/evaluation/notation.py:179
+#: apps/evaluation/notation.py:180
 msgid ""
 "La personne qui a lancé la notation n’y est plus autorisée : relancez-la."
 msgstr ""
 
-#: apps/evaluation/notation.py:181
+#: apps/evaluation/notation.py:182
 msgid "Grille non conforme : corrigez la grille avant de noter."
 msgstr ""
 
-#: apps/evaluation/notation.py:182
+#: apps/evaluation/notation.py:183
 msgid "Le concours est terminé : la notation n’a pas été exécutée."
 msgstr ""
 
-#: apps/evaluation/notation.py:184
+#: apps/evaluation/notation.py:185
 msgid ""
 "La candidature ne remplit plus les conditions de notation (statut, "
 "éligibilité ou grille) : la notation n’a pas été exécutée."
 msgstr ""
 
-#: apps/evaluation/notation.py:191
+#: apps/evaluation/notation.py:192
 msgid ""
 "Contenu suspect dans le dossier (instructions adressées à l’IA) : les notes "
 "proposées sont à vérifier."
 msgstr ""
 
-#: apps/evaluation/notation.py:195
+#: apps/evaluation/notation.py:196
 msgid ""
 "Note non calculable : aucun document lisible ni aucune donnée déclarée utile "
 "aux critères."
 msgstr ""
 
-#: apps/evaluation/notation.py:200
+#: apps/evaluation/notation.py:201
 msgid "déclaratif (données déclarées seules)"
 msgstr ""
 
-#: apps/evaluation/notation.py:201
+#: apps/evaluation/notation.py:202
 msgid "Lecture peu fiable : vérifiez la pièce dans la visionneuse"
 msgstr ""
 
-#: apps/evaluation/notation.py:961
+#: apps/evaluation/notation.py:969
 #, python-format
 msgid ""
 "Grille non conforme : corrigez le critère « %(libelle)s » avant de noter."
 msgstr ""
 
-#: apps/evaluation/notation.py:1472 apps/evaluation/notation.py:1482
+#: apps/evaluation/notation.py:1480 apps/evaluation/notation.py:1490
 #, python-format
 msgid "Saisissez une note entre 0 et %(max)s, avec 2 décimales au plus."
 msgstr ""
 
-#: apps/evaluation/notation.py:1478
+#: apps/evaluation/notation.py:1486
 msgid "Note invalide."
 msgstr ""
 
-#: apps/evaluation/notation.py:1502
+#: apps/evaluation/notation.py:1510
 #, python-format
 msgid "Le motif est obligatoire (%(min)d à %(max)d caractères)."
 msgstr ""
 
-#: apps/evaluation/notation.py:1553
+#: apps/evaluation/notation.py:1561
 msgid ""
 "Seule la notation courante (terminée) peut être corrigée : une notation "
 "antérieure, échouée ou écartée ne se corrige pas."
 msgstr ""
 
-#: apps/evaluation/notation.py:1564
+#: apps/evaluation/notation.py:1572
 msgid "Critère inconnu pour cette notation."
 msgstr ""
 
-#: apps/evaluation/notation.py:1579
+#: apps/evaluation/notation.py:1587
 msgid ""
 "Une autre correction a été enregistrée entre-temps : vérifiez la note à jour."
 msgstr ""
 
-#: apps/evaluation/notation.py:1585
+#: apps/evaluation/notation.py:1593
 msgid "Aucune modification."
 msgstr ""
 
@@ -1843,7 +1843,7 @@ msgid "Conservée au vivier"
 msgstr ""
 
 #: apps/recruitment/models.py:617
-#: templates/recruitment/_fiche_spontanee.html:65
+#: templates/recruitment/_fiche_spontanee.html:67
 #: templates/recruitment/candidature_detail.html:33
 msgid "Candidature spontanée"
 msgstr ""
@@ -1914,7 +1914,7 @@ msgid "Pays de recherche"
 msgstr ""
 
 #: apps/recruitment/spontanee_views.py:32
-#: templates/recruitment/_spontanees_filtres.html:61
+#: templates/recruitment/_spontanees_filtres.html:63
 #: templates/recruitment/candidature_detail.html:205
 msgid "Pièces"
 msgstr ""
@@ -1934,7 +1934,7 @@ msgstr ""
 #: apps/recruitment/spontanee_views.py:34 apps/recruitment/views.py:148
 #: templates/recruitment/_anomalies.html:5
 #: templates/recruitment/_candidatures_filtres.html:32
-#: templates/recruitment/_spontanees_filtres.html:69
+#: templates/recruitment/_spontanees_filtres.html:71
 #: templates/recruitment/candidature_detail.html:41
 msgid "Anomalies"
 msgstr ""
@@ -2458,7 +2458,7 @@ msgstr ""
 #: templates/audit/journal_liste.html:62
 #: templates/recruitment/_candidatures_filtres.html:55
 #: templates/recruitment/_candidatures_resultats.html:72
-#: templates/recruitment/_spontanees_filtres.html:84
+#: templates/recruitment/_spontanees_filtres.html:86
 #: templates/recruitment/_spontanees_resultats.html:71
 #: templates/recruitment/offres_liste.html:25
 #: templates/recruitment/offres_liste.html:34
@@ -2560,7 +2560,7 @@ msgid "Période"
 msgstr ""
 
 #: templates/audit/journal_liste.html:18
-#: templates/recruitment/_spontanees_filtres.html:52
+#: templates/recruitment/_spontanees_filtres.html:54
 msgid "Du"
 msgstr ""
 
@@ -2590,7 +2590,7 @@ msgstr ""
 
 #: templates/audit/journal_liste.html:61
 #: templates/recruitment/_candidatures_filtres.html:54
-#: templates/recruitment/_spontanees_filtres.html:83
+#: templates/recruitment/_spontanees_filtres.html:85
 #: templates/recruitment/offres_liste.html:24
 msgid "Filtrer"
 msgstr ""
@@ -3780,7 +3780,7 @@ msgid "Au moins 2 caractères"
 msgstr ""
 
 #: templates/recruitment/_candidatures_filtres.html:48
-#: templates/recruitment/_spontanees_filtres.html:77
+#: templates/recruitment/_spontanees_filtres.html:79
 msgid "Lignes par page"
 msgstr ""
 
@@ -4054,37 +4054,43 @@ msgid "Non renseigné (non recueilli par le site)"
 msgstr ""
 
 #: templates/recruitment/_fiche_spontanee.html:40
+msgid ""
+"Pays de recherche et lieu souhaité : préférence de mobilité déclarée par le "
+"candidat, jamais un motif d’écartement."
+msgstr ""
+
+#: templates/recruitment/_fiche_spontanee.html:42
 msgid "À propos"
 msgstr ""
 
-#: templates/recruitment/_fiche_spontanee.html:43
+#: templates/recruitment/_fiche_spontanee.html:45
 msgid "(tronqué)"
 msgstr ""
 
-#: templates/recruitment/_fiche_spontanee.html:47
+#: templates/recruitment/_fiche_spontanee.html:49
 msgid ""
 "Le consentement du candidat à la conservation dans le vivier n’est pas "
 "établi. La durée de conservation applicable sera revue par la politique de "
 "purge (loi 09-08)."
 msgstr ""
 
-#: templates/recruitment/_fiche_spontanee.html:49
+#: templates/recruitment/_fiche_spontanee.html:51
 #, python-format
 msgid ""
 "Durée de conservation : %(n)s mois à compter de la candidature ou de sa "
 "dernière mise à jour sur le site (paramètre)."
 msgstr ""
 
-#: templates/recruitment/_fiche_spontanee.html:55
+#: templates/recruitment/_fiche_spontanee.html:57
 msgid "Autres candidatures de ce candidat"
 msgstr ""
 
-#: templates/recruitment/_fiche_spontanee.html:56
+#: templates/recruitment/_fiche_spontanee.html:58
 #, python-format
 msgid "%(n)s plus récentes affichées sur %(total)s"
 msgstr ""
 
-#: templates/recruitment/_fiche_spontanee.html:56
+#: templates/recruitment/_fiche_spontanee.html:58
 #, python-format
 msgid "%(n)s candidature"
 msgid_plural "%(n)s candidatures"
@@ -4095,7 +4101,7 @@ msgstr[3] ""
 msgstr[4] ""
 msgstr[5] ""
 
-#: templates/recruitment/_fiche_spontanee.html:73
+#: templates/recruitment/_fiche_spontanee.html:75
 msgid "Aucune autre candidature"
 msgstr ""
 
@@ -4597,11 +4603,17 @@ msgstr ""
 msgid "Aucun pays renseigné."
 msgstr ""
 
-#: templates/recruitment/_spontanees_filtres.html:50
+#: templates/recruitment/_spontanees_filtres.html:49
+msgid ""
+"Préférence de mobilité déclarée par le candidat : jamais un motif "
+"d’écartement."
+msgstr ""
+
+#: templates/recruitment/_spontanees_filtres.html:52
 msgid "Période de candidature"
 msgstr ""
 
-#: templates/recruitment/_spontanees_filtres.html:55
+#: templates/recruitment/_spontanees_filtres.html:57
 msgid "Au (inclus)"
 msgstr ""
 
