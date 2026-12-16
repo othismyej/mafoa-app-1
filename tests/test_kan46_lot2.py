@@ -494,6 +494,23 @@ def test_ca42_snapshot_illisible_et_erreur_inattendue():
     assert list(Candidature.objects.values_list("source_id", flat=True)) == [CA_2]
 
 
+def test_ca43_empreinte_suit_les_ids_de_secteur_et_fonction():
+    """Un changement d'id de secteur ou de fonction (snapshot) change l'empreinte source ; un
+    libellé de référentiel renommé ne la change pas."""
+    snapshot = {
+        "current_sector": 7,
+        "current_function": 3,
+        "work_experiences": [{"company": "Société fictive", "sector": 7, "function": 3}],
+    }
+    base = correspondance.preparer_candidature({}, snapshot, REFS)[1]
+    for cle in ("current_sector", "current_function"):
+        assert correspondance.preparer_candidature({}, {**snapshot, cle: 8}, REFS)[1] != base
+    exp = {**snapshot, "work_experiences": [{"company": "Société fictive", "sector": 8}]}
+    assert correspondance.preparer_candidature({}, exp, REFS)[1] != base
+    renomme = {("secteur", 7): "Eau potable", ("fonction", 3): "Ingénieur"}
+    assert correspondance.preparer_candidature({}, snapshot, renomme)[1] == base
+
+
 def _specialite(valeur):
     return {"formation": [{"intitule": "Master", "niveau": "Bac+5", "specialite": valeur}]}
 

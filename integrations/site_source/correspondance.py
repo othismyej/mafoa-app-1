@@ -345,13 +345,29 @@ def champs_filtres(champs) -> dict:
     return {k: champs.get(k) for k in CHAMPS_CANDIDATURE if champs.get(k) not in (None, "")}
 
 
+class _IdsBruts(dict):
+    """« Référentiel » de l'empreinte : un id de secteur ou de fonction est rendu tel quel
+    (``#7``). L'empreinte dépend ainsi des ids saisis par le candidat (un changement de secteur
+    est une modification), pas des libellés du référentiel (un libellé renommé au site n'est pas
+    une modification du dossier)."""
+
+    def __bool__(self) -> bool:
+        return True
+
+    def get(self, cle, defaut=None):
+        return f"#{cle[1]}"
+
+
+_IDS_BRUTS = _IdsBruts()
+
+
 def empreinte_source(champs, snapshot, nom_fichier_documents: str = "") -> str:
     """Empreinte SHA-256 des champs sources (règle 46) : champs du diplôme, snapshot **filtré**
     (une clé hors liste d'autorisation ne change pas l'empreinte) et nom du fichier
     « Documents » (le nom n'est jamais conservé, seule l'empreinte l'est)."""
     contenu = {
         "champs": champs_filtres(champs),
-        "snapshot": construire_donnees_declarees(None, snapshot),
+        "snapshot": construire_donnees_declarees(None, snapshot, _IDS_BRUTS),
         "documents": nom_fichier_documents or "",
     }
     brut = json.dumps(contenu, sort_keys=True, default=str, ensure_ascii=False)
