@@ -905,6 +905,56 @@ simulés ; `dir1` (direction, TOTP), `admin1`, `cons1` (consultant).
 
 Chaque lot laisse `main` cohérent : CI verte, fixtures et tests alignés sur le lot.
 
+### Notes d'implémentation du lot 3 (2026-12-16)
+
+Choix faits à l'implémentation, dans l'esprit des propositions par défaut :
+
+- **Marques** : `Candidature.absente_du_site_le` + `motif_absence` (`supprimee`,
+  `compte_supprime`, `compte_desactive`) ; `Candidature.hors_perimetre_le` +
+  `motif_hors_perimetre` (`a_postule`, `cv_retire`) ; `Candidat.compte_absent_le` et
+  `Candidat.compte_desactive_le` (date plutôt qu'un booléen, pour la traçabilité KAN-31) ;
+  migration `recruitment.0009` (réversible, ajouts seulement).
+- **Sortie `a_postule`** détectée à **chaque** synchronisation (le dépôt d'une candidature est un
+  fait positif, même en incrémental) ; une spontanée sortie pour CV retiré dont le compte postule
+  ensuite passe au motif définitif `a_postule`. `cv_retire` et les absences ne sont constatés
+  qu'en synchronisation complète (`list_identifiants`).
+- **Garde-fou** (règle 71) : évalué **par type** (candidatures, candidats, pièces) sur les
+  **nouvelles** marques seulement ; une marque déjà posée qui change de motif ne compte pas ;
+  `--forcer-disparitions` passe outre aussi le cas « ensemble vide » ; seuil invalide refusé au
+  démarrage (`site_source.E001`).
+- **Pièces** : les pièces d'une spontanée figée (`a_postule`) et les anciennes pièces séparées
+  (`-ancien-`, déjà marquées au lot 2) sont exclues de la comparaison.
+- **Profil spontané modifié** : met à jour les détails et la date de conservation (règle 63) sans
+  créer d'anomalie `dossier_modifie_source` (réservée aux candidatures, règle 46).
+- **Décisions en lot (KAN-15)** : une candidature absente apparaît dans le récapitulatif comme
+  avertissement « Absentes du site » à inclure ou exclure (même mécanisme que l'anomalie haute) ;
+  un refus `hors_perimetre` est compté comme transition impossible.
+- **Fixture** : paramètre `FixtureSource(cycle_de_vie=True)` pour la seconde synchronisation ;
+  seuls les comptes ayant une candidature importable sont listés par `list_candidats()`.
+- **Spontanée sur la fiche d'une candidature** de concours ou d'offre : encart « dossier de
+  candidature spontanée » avec lien (règle 56), la section « Autres candidatures » restant propre
+  à la fiche spontanée (KAN-39 CA42).
+
+Corrections après relecture de conformité (PR #28) :
+
+- **Forçage** : `sync_site --forcer-disparitions` exige `--acteur <e-mail>` (utilisateur actif
+  admin ou direction, refus sinon) ; `--motif` facultatif ; l'auteur est l'`actor` de l'entrée
+  `sync` et des marques, le motif est dans ses métadonnées (`motif_forcage`).
+- **Sorties « CV retiré »** soumises au garde-fou : contrôle propre aux spontanées
+  (`spontanees_cv_retire`), sur leur effectif dans le périmètre, même seuil ; aucun `CP-`
+  présent alors que des spontanées sont importées : toujours suspendu. En dessous de 10
+  spontanées, seule la règle de l'ensemble vide s'applique (une proportion n'a pas de sens sur
+  quelques dossiers).
+- **Lots** : seuls les avertissements montrés à la préparation sont confirmés ; un avertissement
+  apparu depuis (ex. candidature devenue absente) fait échouer la décision (`nouvel_avertissement`).
+- **Base du site** : `execute_wrapper` sur l'alias `site` (SELECT et WITH … SELECT seulement) ;
+  liste blanche des clés Spaces branchée dans le chemin commun `base.lire_piece`.
+- **Synchronisation incrémentale** : une candidature d'un compte déjà importé dont le profil n'a
+  pas changé se rattache au `Candidat` existant (le compte n'est pas dans le lot incrémental).
+- **Présence non vérifiée** : `Candidature.presence_verifiee_le` (migration
+  `recruitment.0010`, réversible) ; sans `list_identifiants()`, l'export affiche « Non vérifiée »
+  et le filtre « Présentes sur le site » ne les compte pas (option « Présence non vérifiée »).
+
 ## Impacts sur les stories livrées
 
 | Story | Impact | Lot |

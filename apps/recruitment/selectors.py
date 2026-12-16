@@ -208,7 +208,11 @@ def tableau_de_bord() -> TableauDeBord:
     candidatures = Candidature.objects.aggregate(
         concours=Count("id", filter=Q(poste_concours__isnull=False)),
         offres=Count("id", filter=Q(offre__isnull=False)),
-        spontanees=Count("id", filter=Q(type=Candidature.Type.SPONTANEE)),
+        # Spontanées figées hors du compte (KAN-46, règle 56).
+        spontanees=Count(
+            "id",
+            filter=Q(type=Candidature.Type.SPONTANEE, hors_perimetre_le__isnull=True),
+        ),
         a_verifier=Count("id", filter=Q(statut=A_VERIFIER)),
     )
     return TableauDeBord(

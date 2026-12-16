@@ -9,9 +9,13 @@ Cas volontairement piégés pour tester le traitement :
 - dates manquantes ou incohérentes ;
 - pièces manquantes (pas de diplôme, pas d'attestation) ;
 - doublons de candidats (même personne, deux comptes) et pièce identique partagée ;
-- candidatures spontanées (KAN-39) : 6 dossiers sans poste ni offre, ajoutés après
-  les données existantes, sans aucun tirage aléatoire (les candidatures, pièces et empreintes
-  existantes sont identiques pour une même graine).
+- profils CVthèque (KAN-46, lot 3, règle 54) : six profils ajoutés après les données
+  existantes, sans aucun tirage aléatoire ; seuls ceux au nom complet non vide, avec CV et dont
+  le compte n'a jamais postulé sont des candidatures spontanées (``CP-``) ; un profil sans CV,
+  un compte ayant postulé et un profil au nom vide ne le sont pas ;
+- cycle de vie (``cycle_de_vie=True``, seconde synchronisation) : une candidature à une offre
+  supprimée, un compte désactivé, un compte supprimé, un profil qui postule à une offre, un
+  profil dont le CV est retiré ; ``list_identifiants()`` rend les identifiants présents.
 
 Identifiants (KAN-46, règles 1 et 3) : les données sont générées avec les anciens identifiants
 fictifs (``C-NORD-2026``, ``A-0012``…) puis converties au format du site par la fonction pure
@@ -63,13 +67,13 @@ from .dto import (
     CandidatureDTO,
     ConcoursDTO,
     EtapeDTO,
+    IdentifiantsSource,
     OffreEmploiDTO,
     OrganisationDTO,
     PieceDTO,
     PosteConcoursDTO,
     PublicationDTO,
     ReferentielDTO,
-    SouhaitsDTO,
 )
 
 PRENOMS_F = [
@@ -394,9 +398,12 @@ OFFRES_DEF = [
     },
 ]
 
-# Candidatures spontanées fictives (KAN-39, règle 19). Dates fixes, aucun aléa. « candidat » :
-# (nom, prénom, sexe, naissance, ville, région) d'un nouveau candidat, ou None pour le candidat
-# existant ayant une candidature de concours ; « meme_que » : seconde candidature d'un candidat.
+# Profils CVthèque fictifs (KAN-46, lot 3, règle 54 ; remplacent les candidatures spontanées S1
+# à S6 de KAN-39). Dates fixes, aucun aléa. « candidat » : (nom, prénom, sexe, naissance, ville,
+# région) d'un nouveau compte, ou None pour un compte existant ayant postulé à un concours ;
+# « meme_que » (ancienne fixture seulement) : second dossier du même compte. « pieces » : pièces
+# séparées de l'**ancienne** fixture (``identifiants_herites``). « profil » : situation actuelle
+# au format du site (ids de référentiel, codes), « cv » : CV présent sur le profil.
 _FORMATION_SP = {
     "intitule": "Master en Génie de l'eau",
     "niveau": "Bac+5",
@@ -406,22 +413,26 @@ _FORMATION_SP = {
 }
 SPONTANEES_DEF = [
     {
+        # P1 : CV, n'a jamais postulé → candidature spontanée.
         "id": "SP-0001",
         "candidat": ("Hamdi", "Salma", "F", date(1994, 3, 14), "Agadir", "Souss-Massa"),
         "date": datetime(2026, 11, 2, 10, 0, tzinfo=UTC),
-        "souhaits": SouhaitsDTO(
-            fonction_souhaitee="Ingénieur",
-            secteur_souhaite="Eau et assainissement",
-            lieu_souhaite="Agadir",
-            disponibilite="Immédiate",
-            message="Ingénieure hydraulicienne, je souhaite rejoindre un projet d'eau potable "
-            "dans la région (message fictif).",
-            consentement_vivier=True,
-            consentement_le=datetime(2026, 11, 2, 10, 0, tzinfo=UTC),
-        ),
+        "maj": datetime(2026, 11, 20, 8, 0, tzinfo=UTC),
+        "cv": True,
+        "profil": {
+            "current_job_title": "Ingénieure hydraulicienne",
+            "current_function": "Ingénieur",
+            "current_sector": "Eau et assainissement",
+            "job_search_country": "Maroc",
+            "education_level": "Bac+5",
+            "experience_level": "5-10",
+            "bio": "Ingénieure hydraulicienne, je souhaite rejoindre un projet d'eau potable "
+            "dans la région (texte fictif).",
+        },
         "pieces": ("cv", "lettre"),
     },
     {
+        # P1 bis : CV, n'a jamais postulé ; postule à une offre au cycle de vie (règle 56).
         "id": "SP-0002",
         "candidat": (
             "Lamrani",
@@ -432,48 +443,81 @@ SPONTANEES_DEF = [
             "Tanger-Tétouan-Al Hoceima",
         ),
         "date": datetime(2026, 10, 15, 9, 0, tzinfo=UTC),
-        "souhaits": SouhaitsDTO(
-            fonction_souhaitee="Technicien",
-            secteur_souhaite="Électricité",
-            lieu_souhaite="Tanger",
-            disponibilite="Préavis d'un mois",
-            consentement_vivier=False,
-        ),
+        "maj": datetime(2026, 10, 15, 9, 0, tzinfo=UTC),
+        "cv": True,
+        "postule_au_cycle": "J-1005",
+        "profil": {
+            "current_job_title": "Technicien de maintenance",
+            "current_function": "Technicien",
+            "current_sector": "Électricité",
+            "job_search_country": "Maroc",
+            "education_level": "Bac+2",
+            "experience_level": "3-5",
+            "bio": None,
+        },
         "pieces": ("cv",),
     },
     {
+        # P1 ter : famille de métiers (aucune fonction), pays de recherche étranger ; CV retiré
+        # au cycle de vie (règle 57).
         "id": "SP-0003",
         "candidat": ("Saidi", "Rim", "F", date(1987, 11, 23), "Casablanca", "Casablanca-Settat"),
         "date": datetime(2026, 9, 1, 14, 0, tzinfo=UTC),
-        "souhaits": SouhaitsDTO(
-            fonction_souhaitee="responsable",
-            secteur_souhaite="Finance / Comptabilité",
-            lieu_souhaite="Casablanca",
-        ),
+        "maj": datetime(2026, 9, 1, 14, 0, tzinfo=UTC),
+        "cv": True,
+        "cv_retire_au_cycle": True,
+        "profil": {
+            "current_job_title": "Acheteuse",
+            "current_function": "Achats / Supply Chain",
+            "current_sector": "Finance / Comptabilité",
+            "job_search_country": "France",
+            "education_level": "Plus Bac+5",
+            "experience_level": ">10",
+            "bio": "",
+        },
         "pieces": ("cv", "lettre"),
     },
     {
+        # P2 : profil sans CV, jamais postulé → jamais importé.
         "id": "SP-0004",
         "candidat": ("Ouali", "Omar", "M", date(1998, 5, 9), "Fès", "Fès-Meknès"),
         "date": datetime(2026, 11, 20, 8, 30, tzinfo=UTC),
-        "souhaits": None,  # aucun souhait, consentement inconnu
+        "maj": datetime(2026, 11, 20, 8, 30, tzinfo=UTC),
+        "cv": False,
+        "profil": {},
         "pieces": ("cv", "lettre"),
     },
     {
+        # P3 : compte existant, avec CV, ayant postulé à un concours → jamais importé.
         "id": "SP-0005",
-        "candidat": None,  # candidat existant, ayant aussi une candidature de concours
+        "candidat": None,
         "date": datetime(2026, 11, 10, 16, 0, tzinfo=UTC),
-        "souhaits": SouhaitsDTO(fonction_souhaitee="Data scientist", lieu_souhaite="Agadir"),
-        "pieces": ("lettre",),  # sans CV
+        "maj": datetime(2026, 11, 10, 16, 0, tzinfo=UTC),
+        "cv": True,
+        "profil": {},
+        "pieces": ("lettre",),
     },
     {
+        # Profil au nom complet vide, avec CV, jamais postulé → jamais importé. Ancienne
+        # fixture : second dossier spontané de S1.
         "id": "SP-0006",
-        "meme_que": "SP-0001",  # seconde candidature spontanée, plus ancienne
+        "meme_que": "SP-0001",
+        "candidat": ("", "", "F", date(1999, 1, 9), "Rabat", "Rabat-Salé-Kénitra"),
         "date": datetime(2026, 6, 1, 9, 0, tzinfo=UTC),
-        "souhaits": SouhaitsDTO(fonction_souhaitee="Chef de service"),
+        "maj": datetime(2026, 6, 1, 9, 0, tzinfo=UTC),
+        "cv": True,
+        "profil": {},
         "pieces": ("cv", "lettre"),
     },
 ]
+
+#: Cycle de vie (``cycle_de_vie=True``, seconde synchronisation, règles 56, 57 et 67) : une
+#: candidature à une offre supprimée, un compte désactivé, un compte supprimé.
+CANDIDATURE_SUPPRIMEE = "A-9002"
+COMPTE_DESACTIVE = "U-0002"
+COMPTE_SUPPRIME = "U-0004"
+#: Décalage des identifiants de profil des comptes hors spontanées (fictifs).
+DECALAGE_PROFIL_COMPTE = 800000
 
 # Répartition des scénarios de candidats (le reste est éligible).
 SCENARIOS = [
@@ -541,6 +585,9 @@ def _fonction_site(valeur: str, libelle: str = "") -> tuple[str, int | None]:
     return libelle, FONCTIONS_SITE.get(libelle)
 
 
+SCHEMA_FIXTURE = "fixture://"
+
+
 class FixtureSource(SiteSource):
     name = "fixture"
 
@@ -551,11 +598,16 @@ class FixtureSource(SiteSource):
         *,
         identifiants_herites: bool = False,
         seconde_synchronisation: bool = False,
+        cycle_de_vie: bool = False,
     ):
         self.seed = seed
         self.nb_candidats = nb_candidats
         self.identifiants_herites = identifiants_herites
         self.seconde_synchronisation = seconde_synchronisation
+        #: Seconde synchronisation « cycle de vie » (KAN-46, lot 3) : une candidature à une offre
+        #: supprimée, un compte désactivé, un compte supprimé, un profil CVthèque qui postule à
+        #: une offre, un profil dont le CV est retiré.
+        self.cycle_de_vie = cycle_de_vie
 
     # --- Identifiants (KAN-46, règle 3) ---------------------------------------
     def _id(self, ancien: str | None, *, type_candidature: str | None = None) -> str | None:
@@ -841,28 +893,33 @@ class FixtureSource(SiteSource):
             rng, dup2, ("poste", postes[-1]), "eligible", candidatures, self.nb_candidats + 2
         )
 
-        # Candidatures spontanées (KAN-39) : après tout le reste, sans tirage aléatoire.
+        # Profils CVthèque (KAN-46, lot 3) : après tout le reste, sans tirage aléatoire.
         existant = next(a.compte for a in candidatures if a.poste is not None)
         par_candidature: dict[str, _Compte] = {}
         spontanees = []
+        self._profils_spontanes: dict[str, str] = {}  # compte → ancien identifiant SP-
         for k, spec in enumerate(SPONTANEES_DEF):
-            if spec.get("meme_que"):
+            if spec.get("meme_que") and self.identifiants_herites:
                 cand = par_candidature[spec["meme_que"]]
             elif spec["candidat"] is None:
                 cand = existant
             else:
                 nom, prenom, sexe, naissance, ville, region = spec["candidat"]
                 idx = self.nb_candidats + 3 + k
+                local = f"{_slug(prenom)}.{_slug(nom)}" if nom else "profil.vide"
                 cand = add_candidat(
                     idx,
                     nom,
                     prenom,
                     sexe,
                     naissance,
-                    f"{_slug(prenom)}.{_slug(nom)}.sp{idx}@example.org",
+                    f"{local}.sp{idx}@example.org",
                     f"06 00 90 {10 + k:02d} {idx % 100:02d}",
                     (ville, region),
                 )
+                if not nom:
+                    cand.nom_complet = ""  # profil au nom complet vide (règle 54)
+                self._profils_spontanes[cand.source_id] = spec["id"]
             par_candidature[spec["id"]] = cand
             spontanees.append((spec, cand))
 
@@ -883,10 +940,55 @@ class FixtureSource(SiteSource):
             self._add_application(
                 rng2, app.compte, ("offre", OFFRES_DEF[2]), "eligible", candidatures, 9002
             )
+            if self.cycle_de_vie:
+                # Lot 3 : un profil CVthèque postule à une offre (sortie du périmètre, règle 56).
+                rng3 = random.Random(self.seed + 2)
+                for spec, cand in spontanees:
+                    if spec.get("postule_au_cycle"):
+                        offre = next(o for o in OFFRES_DEF if o["id"] == spec["postule_au_cycle"])
+                        self._add_application(
+                            rng3, cand, ("offre", offre), "eligible", candidatures, 9003
+                        )
 
         for spec, cand in spontanees:
-            self._add_spontanee(spec, cand, candidatures)
+            if self.identifiants_herites or spec["candidat"] is not None:
+                self._add_spontanee(spec, cand, candidatures)
         return candidatures
+
+    def _visibles(self) -> list[_Application]:
+        """Candidatures présentes au site pour cette lecture : sans les candidatures supprimées
+        ni celles des comptes supprimés (cycle de vie) ; spontanées limitées au périmètre de la
+        règle 54 (nom complet, CV, compte n'ayant jamais postulé au site)."""
+        apps = self._dataset
+        if self.identifiants_herites:
+            return apps
+        supprimees = set()
+        if self.cycle_de_vie:
+            supprimees = {
+                id(a)
+                for a in apps
+                if a.ancien_id == CANDIDATURE_SUPPRIMEE or a.compte.source_id == COMPTE_SUPPRIME
+            }
+        presentes = [a for a in apps if id(a) not in supprimees]
+        ont_postule = {a.compte.source_id for a in presentes if a.type != "spontanee"}
+        return [
+            a
+            for a in presentes
+            if a.type != "spontanee"
+            or correspondance.profil_dans_le_perimetre(
+                self._profil_spontanee(a), a.compte.source_id in ont_postule
+            )
+        ]
+
+    def _a_un_cv(self, spec: dict) -> bool:
+        return bool(spec.get("cv")) and not (self.cycle_de_vie and spec.get("cv_retire_au_cycle"))
+
+    def _id_profil(self, compte: _Compte) -> str:
+        """Identifiant fictif du profil CVthèque d'un compte (``CP-``)."""
+        ancien = self._profils_spontanes.get(compte.source_id)
+        if ancien:
+            return identifiants.identifiant_fixture(ancien)
+        return f"CP-{DECALAGE_PROFIL_COMPTE + compte.idx}"
 
     # --- Profils, snapshots et pièces au format du site ---------------------
 
@@ -1093,8 +1195,8 @@ class FixtureSource(SiteSource):
             date=spec["date"],
             declared=declared,
             idx=0,
-            souhaits=spec["souhaits"],
             pieces_anciennes=tuple(spec["pieces"]),
+            spec=spec,
         )
         candidatures.append(app)
         for t in spec["pieces"]:
@@ -1261,8 +1363,13 @@ class FixtureSource(SiteSource):
 
     def list_candidats(self, since=None):
         self._dataset  # noqa: B018
+        # Comptes ayant au moins une candidature présente (un profil hors périmètre, sans
+        # candidature, n'est pas un candidat de l'application).
+        avec_dossier = {a.compte.source_id for a in self._visibles()}
         result = []
         for compte in self._comptes.values():
+            if compte.source_id not in avec_dossier:
+                continue
             if self.identifiants_herites:
                 # Ancienne fixture : nom et prénom séparés (fiables).
                 result.append(
@@ -1291,14 +1398,17 @@ class FixtureSource(SiteSource):
     def list_candidatures(self, since=None):
         refs = self._refs()
         result = []
-        for app in self._dataset:
+        for app in self._visibles():
             app.source_id = self._source_id(app)
+            profil = None
+            maj = None
             if self.identifiants_herites:
                 donnees, empreinte, refus = app.declared, "", ""
             elif app.type == "spontanee":
-                donnees, empreinte, refus = correspondance.preparer_candidature(
-                    None, self._profil_spontanee(app), refs
-                )
+                brut = self._profil_spontanee(app)
+                donnees, empreinte, refus = correspondance.preparer_candidature(None, brut, refs)
+                profil = correspondance.profil_cvtheque(brut, refs)
+                maj = app.spec["maj"]
             elif app.type == "concours":
                 nom = app.nom_dossier if app.poste.documents else ""
                 donnees, empreinte, refus = correspondance.preparer_candidature(
@@ -1318,7 +1428,8 @@ class FixtureSource(SiteSource):
                     offre_source_id=self._id(app.offre["id"]) if app.offre else None,
                     # Type explicite (KAN-39, règle 11) : jamais déduit côté source.
                     type=app.type,
-                    souhaits=app.souhaits,
+                    profil=profil,
+                    date_mise_a_jour=maj,
                     empreinte_source=empreinte,
                     refus=refus,
                 )
@@ -1326,16 +1437,21 @@ class FixtureSource(SiteSource):
         return result
 
     def _profil_spontanee(self, app: _Application) -> dict:
-        """Profil courant d'une candidature spontanée (codes et ids, comme au site)."""
+        """Profil CVthèque **brut** d'une candidature spontanée (ids de référentiel et codes,
+        comme au site ; clés sensibles présentes, jamais importées)."""
         f = app.declared["formation"][0]
         e = app.declared["experiences"][0]
+        spec = app.spec or {}
+        situation = dict(spec.get("profil") or {})
+        if "current_function" in situation:
+            situation["current_function"] = FONCTIONS_SITE.get(situation["current_function"])
+        if "current_sector" in situation:
+            situation["current_sector"] = SECTEURS.get(situation["current_sector"])
+        cv = self._cv(app.compte)[0] if self._a_un_cv(spec) else None
         return {
             **self._profil(app.compte, None),
-            "education_level": "Bac+5",
-            "experience_level": "5-10",
-            "current_job_title": e["poste"],
-            "current_function": FONCTIONS_SITE["Ingénieur"],
-            "current_sector": SECTEURS["Eau et assainissement"],
+            **situation,
+            "resume": cv,
             "educations": [
                 {
                     "institution": f["etablissement"],
@@ -1377,19 +1493,43 @@ class FixtureSource(SiteSource):
                 for t in app.pieces_anciennes
             ]
         result = []
-        for app in apps:
+        for app in self._visibles():
             app.source_id = self._source_id(app)
-            if app.type == "concours":
-                piece = self._piece_dossier(app)
-            elif app.type == "spontanee" and "cv" not in app.pieces_anciennes:
-                piece = None  # profil sans CV
-            else:
-                piece = self._piece_cv(app)
+            # Spontanée du périmètre : toujours un CV.
+            piece = self._piece_dossier(app) if app.type == "concours" else self._piece_cv(app)
             if piece is not None:
                 result.append(piece)
         return result
 
+    def list_identifiants(self):
+        """Identifiants présents (KAN-46, règle 65). L'ancienne fixture ne sait pas les lister."""
+        if self.identifiants_herites:
+            return None
+        candidatures = self.list_candidatures()
+        pieces = self.list_pieces()
+        supprime = COMPTE_SUPPRIME if self.cycle_de_vie else None
+        comptes = [c for sid, c in self._comptes.items() if sid != supprime]
+        return IdentifiantsSource(
+            candidatures=frozenset(a.source_id for a in candidatures),
+            profils=frozenset(self._id_profil(c) for c in comptes if c.nom_complet.strip()),
+            comptes=frozenset(self._id(c.source_id) for c in comptes),
+            comptes_desactives=(
+                frozenset({self._id(COMPTE_DESACTIVE)}) if self.cycle_de_vie else frozenset()
+            ),
+            pieces=frozenset(p.source_id for p in pieces),
+        )
+
     # --- Pièces PDF ------------------------------------------------------
+    def cle_autorisee(self, storage_key: str | None) -> bool:
+        """Clés fictives ``fixture://…`` (générées en mémoire), mêmes refus de forme que la
+        liste blanche Spaces (``..``, ``\\``, ``//`` après le schéma, espaces)."""
+        if not isinstance(storage_key, str) or not storage_key.startswith(SCHEMA_FIXTURE):
+            return False
+        chemin = storage_key[len(SCHEMA_FIXTURE) :]
+        return bool(chemin) and not (
+            ".." in chemin or "\\" in chemin or "//" in chemin or chemin != chemin.strip()
+        )
+
     def read_piece(
         self, storage_key: str, *, max_bytes: int | None = None, timeout: float | None = None
     ) -> bytes:
@@ -1463,8 +1603,9 @@ class _Application:
     offre: dict | None = None
     years: float = 0.0
     niveau: int | None = None
-    souhaits: SouhaitsDTO | None = None
     pieces_anciennes: tuple[str, ...] = ()
+    #: Définition du profil CVthèque (spontanée).
+    spec: dict | None = None
     dossier_identique_a: str | None = None
     source_id: str = ""
 

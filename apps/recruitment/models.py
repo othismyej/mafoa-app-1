@@ -515,6 +515,14 @@ class Candidat(SourceRefMixin, TimeStampedModel):
     # KAN-42, Q3 bis révisée : la CIN est une clé de rapprochement (jamais affichée ni
     # journalisée par la détection).
     cin_normalise = models.CharField(max_length=20, blank=True, db_index=True, editable=False)
+    # KAN-46, règle 67 : compte supprimé ou désactivé sur le site (marques posées par la
+    # synchronisation complète, levées si le compte réapparaît ; jamais de suppression).
+    compte_absent_le = models.DateTimeField(
+        "compte supprimé du site le", null=True, blank=True, editable=False
+    )
+    compte_desactive_le = models.DateTimeField(
+        "compte désactivé sur le site le", null=True, blank=True, editable=False
+    )
 
     class Meta:
         verbose_name = "candidat"
@@ -608,6 +616,19 @@ class Candidature(SourceRefMixin, TimeStampedModel):
         OFFRE = "offre", _("Offre d’emploi")
         SPONTANEE = "spontanee", _("Candidature spontanée")
 
+    class MotifAbsence(models.TextChoices):
+        """Pourquoi une candidature n'est plus présente sur le site (KAN-46, règle 67)."""
+
+        SUPPRIMEE = "supprimee", _("Retirée du site")
+        COMPTE_SUPPRIME = "compte_supprime", _("Compte supprimé")
+        COMPTE_DESACTIVE = "compte_desactive", _("Compte désactivé")
+
+    class MotifHorsPerimetre(models.TextChoices):
+        """Sortie du périmètre des candidatures spontanées (KAN-46, règles 56 et 57)."""
+
+        A_POSTULE = "a_postule", _("A postulé depuis à un poste ou une offre")
+        CV_RETIRE = "cv_retire", _("CV retiré du site")
+
     #: Statuts permis pour une candidature spontanée (règle 5) ; les autres types n'ont jamais
     #: le statut « vivier ».
     STATUTS_SPONTANEE = ("recue", "en_analyse", "vivier", "rejetee")
@@ -670,6 +691,38 @@ class Candidature(SourceRefMixin, TimeStampedModel):
     )
     modifiee_source_apres_decision = models.BooleanField(
         "modifiée après une décision humaine", default=False, editable=False
+    )
+    # KAN-46, règles 67 à 70 : candidature absente du site (supprimée, compte supprimé ou
+    # désactivé). Marque posée par la synchronisation complète, levée à la réapparition ; la
+    # candidature, son statut, ses décisions et ses pièces sont toujours conservés.
+    absente_du_site_le = models.DateTimeField(
+        "absente du site le", null=True, blank=True, editable=False
+    )
+    motif_absence = models.CharField(
+        "motif de l'absence",
+        max_length=20,
+        choices=MotifAbsence.choices,
+        blank=True,
+        editable=False,
+    )
+    # Dernière synchronisation complète ayant vu la candidature dans les identifiants du site
+    # (KAN-46, règle 68) : ``None`` tant que la présence n'a jamais pu être vérifiée (source sans
+    # ``list_identifiants``) ; l'export et le filtre affichent alors « Non vérifiée ».
+    presence_verifiee_le = models.DateTimeField(
+        "présence vérifiée le", null=True, blank=True, editable=False
+    )
+    # KAN-46, règles 56 et 57 : candidature spontanée sortie du périmètre (le compte a postulé :
+    # sortie définitive ; CV retiré : réintégration si un CV est de nouveau déposé). Dossier figé,
+    # plus de décision possible, jamais supprimé.
+    hors_perimetre_le = models.DateTimeField(
+        "hors périmètre depuis le", null=True, blank=True, editable=False
+    )
+    motif_hors_perimetre = models.CharField(
+        "motif de la sortie du périmètre",
+        max_length=20,
+        choices=MotifHorsPerimetre.choices,
+        blank=True,
+        editable=False,
     )
 
     objects = CandidatureQuerySet.as_manager()
@@ -735,6 +788,14 @@ class Candidature(SourceRefMixin, TimeStampedModel):
             # Ex. update_or_create : le concours dérivé doit suivre le poste.
             kwargs["update_fields"] = set(update_fields) | {"concours"}
         super().save(*args, **kwargs)
+
+    @property
+    def est_absente_du_site(self) -> bool:
+        return self.absente_du_site_le is not None
+
+    @property
+    def est_hors_perimetre(self) -> bool:
+        return self.hors_perimetre_le is not None
 
     def renseigner_type(self) -> None:
         """Commodité (règle 3) : type vide → « concours » si poste, « offre » si offre ; jamais
@@ -813,8 +874,29 @@ class DetailsSpontanee(TimeStampedModel):
         "dernière mise à jour à la source",
         null=True,
         blank=True,
-        help_text="Point de départ de la conservation si le site la fournit (QS3).",
+        help_text=(
+            "Point de départ de la conservation : date de mise à jour du profil, ou date de la "
+            "synchronisation qui a constaté un changement du profil (KAN-46, règle 63)."
+        ),
     )
+    # Situation actuelle et pays de recherche du profil CVthèque (KAN-46, règle 60). Les
+    # souhaits ci-dessus restent vides pour une spontanée importée du site (règle 59).
+    poste_actuel = models.CharField("poste actuel", max_length=150, blank=True)
+    fonction_actuelle = models.CharField(
+        "fonction actuelle", max_length=30, choices=Fonction.choices, blank=True
+    )
+    fonction_actuelle_brute = models.CharField(
+        "fonction actuelle (libellé du site)",
+        max_length=150,
+        blank=True,
+        help_text="Libellé du site quand il ne correspond à aucune fonction (famille de métiers).",
+    )
+    secteur_actuel = models.CharField("secteur actuel", max_length=150, blank=True)
+    pays_recherche = models.CharField("pays de recherche d'emploi", max_length=100, blank=True)
+    experience_declaree = models.CharField(
+        "tranche d'expérience déclarée", max_length=10, blank=True
+    )
+    niveau_declare = models.CharField("niveau d'études déclaré", max_length=30, blank=True)
 
     class Meta:
         verbose_name = "souhaits d'une candidature spontanée"
@@ -823,6 +905,9 @@ class DetailsSpontanee(TimeStampedModel):
             models.Index(fields=["fonction_souhaitee"], name="spontanee_fonction_idx"),
             models.Index(fields=["secteur_souhaite"], name="spontanee_secteur_idx"),
             models.Index(fields=["lieu_souhaite"], name="spontanee_lieu_idx"),
+            models.Index(fields=["fonction_actuelle"], name="spontanee_fonction_act_idx"),
+            models.Index(fields=["secteur_actuel"], name="spontanee_secteur_act_idx"),
+            models.Index(fields=["pays_recherche"], name="spontanee_pays_idx"),
         ]
 
     def __str__(self) -> str:

@@ -84,9 +84,8 @@ def colonnes() -> list[Colonne]:
         Colonne(_("Verdict du moteur (pas une décision)"), 18, TEXT, "verdict"),
         Colonne(_("Date du verdict"), 17, DATETIME),
         Colonne(_("Version du moteur"), 10),
-        # KAN-46, règle 68 : la détection des retraits arrive au lot 3 ; d'ici là, la présence
-        # n'est pas vérifiée (« Non vérifiée »).
-        Colonne(_("Présence sur le site"), 14),
+        # KAN-46, règle 68 : « Présente », ou motif de l'absence et sa date.
+        Colonne(_("Présence sur le site"), 30),
     ]
     libelles = {
         "niveau_etudes": _("Niveau d'études"),
@@ -222,6 +221,18 @@ def _local(value: datetime | None) -> datetime | None:
     return timezone.localtime(value).replace(tzinfo=None) if value else None
 
 
+def presence_sur_le_site(c: Candidature) -> str:
+    """Colonne « Présence sur le site » (KAN-46, règle 68)."""
+    if c.absente_du_site_le is None:
+        if c.presence_verifiee_le is None:
+            # Source sans liste d'identifiants : présence jamais vérifiée, jamais « Présente ».
+            return str(_("Non vérifiée"))
+        return str(_("Présente"))
+    date = timezone.localtime(c.absente_du_site_le).strftime("%d/%m/%Y")
+    motif = _label(Candidature.MotifAbsence, c.motif_absence) or str(_("Absente du site"))
+    return str(_("%(motif)s (depuis le %(date)s)") % {"motif": motif, "date": date})
+
+
 def _label(choices_cls, value: str | None) -> str:
     if not value:
         return ""
@@ -300,7 +311,7 @@ def ligne_candidature(c: Candidature, poste: PosteConcours, ctx: Contexte) -> li
         verdict_label(verif.resultat if verif else None),
         _local(verif.created_at) if verif else None,
         verif.moteur_version if verif else "",
-        _("Non vérifiée"),
+        presence_sur_le_site(c),
     ]
     for key in CRITERES_EXPORTES:
         d = criteres.get(key)

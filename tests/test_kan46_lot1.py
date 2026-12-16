@@ -279,7 +279,14 @@ def test_ca3_ca4_migration_des_identifiants_puis_resynchronisation():
         ajoutees = {a.source_id for a in nouvelle.list_candidatures()} - migrees
         assert report.created.get("Candidature", 0) == len(ajoutees) == 2
         assert report.created["Piece"] == len(nouvelle.list_pieces())
-        assert report.updated["Candidature"] == len(avant["Candidature"])
+        # KAN-46 lot 3 (règle 54) : les spontanées héritées hors de la nouvelle définition
+        # (profil sans CV, compte ayant postulé, profil sans nom) ne sont plus lues ; elles sont
+        # marquées, jamais supprimées.
+        hors_definition = {f"CP-90000{k}" for k in (4, 5, 6)}
+        assert report.updated["Candidature"] == len(avant["Candidature"]) - len(hors_definition)
+        marquees = Candidature.objects.filter(source_id__in=hors_definition)
+        assert marquees.count() == len(hors_definition)
+        assert all(c.hors_perimetre_le or c.absente_du_site_le for c in marquees)
         assert report.refus_par_motif == {}
         for obj in (decision, verif, anomalie):
             obj.refresh_from_db()
@@ -293,6 +300,11 @@ def test_ca3_ca4_migration_des_identifiants_puis_resynchronisation():
         executor = MigrationExecutor(connection)
         with pytest.raises(RuntimeError, match="Annulation impossible"):
             executor.migrate([MIGRATION_AVANT])
+        # Les migrations postérieures (lot 3) ont pu être annulées avant le refus : schéma
+        # rétabli au dernier état avant de nettoyer.
+        executor = MigrationExecutor(connection)
+        executor.loader.build_graph()
+        executor.migrate(cibles)
         # Données de test créées par la synchronisation du lot 2, retirées par le test lui-même
         # pour vérifier la restauration des identifiants hérités.
         Piece.objects.exclude(pk__in=avant["Piece"]).delete()

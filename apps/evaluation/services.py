@@ -302,6 +302,7 @@ def record_decision(
             raise DecisionError(
                 _("Le concours est terminé : aucune décision n'est possible."), "concours_termine"
             )
+        decisions.verifier_perimetre(c)
         decisions.verifier_transition(c.statut, decision, c.type)
         if lot_id is not None:
             decisions.verifier_transition_lot(c.statut, decision, derniere is not None)
@@ -309,6 +310,12 @@ def record_decision(
 
         revision = decisions.est_revision(c.statut, decision, derniere is not None, c.type)
         alertes = decisions.avertissements(c, decision)
+        if lot_id is not None and confirmer_avertissements:
+            # En lot, seuls les avertissements montrés à la préparation ont été confirmés : un
+            # avertissement apparu depuis (ex. candidature devenue absente du site) ne l'est pas.
+            nouveaux = [a for a in alertes if a not in avertissements_lot]
+            if nouveaux:
+                raise decisions.ConfirmationRequise(avertissements=nouveaux)
         if (revision and not confirmer_revision) or (alertes and not confirmer_avertissements):
             raise decisions.ConfirmationRequise(
                 revision=revision,

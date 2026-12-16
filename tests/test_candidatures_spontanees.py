@@ -161,11 +161,12 @@ def ref(dir1):
     s1 = spontanee(
         salma,
         at(2026, 11, 2, 10),
+        # KAN-46, règles 59-61 : situation actuelle et pays de recherche du profil (les souhaits
+        # ne sont pas recueillis par le site). Consentement établi conservé pour CA41 et CA65.
         souhaits={
-            "fonction_souhaitee": "ingenieur",
-            "secteur_souhaite": "Eau et assainissement",
-            "lieu_souhaite": "Agadir",
-            "disponibilite": "Immédiate",
+            "fonction_actuelle": "ingenieur",
+            "secteur_actuel": "Eau et assainissement",
+            "pays_recherche": "Maroc",
             "consentement_vivier": True,
             "consentement_le": at(2026, 11, 2, 10),
         },
@@ -176,9 +177,9 @@ def ref(dir1):
         candidat("Berrada", "Anas", 2),
         at(2026, 10, 15, 9),
         souhaits={
-            "fonction_souhaitee": "technicien",
-            "secteur_souhaite": "Électricité",
-            "lieu_souhaite": "Tanger",
+            "fonction_actuelle": "technicien",
+            "secteur_actuel": "Électricité",
+            "pays_recherche": "Espagne",
         },
         pieces=("cv",),
     )
@@ -186,9 +187,9 @@ def ref(dir1):
         candidat("Tazi", "Rim", 3),
         at(2026, 9, 1, 14),
         souhaits={
-            "fonction_souhaitee": "responsable",
-            "secteur_souhaite": "Finance / Comptabilité",
-            "lieu_souhaite": "Casablanca",
+            "fonction_actuelle": "responsable",
+            "secteur_actuel": "Finance / Comptabilité",
+            "pays_recherche": "France",
         },
         pieces=("cv", "lettre"),
     )
@@ -196,7 +197,7 @@ def ref(dir1):
     s5 = spontanee(
         hajar,
         at(2026, 11, 10, 16),
-        souhaits={"fonction_souhaitee_brute": "Data scientist", "lieu_souhaite": "Agadir"},
+        souhaits={"fonction_actuelle_brute": "Data scientist", "pays_recherche": "Maroc"},
         pieces=("lettre",),
     )
     Anomalie.objects.create(
@@ -206,7 +207,7 @@ def ref(dir1):
         description="Anomalie fictive",
     )
     s6 = spontanee(
-        salma, at(2026, 6, 1, 9), souhaits={"fonction_souhaitee": "chef_service"}, pieces=("cv",)
+        salma, at(2026, 6, 1, 9), souhaits={"fonction_actuelle": "chef_service"}, pieces=("cv",)
     )
     c1 = Candidature.objects.create(
         candidat=hajar, poste_concours=p1, date_candidature=at(2026, 10, 1, 11), statut=S.ELIGIBLE
@@ -460,6 +461,10 @@ class MiniSource(SiteSource):
 
     name = "mini"
 
+    def cle_autorisee(self, storage_key):
+        """Clés fictives ``mini://`` (la liste blanche Spaces est testée dans le lot 3)."""
+        return isinstance(storage_key, str) and storage_key.startswith("mini://")
+
     def __init__(self, candidatures, pieces=()):
         self._candidatures = list(candidatures)
         self._pieces = list(pieces)
@@ -559,7 +564,8 @@ def test_ca8_dto_incoherents_refuses():
             ),
             dto("CP-102"),
             dto("CP-103", type="pirate"),
-            dto("CP-201", type="spontanee"),
+            # KAN-46, règle 54 : compte sans autre candidature (U-1 a postulé ci-dessous).
+            dto("CP-201", "U-2", type="spontanee"),
             dto(
                 "CA-00000000-0000-4000-8000-0000000000c2",
                 type="concours",
@@ -573,7 +579,7 @@ def test_ca8_dto_incoherents_refuses():
         "CP-201",
         "CA-00000000-0000-4000-8000-0000000000c2",
     }
-    assert [r["source_id"] for r in report.refusees] == ["CP-101", "CP-102", "CP-103"]
+    assert sorted(r["source_id"] for r in report.refusees) == ["CP-101", "CP-102", "CP-103"]
     assert not Piece.objects.exists()
     meta = audit_sync().metadata
     assert meta["refusees"] == 3
@@ -724,7 +730,8 @@ def test_ca16_audit_sync_par_type_sans_donnee_personnelle():
     sync_from_source(source, compute_hashes=False)
     entree = audit_sync()
     meta = entree.metadata
-    assert meta["candidatures_par_type"]["spontanee"]["created"] == 6
+    # KAN-46, règle 54 : 3 profils CVthèque avec CV n'ayant jamais postulé.
+    assert meta["candidatures_par_type"]["spontanee"]["created"] == 3
     par_type = meta["candidatures_par_type"]
     # KAN-46 lot 2 : + 1 candidature de concours (même compte, second poste) et + 1 offre
     # (même compte, même CV).
@@ -741,15 +748,17 @@ def test_ca16_audit_sync_par_type_sans_donnee_personnelle():
 # --------------------------------------------------------------------------------------
 
 
-def test_ca17_six_spontanees_fictives():
+def test_ca17_spontanees_fictives_cvtheque():
+    """CA17 (réécrit par KAN-46, règle 54) : profils CVthèque ``CP-`` avec CV, jamais postulé,
+    un dossier par compte."""
     s = FixtureSource()
     sp = [a for a in s.list_candidatures() if a.type == "spontanee"]
-    assert len(sp) == 6
+    assert len(sp) == 3
     assert all(a.source_id.startswith("CP-") for a in sp)
     assert all(a.poste_source_id is None and a.offre_source_id is None for a in sp)
-    concours = {a.candidat_source_id for a in s.list_candidatures() if a.type == "concours"}
-    assert any(a.candidat_source_id in concours for a in sp)
-    assert max(sum(1 for b in sp if b.candidat_source_id == a.candidat_source_id) for a in sp) == 2
+    ont_postule = {a.candidat_source_id for a in s.list_candidatures() if a.type != "spontanee"}
+    assert not any(a.candidat_source_id in ont_postule for a in sp)
+    assert len({a.candidat_source_id for a in sp}) == len(sp)
 
 
 # Empreintes des candidats, candidatures et pièces existants (non spontanés) et des octets de
@@ -812,16 +821,17 @@ def test_ca19_variete_et_donnees_fictives():
     types = {k: {p.type for p in v} for k, v in pieces.items()}
     # KAN-46, règle 48 : une spontanée porte au plus le CV courant du profil (aucune lettre).
     assert all(t == {"cv"} for t in types.values())
-    assert set(sp) - set(pieces), "au moins une spontanée sans CV"
-    souhaits = [a.souhaits for a in sp.values()]
-    assert None in souhaits
-    fonctions = {x.fonction_souhaitee for x in souhaits if x}
-    assert "Data scientist" in fonctions and len(fonctions) >= 3
-    assert any(x and x.secteur_souhaite for x in souhaits)
-    assert any(x and x.lieu_souhaite for x in souhaits)
-    assert any(x and x.disponibilite for x in souhaits)
-    consentements = {x.consentement_vivier if x else None for x in souhaits}
-    assert consentements == {True, False, None}
+    # KAN-46, règles 54, 59 et 60 : CV toujours présent, aucun souhait ni consentement (le
+    # site n'en recueille pas), situation actuelle et pays de recherche du profil.
+    assert set(pieces) == set(sp)
+    assert all(a.souhaits is None for a in sp.values())
+    profils = [a.profil for a in sp.values()]
+    assert all(profils)
+    fonctions = {p.fonction_actuelle for p in profils}
+    assert "Achats / Supply Chain" in fonctions and len(fonctions) == 3
+    assert all(p.secteur_actuel and p.poste_actuel for p in profils)
+    assert len({p.pays_recherche for p in profils}) >= 2
+    assert any(p.a_propos for p in profils)
     candidats = {c.source_id: c for c in s.list_candidats()}
     for a in sp.values():
         c = candidats[a.candidat_source_id]
@@ -860,7 +870,8 @@ def test_ca22_sync_site_evaluate_ignore_les_spontanees(ref, capsys):
     call_command("sync_site", "--evaluate")
     out = capsys.readouterr().out
     assert "Éligibilité calculée" in out
-    assert "Candidatures spontanées ignorées (aucun critère d'éligibilité) : 12" in out
+    # 6 du jeu de test + 3 profils CVthèque de la fixture (KAN-46, règle 54).
+    assert "Candidatures spontanées ignorées (aucun critère d'éligibilité) : 9" in out
     assert not VerificationEligibilite.objects.filter(candidature__type=T.SPONTANEE).exists()
     assert VerificationEligibilite.objects.filter(candidature=ref.C1).exists()
     assert VerificationEligibilite.objects.filter(candidature=ref.O1).exists()
@@ -913,13 +924,13 @@ def test_ca25_colonnes(client, dir1, ref):
     assert cell(s1, "date").text() == "02/11/2026 10:00"
     assert cell(s1, "fonction").text() == "Ingénieur"
     assert cell(s1, "secteur").text() == "Eau et assainissement"
-    assert cell(s1, "lieu").text() == "Agadir"
+    assert cell(s1, "pays").text() == "Maroc"
     pieces = cell(s1, "pieces")
     assert pieces.text().startswith("CV") and "2 pièces" in pieces.text()
     assert cell(s1, "statut").text() == "Reçue"
     assert not by_attr(cell(s1, "anomalies"), "data-gravite")
     s4 = row(root, ref.S4)
-    for name in ("fonction", "secteur", "lieu"):
+    for name in ("fonction", "secteur", "pays"):
         assert cell(s4, name).text() == "—"
     assert cell(s4, "pieces").text().startswith("Sans CV")
     s5 = row(root, ref.S5)
@@ -985,17 +996,19 @@ def test_ca30_filtre_fonction(client, dir1, ref):
     assert len(inputs(parse(client.get(LISTE)), "fonction")) == 14  # 13 + « Non précisée »
 
 
-def test_ca31_filtres_lieu_et_secteur(client, dir1, ref):
-    assert listed(client, dir1, ref, lieu="Agadir") == ["S5", "S1"]
+def test_ca31_filtres_pays_et_secteur(client, dir1, ref):
+    """CA31 (réécrit par KAN-46, règle 61) : pays de recherche et secteur actuel."""
+    assert listed(client, dir1, ref, pays="Maroc") == ["S5", "S1"]
     assert listed(client, dir1, ref, secteur="Électricité") == ["S2"]
     root = parse(client.get(LISTE))
-    assert [n.attrs["value"] for n in inputs(root, "lieu")] == ["Agadir", "Casablanca", "Tanger"]
+    assert [n.attrs["value"] for n in inputs(root, "pays")] == ["Espagne", "France", "Maroc"]
+    assert not inputs(root, "lieu")
     secteurs = [n.attrs["value"] for n in inputs(root, "secteur")]
     # Valeurs distinctes présentes en base, triées par la base (collation).
     assert set(secteurs) == {"Eau et assainissement", "Finance / Comptabilité", "Électricité"}
     assert secteurs == service.options_secteurs()
     # Une valeur absente de la base est ignorée.
-    assert listed(client, dir1, ref, lieu="Pirate") == ["S4", "S5", "S1", "S2", "S3", "S6"]
+    assert listed(client, dir1, ref, pays="Pirate") == ["S4", "S5", "S1", "S2", "S3", "S6"]
 
 
 def test_ca32_periode_bornes_incluses(client, dir1, ref):
@@ -1054,7 +1067,7 @@ def _bulk_spontanees(n, *, when=None, souhaits=True, pieces=True, anomalies=True
     if souhaits:
         DetailsSpontanee.objects.bulk_create(
             [
-                DetailsSpontanee(candidature=c, fonction_souhaitee="agent", lieu_souhaite=f"Ville{i % 5}")
+                DetailsSpontanee(candidature=c, fonction_actuelle="agent", pays_recherche=f"Pays{i % 5}")
                 for i, c in enumerate(cs)
             ]
         )  # fmt: skip
@@ -1109,7 +1122,7 @@ def test_ca38_fragment_htmx_et_reinitialiser(client, dir1, ref):
 
 
 def test_ca39_logique_serveur_unique(client, dir1, ref):
-    params = {"statut": ["recue", "vivier"], "lieu": ["Agadir", "Tanger"], "taille": ["25"]}
+    params = {"statut": ["recue", "vivier"], "pays": ["Maroc", "Espagne"], "taille": ["25"]}
     q = QueryDict(mutable=True)
     for k, v in params.items():
         q.setlist(k, v)
@@ -1148,16 +1161,22 @@ def souhait(root, name):
     return n.text()
 
 
+def situation(root, name):
+    (n,) = by_attr(root, "data-situation", name)
+    return n.text()
+
+
 def test_ca41_fiche_et_souhaits(client, dir1, ref):
     response = get(client, dir1, fiche(ref.S1))
     assert response.status_code == 200
     root = parse(response)
     assert by_attr(root, "data-type-spontanee")[0].text() == "Candidature spontanée"
     assert by_attr(root, "id", "statut-candidature")[0].text() == "Reçue"
-    assert souhait(root, "fonction") == "Ingénieur"
-    assert souhait(root, "secteur") == "Eau et assainissement"
-    assert souhait(root, "lieu") == "Agadir"
-    assert souhait(root, "disponibilite") == "Immédiate"
+    # KAN-46, règle 61 : bloc « Situation et souhaits ».
+    assert situation(root, "fonction") == "Ingénieur"
+    assert situation(root, "secteur") == "Eau et assainissement"
+    assert situation(root, "pays") == "Maroc"
+    assert not by_attr(root, "data-souhait", "lieu")  # souhaits non recueillis : masqués
     assert souhait(root, "consentement") == "Oui, le 02/11/2026"
     assert "Message libre fictif de Salma." in souhait(root, "message")
     assert "Consentement au vivier" in root.text()
@@ -1181,8 +1200,10 @@ def test_ca43_fiche_sans_souhait_ni_piece(client, dir1, ref):
     response = get(client, dir1, fiche(ref.S4))
     assert response.status_code == 200
     root = parse(response)
-    for name in ("fonction", "secteur", "lieu", "disponibilite", "consentement", "message"):
-        assert souhait(root, name) == "Non renseigné"
+    for name in ("poste", "fonction", "secteur", "pays", "niveau", "experience"):
+        assert situation(root, name) == "Non renseigné"
+    assert souhait(root, "message") == "Non renseigné"
+    assert souhait(root, "consentement") == "Non renseigné (non recueilli par le site)"
     assert "Aucune pièce reçue" in root.text()
     assert by_attr(root, "data-consentement-absent")
 

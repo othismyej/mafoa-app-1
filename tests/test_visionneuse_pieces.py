@@ -66,6 +66,10 @@ class FakeSource:
         self.exc = exc
         self.calls = []
 
+    def cle_autorisee(self, storage_key):
+        """Clés fictives des tests : la liste blanche est testée dans test_kan46_lot3."""
+        return True
+
     def read_piece(self, storage_key, *, max_bytes=None, timeout=None):
         self.calls.append({"key": storage_key, "max_bytes": max_bytes, "timeout": timeout})
         if self.exc is not None:

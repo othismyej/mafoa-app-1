@@ -64,7 +64,11 @@ ECHECS = (
 )
 
 CHOIX_EXCLURE, CHOIX_INCLURE = "exclure", "inclure"
-AVERTISSEMENTS_LOT = (decisions.AVERTISSEMENT_ANOMALIE, decisions.AVERTISSEMENT_VERDICT)
+AVERTISSEMENTS_LOT = (
+    decisions.AVERTISSEMENT_ANOMALIE,
+    decisions.AVERTISSEMENT_VERDICT,
+    decisions.AVERTISSEMENT_ABSENTE,
+)
 
 JETON_SALT = "mafoa.kan15.lot"
 JETON_VERSION = 1
@@ -128,13 +132,18 @@ def classer(statut: str, decision: str, a_une_decision: bool, concours_termine: 
     return NC_TRANSITION
 
 
-def avertissements_candidature(decision: str, gravite_max: str | None, verdict: str | None):
-    """Avertissements d'une décision en lot (règle 14)."""
+def avertissements_candidature(
+    decision: str, gravite_max: str | None, verdict: str | None, *, absente: bool = False
+):
+    """Avertissements d'une décision en lot (règle 14 ; KAN-46 règle 69 : candidature absente
+    du site)."""
     result = []
     if decision in (S.PRESELECTIONNEE, S.CONVOQUEE) and gravite_max == "haute":
         result.append(decisions.AVERTISSEMENT_ANOMALIE)
     if decision == S.ELIGIBLE and verdict != Verdict.ELIGIBLE:
         result.append(decisions.AVERTISSEMENT_VERDICT)
+    if absente:
+        result.append(decisions.AVERTISSEMENT_ABSENTE)
     return result
 
 
@@ -145,6 +154,7 @@ def filtres_sans_recherche(flt) -> dict:
         "statuts": meta["statuts"],
         "verdicts": meta["verdicts"],
         "anomalies": meta["anomalies"],
+        "presence": meta["presence"],
         "tri": meta["tri"],
         "taille": meta["taille"],
     }
@@ -186,7 +196,12 @@ def preparer_lot(
             if a_decision:
                 deja_decidees.append(c.pk)
         else:
-            for a in avertissements_candidature(decision, c.gravite_max, c.dernier_verdict):
+            for a in avertissements_candidature(
+                decision,
+                c.gravite_max,
+                c.dernier_verdict,
+                absente=c.absente_du_site_le is not None,
+            ):
                 signales[a].append(c.pk)
     return {
         "v": JETON_VERSION,
@@ -379,6 +394,7 @@ CODES_ECHEC = {
     "valeur_interdite": ECHEC_TRANSITION,
     "valeur_interdite_en_lot": ECHEC_TRANSITION,
     "transition_interdite_en_lot": ECHEC_TRANSITION,
+    "hors_perimetre": ECHEC_TRANSITION,
 }
 
 

@@ -276,6 +276,7 @@ def test_ca3_identite_formation_experiences(client, dir1, ref):
     # KAN-46, règle 41 : une seule colonne « Nom et prénom » (« NOM Prénom »).
     assert a["Nom et prénom"] == "AMRANI Salma"
     assert "Nom" not in a and "Prénom" not in a
+    # Créée hors synchronisation : présence jamais vérifiée (KAN-46, règle 68).
     assert a["Présence sur le site"] == "Non vérifiée"
     assert a["CIN"] == "QX123456"
     assert a["Date de naissance"] == datetime(1991, 7, 13)

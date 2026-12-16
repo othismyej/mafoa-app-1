@@ -1,4 +1,4 @@
-{% load i18n %}{# Filtres de la liste des candidatures spontanées (KAN-39, règles 23 et 24) : aucun critère sur le sexe, l’âge, la région ou la ville de résidence. #}
+{% load i18n %}{# Filtres de la liste des candidatures spontanées (KAN-39, règles 23 et 24 ; KAN-46, règle 61) : aucun critère sur le sexe, l’âge, la région ou la ville de résidence. #}
 {% if total %}
 <form method="get" action="{{ request.path }}" id="filtres"
       class="card mb-6 grid gap-x-6 gap-y-5 p-5 text-sm md:grid-cols-2 xl:grid-cols-4"
@@ -21,7 +21,7 @@
     </div>
   </fieldset>
   <fieldset class="md:col-span-2 xl:col-span-3" data-filtre="fonction">
-    <legend class="field-legend">{% translate "Fonction souhaitée" %}</legend>
+    <legend class="field-legend">{% translate "Fonction actuelle" %}</legend>
     <div class="flex flex-wrap gap-2">
     {% for value, label in fonction_choices %}
     <label class="chip"><input type="checkbox" name="fonction" value="{{ value }}" {% if value in flt.fonctions %}checked{% endif %}> {{ label }}</label>
@@ -29,7 +29,7 @@
     </div>
   </fieldset>
   <fieldset class="md:col-span-2" data-filtre="secteur">
-    <legend class="field-legend">{% translate "Secteur souhaité" %}</legend>
+    <legend class="field-legend">{% translate "Secteur actuel" %}</legend>
     <div class="flex flex-wrap gap-2">
     {% for value in secteur_options %}
     <label class="chip"><input type="checkbox" name="secteur" value="{{ value }}" {% if value in flt.secteurs %}checked{% endif %}> {{ value }}</label>
@@ -37,12 +37,12 @@
     {% endfor %}
     </div>
   </fieldset>
-  <fieldset class="md:col-span-2" data-filtre="lieu">
-    <legend class="field-legend">{% translate "Lieu de travail souhaité" %}</legend>
+  <fieldset class="md:col-span-2" data-filtre="pays">
+    <legend class="field-legend">{% translate "Pays de recherche" %}</legend>
     <div class="flex flex-wrap gap-2">
-    {% for value in lieu_options %}
-    <label class="chip"><input type="checkbox" name="lieu" value="{{ value }}" {% if value in flt.lieux %}checked{% endif %}> {{ value }}</label>
-    {% empty %}<p class="hint">{% translate "Aucun lieu renseigné." %}</p>
+    {% for value in pays_options %}
+    <label class="chip"><input type="checkbox" name="pays" value="{{ value }}" {% if value in flt.pays %}checked{% endif %}> {{ value }}</label>
+    {% empty %}<p class="hint">{% translate "Aucun pays renseigné." %}</p>
     {% endfor %}
     </div>
   </fieldset>

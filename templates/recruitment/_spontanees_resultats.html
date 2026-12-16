@@ -12,12 +12,12 @@
   <p class="text-sm font-medium text-ink-800" data-compteur>
     {% blocktranslate count n=page.paginator.count with m=total %}{{ n }} candidature affichée sur {{ m }}{% plural %}{{ n }} candidatures affichées sur {{ m }}{% endblocktranslate %}
   </p>
-  <p class="hint">{% translate "Les plus récentes d’abord. Le lieu affiché est le lieu de travail souhaité par le candidat." %}</p>
+  <p class="hint">{% translate "Les plus récentes d’abord. Situation actuelle et pays de recherche déclarés par le candidat sur son profil." %}</p>
 </div>
 {% if page.paginator.count %}
 <div class="table-wrap">
 <table class="table-data" data-table-spontanees>
-  <caption class="sr-only">{% translate "Candidatures spontanées : candidat, date, souhaits, pièces, statut et anomalies" %}</caption>
+  <caption class="sr-only">{% translate "Candidatures spontanées : candidat, date, situation actuelle, pays de recherche, pièces, statut et anomalies" %}</caption>
   <thead>
     <tr>
       {% for h in sort_headers %}
@@ -36,14 +36,14 @@
         {% if c.nb_spontanees_actives > 1 %}<span class="badge badge-neutre badge-plain ms-1 whitespace-nowrap" data-dossiers-spontanes>{% blocktranslate count n=c.nb_spontanees_actives %}{{ n }} dossier spontané{% plural %}{{ n }} dossiers spontanés{% endblocktranslate %}</span>{% endif %}
       </td>
       <td class="whitespace-nowrap tabular-nums text-ink-700" data-col="date">{{ c.date_candidature|date:"d/m/Y H:i" }}</td>
-      <td data-col="fonction">{% if d.fonction_souhaitee %}{{ d.get_fonction_souhaitee_display }}{% elif d.fonction_souhaitee_brute %}<span class="text-ink-600" data-fonction-brute>{{ d.fonction_souhaitee_brute }}</span>{% else %}—{% endif %}</td>
-      <td data-col="secteur">{{ d.secteur_souhaite|default:"—" }}</td>
-      <td data-col="lieu">{{ d.lieu_souhaite|default:"—" }}</td>
+      <td data-col="fonction">{% if d.poste_actuel %}<span class="block" data-poste-actuel>{{ d.poste_actuel }}</span>{% endif %}{% if d.fonction_actuelle %}<span class="{% if d.poste_actuel %}meta{% endif %}">{{ d.get_fonction_actuelle_display }}</span>{% elif d.fonction_actuelle_brute %}<span class="text-ink-600" data-fonction-brute>{{ d.fonction_actuelle_brute }}</span>{% elif not d.poste_actuel %}—{% endif %}</td>
+      <td data-col="secteur">{{ d.secteur_actuel|default:"—" }}</td>
+      <td data-col="pays">{{ d.pays_recherche|default:"—" }}</td>
       <td class="whitespace-nowrap" data-col="pieces">
         {% if c.a_cv %}<span class="font-medium text-ink-900" data-cv="oui">{% translate "CV" %}</span>{% else %}<span class="text-ink-600" data-cv="non">{% translate "Sans CV" %}</span>{% endif %}
         <span class="meta" data-nb-pieces="{{ c.nb_pieces }}">· {% blocktranslate count n=c.nb_pieces %}{{ n }} pièce{% plural %}{{ n }} pièces{% endblocktranslate %}</span>
       </td>
-      <td data-col="statut">{% include "components/badge_statut.html" with code=c.statut label=c.get_statut_display %}</td>
+      <td data-col="statut"><span class="flex flex-wrap items-center gap-1">{% include "components/badge_statut.html" with code=c.statut label=c.get_statut_display %}{% if c.absente_du_site_le %}{% include "components/badge_presence.html" with c=c %}{% endif %}</span></td>
       <td data-col="anomalies">
         {% if c.nb_anomalies %}<span class="inline-flex items-center gap-2"><span class="font-semibold tabular-nums text-ink-900">{{ c.nb_anomalies }}</span>
           <span class="badge badge-plain badge-{{ c.gravite_max|default:'info' }}" data-gravite="{{ c.gravite_max }}">{% if c.gravite_max == "haute" %}{% translate "haute" %}{% elif c.gravite_max == "moyenne" %}{% translate "moyenne" %}{% else %}{% translate "info" %}{% endif %}</span></span>

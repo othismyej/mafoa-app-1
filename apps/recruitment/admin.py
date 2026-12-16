@@ -161,6 +161,8 @@ class CandidatAdmin(ConsultationLoggingAdminMixin, admin.ModelAdmin):
         "nom_normalise",
         "cle_identite",
         *SOURCE_FIELDS,
+        "compte_absent_le",
+        "compte_desactive_le",
     )
 
 
@@ -179,6 +181,14 @@ class DetailsSpontaneeInline(admin.StackedInline):
     max_num = 0
     can_delete = False
     readonly_fields = (
+        # KAN-46, règle 60 : situation actuelle et pays de recherche du profil CVthèque.
+        "poste_actuel",
+        "fonction_actuelle",
+        "fonction_actuelle_brute",
+        "secteur_actuel",
+        "pays_recherche",
+        "experience_declaree",
+        "niveau_declare",
         "fonction_souhaitee",
         "fonction_souhaitee_brute",
         "secteur_souhaite",
@@ -205,7 +215,16 @@ class CandidatureAdmin(ConsultationLoggingAdminMixin, admin.ModelAdmin):
     )
     raw_id_fields = ("candidat", "poste_concours", "offre")
     # Le type est fixé à la création et ne change jamais (KAN-39, règles 3 et 14).
-    readonly_fields = ("type", "concours", *SOURCE_FIELDS)
+    readonly_fields = (
+        "type",
+        "concours",
+        *SOURCE_FIELDS,
+        # Marques du cycle de vie (KAN-46, règles 56-57 et 67) : posées par la synchronisation.
+        "absente_du_site_le",
+        "motif_absence",
+        "hors_perimetre_le",
+        "motif_hors_perimetre",
+    )
     inlines = [DetailsSpontaneeInline, PieceInline]
 
     @admin.display(description="Poste / offre")

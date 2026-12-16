@@ -140,6 +140,10 @@ class FakeSource:
         self.contents: dict[str, bytes | Exception] = {}
         self.reads: list[str] = []
 
+    def cle_autorisee(self, storage_key):
+        """Clés fictives des tests : la liste blanche est testée dans test_kan46_lot3."""
+        return True
+
     def read_piece(self, storage_key, *, max_bytes=None, timeout=None):
         self.reads.append(storage_key)
         value = self.contents.get(storage_key)

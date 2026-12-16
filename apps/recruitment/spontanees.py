@@ -4,6 +4,12 @@ Logique serveur unique (règle 25) : la vue, une future action en lot ou un expo
 exactement le même ensemble de candidatures pour les mêmes paramètres
 (:func:`filter_spontanees`). Aucun filtre, tri ni colonne sur le sexe, l'âge, la région, la
 ville de résidence, la photo ou la situation familiale (règles 22 et 23).
+
+Révision KAN-46 (règles 54 à 63) : une spontanée est un profil CVthèque avec CV n'ayant jamais
+postulé ; souhaits et consentement ne sont pas recueillis par le site. La liste et ses filtres
+portent sur la **situation actuelle** (poste / fonction, secteur) et le **pays de recherche** ;
+une spontanée sortie du périmètre (« figée », règles 56-57) n'apparaît ni dans la liste ni dans
+les compteurs, mais reste soumise à la durée de conservation.
 """
 
 from __future__ import annotations
@@ -62,7 +68,7 @@ PIECES_CHOICES = [
 SORT_KEYS = ("candidat", "date", "fonction", "statut", "anomalies")
 DEFAULT_SORT, DEFAULT_DESC = "date", True  # plus récentes d'abord (Q8)
 DEFAULT_PAGE_SIZE = 50
-OPTIONS_MAX = 100  # valeurs distinctes de secteur et de lieu proposées (règle 23)
+OPTIONS_MAX = 100  # valeurs distinctes de secteur et de pays proposées (règle 23)
 
 STATUT_SORT_RANK = {v: i for i, v in enumerate(Candidature.STATUTS_SPONTANEE)}
 # Tri par fonction : ordre alphabétique des libellés, « non précisée » en dernier.
@@ -78,14 +84,22 @@ def fonction_choices() -> list[tuple[str, str]]:
     return [*Fonction.choices, (FONCTION_NON_PRECISEE, _("Non précisée"))]
 
 
-def spontanees() -> QuerySet[Candidature]:
+def spontanees_toutes() -> QuerySet[Candidature]:
+    """Toutes les candidatures spontanées, figées comprises (conservation, KAN-31)."""
     return Candidature.objects.filter(type=SPONTANEE)
+
+
+def spontanees() -> QuerySet[Candidature]:
+    """Spontanées du périmètre (KAN-46, règles 56-57) : liste, filtres et compteurs."""
+    return spontanees_toutes().filter(hors_perimetre_le__isnull=True)
 
 
 def _options(field_name: str) -> list[str]:
     """Valeurs distinctes présentes en base, triées, plafonnées (une requête)."""
     return list(
-        DetailsSpontanee.objects.filter(candidature__type=SPONTANEE)
+        DetailsSpontanee.objects.filter(
+            candidature__type=SPONTANEE, candidature__hors_perimetre_le__isnull=True
+        )
         .exclude(**{field_name: ""})
         .order_by(field_name)
         .values_list(field_name, flat=True)
@@ -94,11 +108,11 @@ def _options(field_name: str) -> list[str]:
 
 
 def options_secteurs() -> list[str]:
-    return _options("secteur_souhaite")
+    return _options("secteur_actuel")
 
 
-def options_lieux() -> list[str]:
-    return _options("lieu_souhaite")
+def options_pays() -> list[str]:
+    return _options("pays_recherche")
 
 
 def _parse_date(value: str | None) -> date | None:
@@ -113,7 +127,7 @@ class SpontaneeFilter:
     statuts: list[str] = field(default_factory=list)
     fonctions: list[str] = field(default_factory=list)
     secteurs: list[str] = field(default_factory=list)
-    lieux: list[str] = field(default_factory=list)
+    pays: list[str] = field(default_factory=list)
     du: date | None = None
     au: date | None = None
     pieces: str = PIECES_TOUTES
@@ -126,7 +140,7 @@ class SpontaneeFilter:
 
     @classmethod
     def from_querydict(
-        cls, params: QueryDict, *, secteurs: list[str], lieux: list[str]
+        cls, params: QueryDict, *, secteurs: list[str], pays: list[str]
     ) -> SpontaneeFilter:
         """Lit les paramètres d'URL ; toute valeur inconnue est ignorée (règle 25)."""
 
@@ -155,7 +169,7 @@ class SpontaneeFilter:
             statuts=valides("statut", Candidature.STATUTS_SPONTANEE),
             fonctions=valides("fonction", [v for v, _ in fonction_choices()]),
             secteurs=valides("secteur", secteurs),
-            lieux=valides("lieu", lieux),
+            pays=valides("pays", pays),
             du=_parse_date(params.get("du")),
             au=_parse_date(params.get("au")),
             pieces=pieces,
@@ -181,7 +195,7 @@ class SpontaneeFilter:
             self.statuts
             or self.fonctions
             or self.secteurs
-            or self.lieux
+            or self.pays
             or self.du
             or self.au
             or self.pieces != PIECES_TOUTES
@@ -207,7 +221,7 @@ class SpontaneeFilter:
         params: list[tuple[str, str]] = [("statut", v) for v in self.statuts]
         params += [("fonction", v) for v in self.fonctions]
         params += [("secteur", v) for v in self.secteurs]
-        params += [("lieu", v) for v in self.lieux]
+        params += [("pays", v) for v in self.pays]
         if self.du:
             params.append(("du", self.du.isoformat()))
         if self.au:
@@ -229,7 +243,7 @@ class SpontaneeFilter:
             "statuts": self.statuts,
             "fonctions": self.fonctions,
             "secteurs": self.secteurs,
-            "lieux": self.lieux,
+            "pays": self.pays,
             "du": self.du.isoformat() if self.du else "",
             "au": self.au.isoformat() if self.au else "",
             "pieces": self.pieces,
@@ -251,15 +265,15 @@ class SpontaneeFilter:
             for f in self.fonctions:
                 if f == FONCTION_NON_PRECISEE:
                     cond |= Q(details_spontanee__isnull=True) | Q(
-                        details_spontanee__fonction_souhaitee=""
+                        details_spontanee__fonction_actuelle=""
                     )
                 else:
-                    cond |= Q(details_spontanee__fonction_souhaitee=f)
+                    cond |= Q(details_spontanee__fonction_actuelle=f)
             qs = qs.filter(cond)
         if self.secteurs:
-            qs = qs.filter(details_spontanee__secteur_souhaite__in=self.secteurs)
-        if self.lieux:
-            qs = qs.filter(details_spontanee__lieu_souhaite__in=self.lieux)
+            qs = qs.filter(details_spontanee__secteur_actuel__in=self.secteurs)
+        if self.pays:
+            qs = qs.filter(details_spontanee__pays_recherche__in=self.pays)
         # Bornes incluses, dans le fuseau de l'application (règle 23).
         if self.du:
             qs = qs.filter(date_candidature__date__gte=self.du)
@@ -304,9 +318,9 @@ def annotate_spontanees(queryset: QuerySet[Candidature]) -> QuerySet[Candidature
         pieces.order_by().values("candidature").annotate(n=Count("id")).values("n")[:1],
         output_field=IntegerField(),
     )
-    actives = Candidature.objects.filter(candidat=OuterRef("candidat"), type=SPONTANEE).exclude(
-        statut=S.REJETEE
-    )
+    actives = Candidature.objects.filter(
+        candidat=OuterRef("candidat"), type=SPONTANEE, hors_perimetre_le__isnull=True
+    ).exclude(statut=S.REJETEE)
     nb_actives = Subquery(
         actives.order_by().values("candidat").annotate(n=Count("id")).values("n")[:1],
         output_field=IntegerField(),
@@ -319,13 +333,13 @@ def annotate_spontanees(queryset: QuerySet[Candidature]) -> QuerySet[Candidature
     ).annotate(
         statut_rang=_rank("statut", STATUT_SORT_RANK, len(STATUT_SORT_RANK)),
         fonction_rang=_rank(
-            "details_spontanee__fonction_souhaitee", FONCTION_SORT_RANK, len(FONCTION_SORT_RANK)
+            "details_spontanee__fonction_actuelle", FONCTION_SORT_RANK, len(FONCTION_SORT_RANK)
         ),
     )
 
 
 def filter_spontanees(
-    params: QueryDict | SpontaneeFilter, *, secteurs=None, lieux=None
+    params: QueryDict | SpontaneeFilter, *, secteurs=None, pays=None
 ) -> tuple[QuerySet[Candidature], SpontaneeFilter]:
     """Point d'entrée réutilisable : candidatures spontanées pour ces paramètres."""
     if isinstance(params, SpontaneeFilter):
@@ -334,7 +348,7 @@ def filter_spontanees(
         flt = SpontaneeFilter.from_querydict(
             params,
             secteurs=options_secteurs() if secteurs is None else secteurs,
-            lieux=options_lieux() if lieux is None else lieux,
+            pays=options_pays() if pays is None else pays,
         )
     qs = flt.apply(spontanees().select_related("candidat", "details_spontanee"))
     return qs, flt
@@ -432,7 +446,8 @@ def conservation_depassee(
     mois = duree_conservation_mois() if mois is None else mois
     aujourd_hui = timezone.localdate(reference or timezone.now())
     return (
-        spontanees()
+        # Les spontanées figées restent soumises à la conservation (KAN-46, règle 56).
+        spontanees_toutes()
         .annotate(
             debut_conservation=Greatest(
                 "date_candidature",

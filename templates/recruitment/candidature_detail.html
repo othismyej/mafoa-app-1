@@ -51,6 +51,8 @@
   {% if c.source_synced_at %}<p class="border-t border-ink-100 px-5 py-2.5 text-xs text-ink-600 sm:px-6">{% blocktranslate with d=c.source_synced_at|date:"d/m/Y H:i" %}Données du site synchronisées le {{ d }}{% endblocktranslate %}</p>{% endif %}
 </header>
 
+{% include "recruitment/_cycle_de_vie.html" %}
+
 {% if ecart %}
 <div class="alert alert-info mb-6" role="note" data-ecart>
   {% include "components/icon.html" with name="info" size="alert-icon" %}
