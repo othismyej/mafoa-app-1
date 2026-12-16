@@ -198,6 +198,7 @@ sont dans `templates/components/`.
 | Navigation | `.nav-link` + `aria-current` | Élément actif : fond `brand-50`, texte `brand-700`, soulignement rouge 2 px. |
 | Menu utilisateur | `<details class="user-menu">` | Sans JavaScript : avatar (initiale), nom, rôle, double authentification, déconnexion. |
 | Tableau | `.table-wrap` + `.table-data` | En-têtes en petites capitales grises, lignes 48 px, survol `ink-50`, défilement horizontal sur mobile. |
+| Tableau en cartes sur mobile | `.table-wrap.table-cartes` + `data-label` sur les cellules (KAN-33) | Sous `md` (< 768 px), chaque `<tr>` devient une carte blanche (même balisage, aucune donnée dupliquée) : case de sélection et nom en tête (seul lien de la carte, jamais la carte entière), puis une ligne « libellé \| valeur » par cellule (grille 8 rem / reste, libellé `text-xs ink-600` tiré de `data-label` traduit). L'en-tête devient une barre « Trier par » (`data-libelle-tri`) ; colonnes non triables masquées (`data-sans-tri`). Cellule vide : `data-vide` affiché par CSS. Verdict « à vérifier » : liseré ambre de début de carte (`data-a-verifier`). À partir de `md`, tableau inchangé. Réservé aux listes de candidatures. |
 | Formulaire | `.field-label`, `.field-input`, `.field-legend` | Libellé au-dessus, bordure `ink-400`, focus rouge + halo 20 %. |
 | Filtre « pastille » | `.chip` (case ou bouton radio visible dans un `label`) | État coché : bordure et fond rouges légers (`:has(:checked)`). |
 | Alerte | `components/alert.html` (`message`, `tone`, `role`), `.alert-*` | Icône + texte ; jamais rouge. |
@@ -227,7 +228,8 @@ sont dans `templates/components/`.
   `left-`/`right-`, `text-left`/`text-right` (vérifié par les tests).
 - Le chevron du fil d'Ariane « › » est mis en miroir automatiquement par l'algorithme bidi.
   Les flèches et icônes directionnelles (→, déconnexion) portent la classe `.flip-rtl`.
-- Les tableaux et grilles suivent le sens de lecture sans adaptation.
+- Les tableaux et grilles suivent le sens de lecture sans adaptation ; les cartes mobiles
+  (KAN-33) placent le libellé côté début de ligne (à droite en arabe).
 - Contrôle visuel : capture de la fiche candidature en `dir="rtl"` à chaque évolution notable.
 
 ## 9. Mise en œuvre technique
