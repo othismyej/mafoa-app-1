@@ -50,7 +50,12 @@ from apps.adequation.entree import Source, sans_organisation
 from apps.audit.models import AuditAction
 from apps.audit.services import log
 from apps.documents.lecture import MOTIFS as MOTIFS_LECTURE
-from apps.documents.lecture import etats_lecture, neutraliser_balises, noms_connus_candidat
+from apps.documents.lecture import (
+    etats_lecture,
+    neutraliser_balises,
+    noms_connus_candidat,
+    retirer_reperes,
+)
 from apps.documents.models import Extraction
 from apps.documents.services import TYPES_LUS, documents_de, est_courante
 from apps.recruitment.models import Candidature, Concours, Piece
@@ -155,6 +160,7 @@ MOTIFS_NON_NOTABLE = {
 MOTIFS = {
     **MOTIFS_LECTURE,
     "pages_non_lues": _("pages numérisées non lues"),
+    "segment_sans_donnees": _("document numérisé sans données lues"),
     "echec": _("lecture en échec"),
     "ignoree": _("lecture ignorée"),
     "delai_depasse": _("Délai dépassé : la notation n’a pas abouti ; vous pouvez la relancer."),
@@ -174,6 +180,10 @@ MOTIFS = {
     ),
     "grille_non_conforme": _("Grille non conforme : corrigez la grille avant de noter."),
     "concours_termine": _("Le concours est terminé : la notation n’a pas été exécutée."),
+    "non_notable": _(
+        "La candidature ne remplit plus les conditions de notation (statut, éligibilité ou "
+        "grille) : la notation n’a pas été exécutée."
+    ),
 }
 #: Mentions d'une notation (affichage).
 MENTIONS = {
@@ -308,10 +318,11 @@ def candidature_notable(candidature: Candidature) -> Notabilite:
 # --------------------------------------------------------------------------------------
 
 _PAGE = re.compile(r"^=== Page (\d+) ===$", re.MULTILINE)
-#: Balises de délimitation de la consigne neutralisées dans tout contenu inséré (injection).
+#: Balises de délimitation de la consigne neutralisées dans tout contenu inséré (injection) :
+#: sans borne de longueur, sur plusieurs lignes, ouverture seule si jamais refermée.
 _BALISES = re.compile(
-    r"(?:<|&lt;|＜|‹)\s*/?\s*(?:document|poste|criteres|donnees_declarees)\b[^>\n]{0,200}?"
-    r"(?:>|&gt;|＞|›)",
+    r"(?:<|&lt;|＜|‹)\s*/?\s*(?:document|poste|criteres|donnees_declarees)\b"
+    r"(?:[^<>＜＞‹›]*?(?:>|&gt;|＞|›))?",
     re.IGNORECASE,
 )
 
@@ -320,22 +331,50 @@ def neutraliser(texte: str) -> str:
     return _BALISES.sub("[balise retirée]", neutraliser_balises(texte or ""))
 
 
+def _reperes_retenus(texte: str) -> list[re.Match]:
+    """Vrais repères ``=== Page N ===`` (1, 2, 3… dans l'ordre). Un repère forgé dans le
+    contenu d'une page annonce une page suivante **avant** son vrai repère : pour chaque
+    numéro, le dernier repère compatible avec l'ordre des suivants est retenu."""
+    par_numero: dict[int, list[re.Match]] = {}
+    for m in _PAGE.finditer(texte):
+        par_numero.setdefault(int(m.group(1)), []).append(m)
+    n = 0
+    while n + 1 in par_numero:
+        n += 1
+    retenus: list[re.Match] = []
+    limite = len(texte) + 1
+    for numero in range(n, 0, -1):
+        avant = [m for m in par_numero[numero] if m.start() < limite]
+        if not avant:  # ordre incohérent : premier repère de chaque page, dans l’ordre
+            retenus = []
+            for m in _PAGE.finditer(texte):
+                if int(m.group(1)) == len(retenus) + 1:
+                    retenus.append(m)
+            return retenus
+        retenus.append(avant[-1])
+        limite = avant[-1].start()
+    return retenus[::-1]
+
+
 def pages_de(texte: str) -> dict[int, str]:
-    morceaux = _PAGE.split(texte or "")
-    if len(morceaux) < 3:
-        return {}
-    return {int(morceaux[i]): morceaux[i + 1].strip() for i in range(1, len(morceaux) - 1, 2)}
+    """Pages d'un texte lu (repères ``=== Page N ===``) ; tout autre repère du contenu est
+    neutralisé (repère forgé)."""
+    texte = texte or ""
+    coupes = _reperes_retenus(texte)
+    pages = {}
+    for i, m in enumerate(coupes):
+        fin = coupes[i + 1].start() if i + 1 < len(coupes) else len(texte)
+        pages[i + 1] = retirer_reperes(texte[m.end() : fin]).strip()
+    return pages
 
 
 def texte_segment(texte: str, pages: tuple[int, int] | None) -> str:
     """Texte d'un document : tout le texte d'une pièce simple, les pages du segment pour un
-    dossier combiné (repères ``=== Page N ===`` conservés)."""
-    if not pages:
-        return texte or ""
+    dossier combiné. Les repères de page sont reconstruits ; ceux du contenu sont neutralisés."""
     par_page = pages_de(texte)
     if not par_page:
-        return texte or ""
-    a, b = pages
+        return retirer_reperes(texte)
+    a, b = pages or (1, max(par_page))
     return "\n".join(f"=== Page {p} ===\n{par_page[p]}" for p in range(a, b + 1) if p in par_page)
 
 
@@ -508,6 +547,7 @@ def preparer_dossier(candidature: Candidature) -> Dossier:
 
     pieces = _pieces_lisibles(candidature.pk)
     etat = etat_dossier(pieces)
+    partielle = list(etat.partielle)
     documents: list[DocumentEnvoye] = []
     for piece in pieces:
         courante = next(
@@ -521,6 +561,13 @@ def preparer_dossier(candidature: Candidature) -> Dossier:
         for doc in documents_de(courante):
             if doc.type not in SOURCE_DU_TYPE:
                 continue  # segment « autre » : jamais envoyé (règle 28)
+            if numerise and doc.donnees is None:
+                # Segment numérisé sans bloc de données lues : rien à envoyer, compté comme
+                # lecture partielle (jamais d'erreur interne).
+                partielle.append(
+                    {"piece_id": piece.pk, "type": doc.type, "motif": "segment_sans_donnees"}
+                )
+                continue
             if numerise:
                 data = doc.donnees.model_dump(
                     mode="json", exclude={"nom_titulaire", "remarques", "confiance"}
@@ -544,7 +591,7 @@ def preparer_dossier(candidature: Candidature) -> Dossier:
     return Dossier(
         documents=documents,
         declarees=nettoyer(_json(declarees)) if declarees else "",
-        partielle=etat.partielle,
+        partielle=partielle,
         empreinte=empreinte_dossier(candidature, pieces_all(candidature, pieces)),
         pieces=pieces,
     )
@@ -580,24 +627,29 @@ def poste_envoye(poste) -> dict:
     }
 
 
-def criteres_envoyes(criteres: Sequence[Critere]) -> list[dict]:
+def criteres_envoyes(criteres: Sequence[Critere], concours=None) -> list[dict]:
     """Critères envoyés : jamais la pondération ni la note maximale (l'IA ne connaît pas le
-    poids des critères)."""
+    poids des critères) ; nom de l'organisation retiré des textes saisis."""
     libelles = dict(SourceAttendue.choices)
+
+    def n(texte) -> str:
+        texte = str(texte or "")
+        return sans_organisation(texte, concours) if concours is not None else texte
+
     return [
         {
             "code": c.code,
-            "libelle": c.libelle,
-            "description": c.description,
+            "libelle": n(c.libelle),
+            "description": n(c.description),
             "echelle": [
                 {
                     "niveau": k,
-                    "libelle": (n or {}).get("libelle", ""),
-                    "descripteur": (n or {}).get("descripteur", ""),
+                    "libelle": n((x or {}).get("libelle", "")),
+                    "descripteur": n((x or {}).get("descripteur", "")),
                 }
-                for k, n in enumerate(c.echelle or [])
+                for k, x in enumerate(c.echelle or [])
             ],
-            "consignes": c.consignes_ia,
+            "consignes": n(c.consignes_ia),
             "sources_attendues": [str(libelles.get(s, s)) for s in (c.sources_attendues or [])],
         }
         for c in criteres
@@ -843,14 +895,44 @@ def score_courant(candidature_id: int) -> Score | None:
 # --------------------------------------------------------------------------------------
 
 
+def _journal_systeme(score_id: int, candidature_id: int, avant: str, motif: str) -> None:
+    """Transition faite par le système (sans utilisateur) : entrée ``update`` technique, sans
+    donnée nominative."""
+    log(
+        AuditAction.UPDATE,
+        actor_repr="système",
+        object_repr=f"Notation #{score_id} (Candidature #{candidature_id})",
+        before={"statut": avant},
+        after={"statut": Statut.ECHEC, "motif_echec": motif},
+        metadata={
+            "operation": "score_grille_systeme",
+            "score_id": score_id,
+            "candidature_id": candidature_id,
+            "motif": motif,
+        },
+    )
+
+
 def expirer_actives(candidature_id: int) -> int:
     """Notations actives depuis plus de 20 minutes → échec « délai dépassé ». Appelé au
-    lancement et par la tâche, jamais par un affichage (règle 25)."""
-    return Score.objects.filter(
-        candidature_id=candidature_id,
-        statut__in=Score.STATUTS_ACTIFS,
-        created_at__lt=delai_limite(),
-    ).update(statut=Statut.ECHEC, motif_echec="delai_depasse", terminee_le=timezone.now())
+    lancement et par la tâche, jamais par un affichage (règle 25). Chaque passage est
+    journalisé."""
+    limite = delai_limite()
+    expirees = list(
+        Score.objects.filter(
+            candidature_id=candidature_id,
+            statut__in=Score.STATUTS_ACTIFS,
+            created_at__lt=limite,
+        ).values_list("pk", "statut")
+    )
+    nb = 0
+    for pk, avant in expirees:
+        if Score.objects.filter(pk=pk, statut__in=Score.STATUTS_ACTIFS).update(
+            statut=Statut.ECHEC, motif_echec="delai_depasse", terminee_le=timezone.now()
+        ):
+            _journal_systeme(pk, candidature_id, avant, "delai_depasse")
+            nb += 1
+    return nb
 
 
 def _envoyer(score_ids: list[int]) -> None:
@@ -861,9 +943,11 @@ def _envoyer(score_ids: list[int]) -> None:
             noter_sur_grille.delay(pk)
         except Exception:  # noqa: BLE001 — broker indisponible : échec visible
             logger.exception("Notation #%s : mise en file impossible", pk)
-            Score.objects.filter(pk=pk, statut=Statut.EN_ATTENTE).update(
+            if Score.objects.filter(pk=pk, statut=Statut.EN_ATTENTE).update(
                 statut=Statut.ECHEC, motif_echec="file_indisponible", terminee_le=timezone.now()
-            )
+            ):
+                cid = Score.objects.filter(pk=pk).values_list("candidature_id", flat=True).first()
+                _journal_systeme(pk, cid, Statut.EN_ATTENTE, "file_indisponible")
 
 
 class _GrilleNonConforme(Exception):
@@ -1208,11 +1292,19 @@ def executer_notation(score_id: int, *, client: AIClient | None = None) -> Score
     score.terminee_le = timezone.now()
     with transaction.atomic():
         champs = {f: getattr(score, f) for f in _CHAMPS_CLOTURE}
-        if not Score.objects.filter(pk=score.pk, statut=Statut.EN_COURS).update(**champs):
-            logger.warning("Notation #%s close pendant l'exécution", score.pk)
-            return None
-        if criteres:
+        close = Score.objects.filter(pk=score.pk, statut=Statut.EN_COURS).update(**champs)
+        if close and criteres:
             ScoreCritere.objects.bulk_create([_ligne(score, c) for c in criteres])
+    if not close:
+        # Notation close pendant l'appel (délai dépassé) : résultat abandonné, mais l'appel IA
+        # éventuel reste rattaché au score et tracé (règle 35, traçabilité IA).
+        logger.warning("Notation #%s close pendant l'exécution", score.pk)
+        if score.appel_ia_id:
+            Score.objects.filter(pk=score.pk, appel_ia__isnull=True).update(
+                appel_ia_id=score.appel_ia_id, modele=score.modele
+            )
+        _journaliser(score, statut="abandonnee", motif="close_pendant_execution")
+        return None
     _journaliser(score)
     return score
 
@@ -1254,6 +1346,9 @@ def _noter(score: Score, client: AIClient | None) -> list[CritereInterprete]:
         raise _Arret(Statut.ECHEC, "lanceur_non_autorise")
     if candidature.poste_concours.concours.statut == Concours.Statut.TERMINE:
         raise _Arret(Statut.ECHEC, "concours_termine")
+    if not candidature_notable(candidature).ok:
+        # Règle 23 revérifiée à l'exécution (décision, retrait, grille désactivée…).
+        raise _Arret(Statut.ECHEC, "non_notable")
     criteres = list(grille.criteres.order_by("ordre", "id"))
     if conformite.criteres_non_conformes(grille):
         raise _Arret(Statut.ECHEC, "grille_non_conforme")
@@ -1288,7 +1383,9 @@ def _noter(score: Score, client: AIClient | None) -> list[CritereInterprete]:
             task=TACHE_IA,
             prompt=p,
             user_text=consigne(
-                poste_envoye(candidature.poste_concours), criteres_envoyes(criteres), dossier
+                poste_envoye(candidature.poste_concours),
+                criteres_envoyes(criteres, candidature.poste_concours.concours),
+                dossier,
             ),
             schema=ScoreGrille,
             known_names=noms,
@@ -1327,7 +1424,7 @@ def _calculer(score: Score, interpretes: list[CritereInterprete]) -> None:
     score.couverture = score.couverture_retenue = res.couverture
 
 
-def _journaliser(score: Score) -> None:
+def _journaliser(score: Score, *, statut: str = "", motif: str = "") -> None:
     """Entrée ``ai_call`` au nom du lanceur (CA43), sans donnée nominative."""
     user = score.auteur
     duree = score.appel_ia.duree_ms if score.appel_ia_id and score.appel_ia else None
@@ -1350,8 +1447,8 @@ def _journaliser(score: Score) -> None:
             "lexiques_version": score.lexiques_version,
             "conformite_version": score.conformite_version,
             "calcul_version": score.calcul_version,
-            "statut": score.statut,
-            "motif": score.motif_echec,
+            "statut": statut or score.statut,
+            "motif": motif or score.motif_echec,
             "duree_ms": duree,
             "nb_extraits_ecartes": score.nb_extraits_ecartes,
             **({"lot_id": str(score.lot_id)} if score.lot_id else {}),

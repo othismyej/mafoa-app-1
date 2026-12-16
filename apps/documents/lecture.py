@@ -288,7 +288,9 @@ class TextePdf:
     @property
     def balise(self) -> str:
         """Texte avec un repère par page, pour que l'IA cite la page source."""
-        return "\n".join(f"=== Page {i} ===\n{t.strip()}" for i, t in enumerate(self.pages, 1))
+        return "\n".join(
+            f"=== Page {i} ===\n{retirer_reperes(t).strip()}" for i, t in enumerate(self.pages, 1)
+        )
 
     @property
     def pages_sans_texte(self) -> list[int]:
@@ -396,9 +398,22 @@ CONSIGNE_TEXTE = (
 #: Balise de délimitation (ouvrante ou fermante, toute casse, espaces, attributs, forme
 #: échappée HTML) : neutralisée dans le texte de la pièce pour qu'un document ne puisse pas
 #: « fermer » le bloc et glisser des consignes (injection de prompt).
+#: Sans borne de longueur ni d'arrêt en fin de ligne (« </document\n> », attributs longs) ; une
+#: balise jamais refermée est neutralisée sur son ouverture seule. L'analyse s'arrête au
+#: chevron suivant : coût linéaire, même sur un texte hostile.
 _BALISE_DOCUMENT = re.compile(
-    r"(?:<|&lt;|＜|‹)\s*(/?)\s*document\b[^>\n]{0,200}?(?:>|&gt;|＞|›)", re.IGNORECASE
+    r"(?:<|&lt;|＜|‹)\s*(/?)\s*document\b(?:[^<>＜＞‹›]*?(?:>|&gt;|＞|›))?", re.IGNORECASE
 )
+#: Repère de page forgé dans le contenu d'une page (« === Page 3 === », variantes) : neutralisé
+#: avant l'ajout des vrais repères, pour qu'un document ne puisse pas déplacer une citation.
+REPERE_PAGE = re.compile(
+    r"^[ \t]*[=＝]{2,}[ \t]*page[ \t]*\d+[ \t]*[=＝]{2,}[ \t]*$", re.IGNORECASE | re.MULTILINE
+)
+REPERE_RETIRE = "[repère de page retiré]"
+
+
+def retirer_reperes(texte: str) -> str:
+    return REPERE_PAGE.sub(REPERE_RETIRE, texte or "")
 
 
 def neutraliser_balises(texte: str) -> str:

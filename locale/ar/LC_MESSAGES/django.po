@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-16 21:59+0000\n"
+"POT-Creation-Date: 2026-12-16 22:17+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -980,163 +980,173 @@ msgstr[3] ""
 msgstr[4] ""
 msgstr[5] ""
 
-#: apps/evaluation/notation.py:89
+#: apps/evaluation/notation.py:94
 msgid ""
 "Aide à la décision, pas une décision : cette note ne modifie pas le statut "
 "de la candidature. La décision reste humaine et motivée."
 msgstr ""
 
-#: apps/evaluation/notation.py:127
+#: apps/evaluation/notation.py:132
 msgid ""
 "La notation sur grille ne concerne que les candidatures à un poste de "
 "concours."
 msgstr ""
 
-#: apps/evaluation/notation.py:130
+#: apps/evaluation/notation.py:135
 msgid "Notation IA indisponible : service non configuré."
 msgstr ""
 
-#: apps/evaluation/notation.py:131
+#: apps/evaluation/notation.py:136
 msgid "Une notation est déjà en cours pour cette candidature."
 msgstr ""
 
-#: apps/evaluation/notation.py:136 templates/evaluation/_note_grille.html:39
+#: apps/evaluation/notation.py:141 templates/evaluation/_note_grille.html:39
 msgid ""
 "La note actuelle est à jour ; une nouvelle notation sera créée et remplacera "
 "l’affichage."
 msgstr ""
 
-#: apps/evaluation/notation.py:143
+#: apps/evaluation/notation.py:148
 msgid "Candidature retirée du site"
 msgstr ""
 
-#: apps/evaluation/notation.py:144
+#: apps/evaluation/notation.py:149
 msgid "Aucune grille active pour ce poste"
 msgstr ""
 
-#: apps/evaluation/notation.py:145
+#: apps/evaluation/notation.py:150
 msgid "Candidature non éligible ou rejetée : notation non proposée"
 msgstr ""
 
-#: apps/evaluation/notation.py:146
+#: apps/evaluation/notation.py:151
 msgid "Éligibilité non vérifiée"
 msgstr ""
 
-#: apps/evaluation/notation.py:148
+#: apps/evaluation/notation.py:153
 msgid "Classée non éligible par le moteur : statuez d’abord sur l’éligibilité"
 msgstr ""
 
-#: apps/evaluation/notation.py:151
+#: apps/evaluation/notation.py:156
 msgid ""
 "Le concours est terminé : les notations et corrections sont en lecture seule."
 msgstr ""
 
-#: apps/evaluation/notation.py:157
+#: apps/evaluation/notation.py:162
 msgid "pages numérisées non lues"
 msgstr ""
 
-#: apps/evaluation/notation.py:158
+#: apps/evaluation/notation.py:163
+msgid "document numérisé sans données lues"
+msgstr ""
+
+#: apps/evaluation/notation.py:164
 msgid "lecture en échec"
 msgstr ""
 
-#: apps/evaluation/notation.py:159
+#: apps/evaluation/notation.py:165
 msgid "lecture ignorée"
 msgstr ""
 
-#: apps/evaluation/notation.py:160
+#: apps/evaluation/notation.py:166
 msgid "Délai dépassé : la notation n’a pas abouti ; vous pouvez la relancer."
 msgstr ""
 
-#: apps/evaluation/notation.py:162
+#: apps/evaluation/notation.py:168
 msgid ""
 "Résultat écarté par le contrôle de conformité. Relancez la notation ; si le "
 "problème persiste, signalez-le à un administrateur."
 msgstr ""
 
-#: apps/evaluation/notation.py:166
+#: apps/evaluation/notation.py:172
 msgid ""
 "Dossier trop volumineux pour la notation automatique : notez manuellement."
 msgstr ""
 
-#: apps/evaluation/notation.py:168
+#: apps/evaluation/notation.py:174
 msgid "File de traitement indisponible : relancez la notation."
 msgstr ""
 
-#: apps/evaluation/notation.py:170
+#: apps/evaluation/notation.py:176
 msgid ""
 "La notation n’a pas abouti à la suite d’une erreur interne : vous pouvez la "
 "relancer."
 msgstr ""
 
-#: apps/evaluation/notation.py:173
+#: apps/evaluation/notation.py:179
 msgid ""
 "La personne qui a lancé la notation n’y est plus autorisée : relancez-la."
 msgstr ""
 
-#: apps/evaluation/notation.py:175
+#: apps/evaluation/notation.py:181
 msgid "Grille non conforme : corrigez la grille avant de noter."
 msgstr ""
 
-#: apps/evaluation/notation.py:176
+#: apps/evaluation/notation.py:182
 msgid "Le concours est terminé : la notation n’a pas été exécutée."
 msgstr ""
 
-#: apps/evaluation/notation.py:181
+#: apps/evaluation/notation.py:184
+msgid ""
+"La candidature ne remplit plus les conditions de notation (statut, "
+"éligibilité ou grille) : la notation n’a pas été exécutée."
+msgstr ""
+
+#: apps/evaluation/notation.py:191
 msgid ""
 "Contenu suspect dans le dossier (instructions adressées à l’IA) : les notes "
 "proposées sont à vérifier."
 msgstr ""
 
-#: apps/evaluation/notation.py:185
+#: apps/evaluation/notation.py:195
 msgid ""
 "Note non calculable : aucun document lisible ni aucune donnée déclarée utile "
 "aux critères."
 msgstr ""
 
-#: apps/evaluation/notation.py:190
+#: apps/evaluation/notation.py:200
 msgid "déclaratif (données déclarées seules)"
 msgstr ""
 
-#: apps/evaluation/notation.py:191
+#: apps/evaluation/notation.py:201
 msgid "Lecture peu fiable : vérifiez la pièce dans la visionneuse"
 msgstr ""
 
-#: apps/evaluation/notation.py:877
+#: apps/evaluation/notation.py:961
 #, python-format
 msgid ""
 "Grille non conforme : corrigez le critère « %(libelle)s » avant de noter."
 msgstr ""
 
-#: apps/evaluation/notation.py:1375 apps/evaluation/notation.py:1385
+#: apps/evaluation/notation.py:1472 apps/evaluation/notation.py:1482
 #, python-format
 msgid "Saisissez une note entre 0 et %(max)s, avec 2 décimales au plus."
 msgstr ""
 
-#: apps/evaluation/notation.py:1381
+#: apps/evaluation/notation.py:1478
 msgid "Note invalide."
 msgstr ""
 
-#: apps/evaluation/notation.py:1405
+#: apps/evaluation/notation.py:1502
 #, python-format
 msgid "Le motif est obligatoire (%(min)d à %(max)d caractères)."
 msgstr ""
 
-#: apps/evaluation/notation.py:1456
+#: apps/evaluation/notation.py:1553
 msgid ""
 "Seule la notation courante (terminée) peut être corrigée : une notation "
 "antérieure, échouée ou écartée ne se corrige pas."
 msgstr ""
 
-#: apps/evaluation/notation.py:1467
+#: apps/evaluation/notation.py:1564
 msgid "Critère inconnu pour cette notation."
 msgstr ""
 
-#: apps/evaluation/notation.py:1482
+#: apps/evaluation/notation.py:1579
 msgid ""
 "Une autre correction a été enregistrée entre-temps : vérifiez la note à jour."
 msgstr ""
 
-#: apps/evaluation/notation.py:1488
+#: apps/evaluation/notation.py:1585
 msgid "Aucune modification."
 msgstr ""
 
