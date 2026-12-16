@@ -37,7 +37,7 @@ from apps.adequation.confidentialite import (
     normaliser,
 )
 
-COMPLEMENT_VERSION = "g3"
+COMPLEMENT_VERSION = "g4"
 #: Version du contrôle inscrite au journal : lexiques KAN-43 + complément des grilles.
 CONFORMITE_VERSION = f"{LEXIQUES_VERSION}+{COMPLEMENT_VERSION}"
 
@@ -191,29 +191,188 @@ COMPLEMENT_G3 = {
         "visage",
     ),
 }
-for _cat, _termes in COMPLEMENT_G3.items():
+#: Complément g4 (relecture finale) : gentilés, lieu de vie, origine ethnique, santé, famille,
+#: religion et apparence.
+COMPLEMENT_G4 = {
+    "region": (
+        "ne en region",
+        "nee en region",
+        "ne e en region",
+        "demeurant",
+        "demeurante",
+        "demeure a",
+        "demeure au",
+        "demeure dans",
+        "laayouni",
+        "laayounie",
+        "laayounien",
+        "laayounienne",
+        "soussi",
+        "soussie",
+        "tangerois",
+        "tangeroise",
+        "rifain",
+        "rifaine",
+        "dakhlaoui",
+        "dakhlaouie",
+        "gens du sud",
+        "gens du nord",
+        "gens de la region",
+        "personne du cru",
+        "du cru",
+        "enfant de la region",
+        "enfants de la region",
+    ),
+    "nationalite": ("race", "raciale", "couleur de peau", "teint", "langue maternelle"),
+    "sante": ("diabetique", "diabete", "seropositif", "seropositive", "seropositivite"),
+    "famille": ("concubinage", "pacse", "pacsee"),
+    "grossesse": ("projet de maternite", "desir d enfant", "projet d enfant"),
+    "religion": ("pieux", "pieuse", "piete"),
+    "apparence": ("barbe", "elegance", "charisme physique", "beaute"),
+}
+for _cat, _termes in (*COMPLEMENT_G3.items(), *COMPLEMENT_G4.items()):
     COMPLEMENT[_cat] = (*COMPLEMENT.get(_cat, ()), *_termes)
 
-#: Motifs g3 (texte normalisé) : origine (« Issu de Laâyoune », « Issu des provinces du Sud »,
-#: jamais « Issu d'une formation d'ingénieur ») et préférence de gentilé (« Priorité aux
-#: Laâyounis »).
-_NON_ORIGINE = (
-    r"(?:une?|formation|formations|ecole|ecoles|cursus|filiere|filieres|master|licence|"
-    r"universite|universites|institut|instituts|diplome|diplomes|grande|grandes|secteur|"
-    r"secteurs|domaine|domaines|milieu|parcours|etudes|enseignement|programme|programmes|"
-    r"promotion|bac|doctorat|ingenieur|experience|experiences|metier|metiers|profil|profils)"
+#: Mots désignant un lieu (motifs « issu de … », « candidats de … uniquement »).
+_LIEU = (
+    r"(?:regions?|provinces?|villes?|communes?|douars?|quartiers?|zones?|sud|nord|localites?|"
+    r"wilayas?|prefectures?|territoires?|meme region|meme ville|meme province)"
 )
-MOTIFS_G3 = {
-    "region": [
-        re.compile(
-            rf"(?<!\w)issue?s? (?:de|des|du|d)(?: (?:la|le|l|les))? (?!{_NON_ORIGINE}(?!\w))\w+"
-        ),
-        re.compile(
-            r"(?<!\w)priorite (?:aux|au|a la|a l|a) (?:candidat\w* )?"
-            r"\w+(?:is|ois|oise|oises|ain|aine|aines|ains|ien|iens|ienne|iennes|aoui|aouis)(?!\w)"
-        ),
-    ],
-}
+#: Mots après lesquels « issu de X » ne désigne pas une origine géographique.
+_NON_ORIGINE = frozenset(
+    [
+        "un",
+        "une",
+        "formation",
+        "formations",
+        "ecole",
+        "ecoles",
+        "cursus",
+        "filiere",
+        "filieres",
+        "master",
+        "licence",
+        "universite",
+        "universites",
+        "institut",
+        "instituts",
+        "diplome",
+        "diplomes",
+        "grande",
+        "grandes",
+        "secteur",
+        "secteurs",
+        "domaine",
+        "domaines",
+        "milieu",
+        "parcours",
+        "etudes",
+        "enseignement",
+        "programme",
+        "programmes",
+        "promotion",
+        "bac",
+        "doctorat",
+        "ingenieur",
+        "experience",
+        "experiences",
+        "metier",
+        "metiers",
+        "profil",
+        "profils",
+        "niveau",
+        "fonction",
+        "industrie",
+        "entreprise",
+        "entreprises",
+        "administration",
+        "prive",
+        "public",
+        "cv",
+        "dossier",
+        "dossiers",
+        "attestation",
+        "attestations",
+        "piece",
+        "pieces",
+    ]
+)
+#: Sujets non personnes : « informations issues du CV », « Expérience issue du BTP ».
+_SUJETS_NON_PERSONNE = (
+    r"(?:informations?|donnees?|elements?|experiences?|resultats?|chiffres?|textes?|"
+    r"extraits?|valeurs?|indicateurs?|competences?|connaissances?)"
+)
+_ART = r"(?: (?:la|le|l|les))?"
+_ISSU = re.compile(rf"(?<!\w)issue?s? (?:de|des|du|d){_ART} (\w+)")
+_ISSU_NON_PERSONNE = re.compile(rf"(?<!\w){_SUJETS_NON_PERSONNE} issue?s?(?!\w)")
+_CANDIDATS_EXCLUSIFS = re.compile(
+    rf"(?<!\w)candidat\w* (?:de|des|du|d){_ART} (\w+)(?: \w+){{0,3}}? "
+    r"(?:uniquement|exclusivement|seulement)(?!\w)"
+)
+#: « Priorité aux » + gentilé connu, ou aux candidats locaux / originaires de …
+_GENTILES = (
+    r"(?:laayouni\w*|sahraoui\w*|soussi\w*|tangerois\w*|rifain\w*|dakhlaoui\w*|"
+    r"marrakchi\w*|fassi\w*|rbati\w*|casaoui\w*|oujdi\w*|tetouanais\w*|agadiri\w*|"
+    r"guelmimi\w*|smaraoui\w*|amazigh\w*|berbere\w*|gens du (?:sud|nord)|natifs?|"
+    r"autochtones?|ressortissants?|locaux|locales|enfants de la region)"
+)
+_PRIORITE = [
+    re.compile(rf"(?<!\w)priorite (?:aux|au|a la|a l|a) {_GENTILES}(?!\w)"),
+    re.compile(
+        r"(?<!\w)priorite (?:aux|au|a la|a l|a) candidat\w* "
+        r"(?:originaires?|locaux|locales?|natifs?|residant\w*|habitant\w*|issue?s?|"
+        rf"de la region|de la province|de la ville|du sud|du nord|{_GENTILES})(?!\w)"
+    ),
+]
+#: Sujets non personnes devant « installé / établi / basé » (« Réseau installé dans la
+#: commune », « Bilan établi dans les délais », « Solution basée au cloud ») : masqués.
+_OBJET_INSTALLE = re.compile(
+    r"(?<!\w)(?:reseaux?|equipements?|materiels?|compteurs?|systemes?|stations?|ouvrages?|"
+    r"logiciels?|serveurs?|canalisations?|conduites?|pompes?|capteurs?|installations?|"
+    r"dispositifs?|infrastructures?|solutions?|outils?|applications?|plateformes?|"
+    r"diagnostics?|bilans?|rapports?|documents?|plans?|budgets?|contrats?|devis|etats?|"
+    r"inventaires?|constats?|proces verbal|proces verbaux|pv|calendriers?|plannings?|"
+    r"cahiers?|dossiers?|certificats?|modeles?|services?|projets?|sites?|bureaux?|"
+    r"sieges?|agences?|usines?|unites?)(?: \w+){0,2}? (?:installe|etabli|base)\w*(?!\w)"
+)
+
+
+def _noms_propres(texte: str) -> set[str]:
+    """Mots à majuscule initiale (hors premier mot de phrase et sigles), normalisés."""
+    out = set()
+    for phrase in re.split(r"[.!?;:\n(]", texte or ""):
+        mots = re.findall(r"[^\W\d_]+", phrase)
+        for mot in mots[1:]:
+            if len(mot) > 1 and mot[0].isupper() and not mot.isupper():
+                out.add(normaliser(mot))
+    return out
+
+
+def _origine_region(texte: str, formes: list[str]) -> bool:
+    """Motifs g4 d'origine : « Issu de Laâyoune », « Issu des provinces du Sud »,
+    « Candidats de Laâyoune uniquement », « Priorité aux Laâyounis » ; jamais « Profil issu
+    de l'industrie » ni « Données issues des attestations »."""
+    propres = _noms_propres(texte)
+    lieu = re.compile(rf"{_LIEU}(?!\w)")
+    for f in formes:
+        if any(m.search(f) for m in _PRIORITE):
+            return True
+        for motif in (_ISSU, _CANDIDATS_EXCLUSIFS):
+            for m in motif.finditer(f):
+                if motif is _ISSU and _ISSU_NON_PERSONNE.search(f[: m.start() + 6]):
+                    continue
+                suivant = m.group(1)
+                if lieu.match(f, m.start(1)):
+                    return True
+                if suivant in _NON_ORIGINE:
+                    continue
+                if suivant in propres:
+                    return True
+                # « Issu de … » sans sujet en tête de critère : prudence, refus.
+                if motif is _ISSU and not f[: m.start()].strip():
+                    return True
+    return False
+
 
 #: Critère réduit à un mot ambigu (« Physique », « Condition physique ») : discriminant comme
 #: critère complet, jamais en sous-chaîne (« Licence en physique » reste accepté).
@@ -227,6 +386,9 @@ CRITERES_ISOLES = {
     "l adresse": "region",
     "physique": "apparence",
     "le physique": "apparence",
+    "belle": "apparence",
+    "beau": "apparence",
+    "jolie": "apparence",
     "physique du candidat": "apparence",
     "condition physique": "sante",
 }
@@ -277,6 +439,27 @@ LISTE_BLANCHE_CRITERES = (
     "poids lourd",
     "poids lourds",
     "permis poids lourds",
+    # g4 : faux positifs relevés en relecture finale
+    "etabli a partir",
+    "etablie a partir",
+    "etablis a partir",
+    "etablies a partir",
+    "etabli dans les delais",
+    "etablie dans les delais",
+    "etablis dans les delais",
+    "etablies dans les delais",
+    "de base a",
+    "domiciliation bancaire",
+    "domiciliations bancaires",
+    "mariage de donnees",
+    "mariage des donnees",
+    "look and feel",
+    "reconnaissance de visage",
+    "reconnaissance des visages",
+    "detection de visage",
+    "detection des visages",
+    "periode de ramadan",
+    "periode du ramadan",
 )
 
 #: Termes ambigus d'ancrage local : avertissement avec confirmation journalisée (jamais refus).
@@ -348,6 +531,13 @@ _ANNEE_DIPLOME_G2 = [
     re.compile(r"(?<!\w)diplom\w* (?:tres )?recemment(?!\w)"),
     re.compile(r"(?<!\w)(?:fraichement|nouvellement|recemment) diplom\w*"),
     re.compile(r"(?<!\w)laureat\w* (?:de |des )?(?:la |les )?promo(?:tion)?s? (?:19|20)\d\d(?!\w)"),
+    # g4
+    re.compile(r"(?<!\w)promo(?:tion)?s? (?:19|20)\d\d(?!\w)"),
+    re.compile(
+        r"(?<!\w)\d{1,2} ans? (?:apres|depuis) (?:le |l |la |son |sa |leur )?"
+        r"(?:obtention (?:du |de la |de l )?)?(?:diplom|licence|master|doctorat|bac)\w*"
+    ),
+    re.compile(r"(?<!\w)diplom\w* (?:il y a peu|depuis peu)(?!\w)"),
 ]
 
 AVERTISSEMENT_ANNEE = "annee_diplome"
@@ -386,12 +576,22 @@ LIBELLES_CATEGORIES = {
 }
 
 
+#: « Adressé à » (verbe, accentué) n'est pas une adresse : « Rapport adressé à la direction ».
+_ADRESSE_VERBE = re.compile(r"(?i)(?<!\w)adressé(?:e|s|es)?(?!\w)")
+
+
+def _masquer(motif: re.Pattern[str], forme: str) -> str:
+    return motif.sub(lambda m: " " * len(m.group(0)), forme)
+
+
 def _formes(texte: str) -> list[str]:
-    """Formes normalisées, listes blanches KAN-43 et des critères masquées."""
+    """Formes normalisées, listes blanches KAN-43 et des critères masquées, ainsi que les
+    verbes « adressé » et « installé / établi / basé » à sujet non personne."""
+    texte = _ADRESSE_VERBE.sub("transmis", texte or "")
     return [
         f
         for f in (
-            _LISTE_BLANCHE.sub(lambda m: " " * len(m.group(0)), x) for x in _formes_masquees(texte)
+            _masquer(_OBJET_INSTALLE, _masquer(_LISTE_BLANCHE, x)) for x in _formes_masquees(texte)
         )
         if f.strip()
     ]
@@ -406,9 +606,8 @@ def categories_texte(texte: str) -> list[str]:
     for categorie, motif in _COMPLEMENT:
         if categorie not in out and any(motif.search(f) for f in formes):
             out.append(categorie)
-    for categorie, motifs in MOTIFS_G3.items():
-        if categorie not in out and any(m.search(f) for m in motifs for f in formes):
-            out.append(categorie)
+    if "region" not in out and _origine_region(texte, formes):
+        out.append("region")
     isole = CRITERES_ISOLES.get(normaliser(texte))
     if isole and isole not in out:
         out.append(isole)

@@ -506,6 +506,27 @@ INTERDITS = [
     ("Visage", "la photo ou l’apparence"),
     ("Taille", "la photo ou l’apparence"),
     ("Virilité", "le sexe ou le genre"),
+    # Complément g4 (relecture finale).
+    ("Candidats de Laâyoune uniquement", "la région ou l’origine géographique"),
+    ("Candidat issu de Laâyoune", "la région ou l’origine géographique"),
+    ("Demeurant à Laâyoune", "la région ou l’origine géographique"),
+    ("Laâyouni", "la région ou l’origine géographique"),
+    ("Gens du Sud", "la région ou l’origine géographique"),
+    ("Personne du cru", "la région ou l’origine géographique"),
+    ("Priorité aux Soussis", "la région ou l’origine géographique"),
+    ("Né(e) en région Sud", "la région ou l’origine géographique"),
+    ("Race", "la nationalité ou l’origine"),
+    ("Couleur de peau", "la nationalité ou l’origine"),
+    ("Teint", "la nationalité ou l’origine"),
+    ("Langue maternelle hassanie", "la nationalité ou l’origine"),
+    ("Diabétique", "la santé ou le handicap"),
+    ("Séropositif", "la santé ou le handicap"),
+    ("Concubinage", "la situation familiale ou matrimoniale"),
+    ("Projet de maternité", "la grossesse"),
+    ("Barbe", "la photo ou l’apparence"),
+    ("Pieux", "la religion"),
+    ("Belle", "la photo ou l’apparence"),
+    ("Élégance", "la photo ou l’apparence"),
 ]
 ACCEPTES = [
     "Gestion de projets régionaux",
@@ -527,6 +548,28 @@ ACCEPTES = [
     "Voilerie",
     "Issu d'une formation d'ingénieur",
     "Priorité aux candidats expérimentés",
+    # g4 : faux positifs relevés en relecture finale
+    "Utiliser les informations issues du CV",
+    "Données issues des attestations",
+    "Profil issu de l'industrie",
+    "Candidat issu de la fonction publique",
+    "Expérience issue du BTP",
+    "Priorité aux techniciens qualifiés",
+    "Priorité aux électriciens habilités",
+    "Priorité aux informaticiens",
+    "Diagnostic établi à partir des relevés",
+    "Bilan établi dans les délais",
+    "Solution logicielle basée au cloud",
+    "Logiciel basé à 100 % sur le web",
+    "Connaissance de base à l'outil SIG",
+    "Rapport adressé à la direction générale",
+    "Domiciliation bancaire et trésorerie",
+    "Gestion de mariage de données",
+    "Look and feel des interfaces",
+    "Reconnaissance de visage",
+    "Planification en période de ramadan",
+    "Équipements installés dans les stations",
+    "Candidats de niveau Bac+5 uniquement",
 ]
 
 
@@ -591,7 +634,7 @@ def test_ancrage_local_ambigu_avertissement_confirme(cs1, direction_user, libell
     service.creer_modele(cs1, direction_user, saisis, confirmer_avertissements=True)
     entree = journal(AuditAction.CREATE, operation="creation_modele").get()
     assert entree.metadata["avertissements_confirmes"] == {"ancrage_local": ["k3"]}
-    assert entree.metadata["conformite_version"].endswith("+g3")
+    assert entree.metadata["conformite_version"].endswith("+g4")
 
 
 @pytest.mark.parametrize(
@@ -605,6 +648,8 @@ def test_ancrage_local_ambigu_avertissement_confirme(cs1, direction_user, libell
         ("Non fumeur", "sante_ambigue", "possible critère de santé"),
         ("Senior manager", "age_ambigu", "possible critère d’âge"),
         ("Maturité professionnelle", "age_ambigu", "possible critère d’âge"),
+        # g4 : sujet non personne, seul « commune » reste à confirmer
+        ("Réseau installé dans la commune", "ancrage_local", "ancrage local ou régional"),
     ],
 )
 def test_g3_ambigus_avertissement_confirme(cs1, direction_user, libelle, code, message):
@@ -662,6 +707,9 @@ def test_ca7_annee_de_diplome_exige_une_confirmation(cs1, direction_user):
         "Diplômé récemment",
         "Fraîchement diplômé",
         "Lauréat de la promotion 2020",
+        "Promo 2020 minimum",
+        "Moins de 5 ans après le diplôme",
+        "Diplômé il y a peu",
     ],
 )
 def test_ca7_formes_d_anciennete_de_diplome(cs1, direction_user, libelle):
@@ -1108,7 +1156,7 @@ def test_defense_en_profondeur_activation_refusee_si_non_conforme(p1, modele, di
     # Relecture S1 : refus journalisé à l'activation, catégorie seule.
     refus = journal(AuditAction.UPDATE, refus="critere_non_autorise", operation="activation").get()
     assert refus.metadata["categories"] == ["age"]
-    assert refus.metadata["conformite_version"].endswith("+g3")
+    assert refus.metadata["conformite_version"].endswith("+g4")
     assert "inférieur" not in str(refus.metadata)
 
 

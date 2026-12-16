@@ -172,6 +172,11 @@ corrections devient **consultation seule** (règle 52).
    l'âge, la région, l'origine, la situation familiale, la religion, la santé ou l'apparence). »,
    sans recopier le texte dans le journal. « Connaissances en santé publique » reste accepté
    (liste blanche). Le contrôle porte la version `LEXIQUES_VERSION` en vigueur.
+   *Mise en œuvre (relectures conformité)* : le lexique KAN-43 est complété, pour les grilles
+   seulement, par un complément versionné (`apps/evaluation/grille_conformite.py`, liste blanche
+   métier propre aux critères) ; le journal porte `CONFORMITE_VERSION` (« 6+g4 »). Les termes
+   ambigus (ancrage local, santé, âge, ancienneté de diplôme) donnent un avertissement à
+   confirmer, journalisé, jamais un refus.
 10. **Année de diplôme exigée** (`annee_diplome_exigee`, « Diplômé après 2015 ») : enregistrement
     possible après une **confirmation explicite** de l'avertissement « Exigence d'année de
     diplôme : possible critère d'âge indirect, à vérifier. », inscrite au journal (Q19).
