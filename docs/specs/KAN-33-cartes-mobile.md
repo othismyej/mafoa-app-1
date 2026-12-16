@@ -2,8 +2,8 @@
 
 - **Ticket** : https://othmane-smyej.atlassian.net/browse/KAN-33
 - **Epic** : E2 — Écrans concours et éligibilité (suite de KAN-32 ; à confirmer dans Jira)
-- **Statut** : brouillon — choix de mise en œuvre **à confirmer** par le Product Owner
-  (voir « Questions ouvertes »).
+- **Statut** : validée — choix par défaut retenus par le PO le 2026-12-16 (consigne : prendre
+  les réponses recommandées, ajustement possible après).
 
 ## Contexte
 
@@ -49,13 +49,17 @@ Inchangés (KAN-10, KAN-38, KAN-39) :
    candidat (lien vers la fiche, seul lien de la carte), puis une ligne « libellé : valeur »
    par colonne du tableau, dans le même ordre : date de candidature, statut (avec le badge
    « absente du site » le cas échéant), verdict, anomalies (nombre + gravité maximale, ou
-   « Aucune »), et « Adéquation » sur la page d'une offre. Les candidatures spontanées gardent
+   « Aucune anomalie »), et « Adéquation » sur la page d'une offre. Les candidatures spontanées gardent
    leurs colonnes (situation actuelle, secteur, pays de recherche, pièces, statut, anomalies).
 4. **Minimisation** : aucune donnée supplémentaire par rapport au tableau (ni CIN, ni date de
    naissance, ni ville, ni région, ni sexe, ni email, ni téléphone).
 5. Les libellés des lignes viennent d'attributs `data-label` traduits (`{% translate %}`)
-   et sont affichés par CSS (`content: attr(data-label)`) : aucun texte ajouté dans les
-   cellules, donc les textes testés des cellules restent identiques.
+   et sont affichés par CSS (`content: attr(data-label)`). Seule exception : sans anomalie,
+   la cellule contient le texte « Aucune anomalie » réservé aux lecteurs d'écran dans le
+   tableau (`sr-only`) et rendu visible en carte (`visible-en-carte`), comme pour les
+   spontanées. **Sémantique de tableau explicite** : `display: block` faisant perdre la sémantique de
+   tableau à Safari et Firefox, le balisage porte des rôles ARIA explicites (`role="table"`,
+   `rowgroup`, `row`, `columnheader`, `cell`), sans effet sur le rendu bureau.
 6. Le tri reste disponible sur mobile : l'en-tête du tableau devient une barre « Trier par »
    avec les mêmes liens (`data-tri`), l'état actif restant porté par `aria-sort`. Les colonnes
    non triables (spontanées) n'apparaissent pas dans cette barre. La case « tout sélectionner »
@@ -77,8 +81,12 @@ Inchangés (KAN-10, KAN-38, KAN-39) :
   fiche candidature ; la ligne `tr` n'est ni un lien ni dans un lien.
 - **CA3** — Avec les actions en lot actives (poste), chaque ligne contient exactement une case
   `input[name=ids][form=lot]` ; la page n'en contient pas plus que de candidatures affichées.
-- **CA4** — Une candidature sans anomalie a une cellule anomalies vide (texte « ») portant
-  `data-vide="Aucune"` ; une candidature au verdict « à vérifier » porte `data-a-verifier`.
+- **CA4** — Une candidature sans anomalie a une cellule anomalies dont le seul contenu est
+  `<span class="sr-only visible-en-carte">Aucune anomalie</span>` ; une candidature au
+  verdict « à vérifier » porte `data-a-verifier`.
+- **CA4 bis** — Le tableau porte `role="table"`, `thead`/`tbody` `role="rowgroup"`, chaque
+  `tr` `role="row"`, chaque `th` `role="columnheader"`, chaque `td` `role="cell"`
+  (poste, offre, spontanées).
 - **CA5** — Les valeurs affichées (nom, date, statut, verdict, anomalies) sont identiques à
   celles du tableau KAN-10 ; aucune donnée sensible (CIN, date de naissance, ville, région,
   email, téléphone) n'apparaît dans la page ni dans le fragment.
@@ -119,7 +127,7 @@ Inchangés (KAN-10, KAN-38, KAN-39) :
 
 ## Questions ouvertes
 
-- [ ] Inclure la liste des candidatures spontanées (proposé : oui, même structure).
-- [ ] Ordre des lignes dans la carte : ordre des colonnes du tableau (proposé) plutôt que
-  « date en dernier ».
-- [ ] Barre « Trier par » visible sur mobile (proposé) ou tri masqué sur mobile.
+- [x] Inclure la liste des candidatures spontanées : **oui** (même structure).
+- [x] Ordre des lignes dans la carte : **ordre des colonnes du tableau**, la date vient juste
+  après le nom.
+- [x] Barre « Trier par » sur mobile : **conservée**.

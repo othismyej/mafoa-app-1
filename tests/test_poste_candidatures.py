@@ -428,10 +428,12 @@ def test_colonnes_de_chaque_ligne(client, direction_user, ref):
     def badges(key):
         return col(by_key[key], "anomalies").find_all(lambda n: "data-gravite" in n.attrs)
 
-    assert col(by_key["youssef"], "anomalies").text() == ""
+    # Sans anomalie : seul le texte « Aucune anomalie » (lecteurs d'écran, visible en carte
+    # mobile depuis KAN-33).
+    assert col(by_key["youssef"], "anomalies").text() == "Aucune anomalie"
     assert not badges("youssef")
-    assert col(by_key["karim"], "anomalies").text() == ""
-    assert col(by_key["nora"], "anomalies").text() == ""
+    assert col(by_key["karim"], "anomalies").text() == "Aucune anomalie"
+    assert col(by_key["nora"], "anomalies").text() == "Aucune anomalie"
 
     omar = col(by_key["omar"], "anomalies")
     assert re.match(r"^2\b", omar.text())

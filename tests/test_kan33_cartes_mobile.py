@@ -130,15 +130,22 @@ def test_ca3_une_seule_case_de_selection_par_candidature(client, direction_user,
 
 
 def test_ca4_anomalies_vides_et_liseré_a_verifier(client, direction_user, ref):  # noqa: F811 (fixture importée)
-    """CA4 — Sans anomalie, cellule strictement vide avec data-vide « Aucune » ; les verdicts
-    « à vérifier » portent data-a-verifier sur la carte, et seulement eux."""
+    """CA4 — Sans anomalie, la cellule ne contient que « Aucune anomalie » en vrai texte
+    (sr-only dans le tableau, visible en carte) ; les verdicts « à vérifier » portent
+    data-a-verifier sur la carte, et seulement eux."""
     html = get(client, direction_user, ref).content.decode()
     root = parse(html)
     lignes = by_key(ref, root)
     for key in ("youssef", "karim", "nora"):
         cellule = col(lignes[key], "anomalies")
-        assert cellule.attrs.get("data-vide") == "Aucune"
-        assert cellule.ordered == [], key  # vide, sans espace : sélecteur CSS :empty
+        assert "data-vide" not in cellule.attrs
+        enfants = [n for n in cellule.children]
+        assert len(enfants) == 1, key
+        assert enfants[0].tag == "span"
+        assert enfants[0].attrs["class"].split() == ["sr-only", "visible-en-carte"]
+        assert cellule.text() == "Aucune anomalie"
+    for key in ("sara", "imane", "omar"):
+        assert "Aucune anomalie" not in col(lignes[key], "anomalies").text()
     assert col(lignes["omar"], "anomalies").text().startswith("2")
     a_verifier = {k for k, r in lignes.items() if "data-a-verifier" in r.attrs}
     assert a_verifier == {"sara", "omar"}
@@ -280,11 +287,55 @@ def test_ca8_spontanees_en_cartes(client, direction_user, spontanees):
             for td in [n for n in ligne.children if n.tag == "td"]:
                 if td.attrs.get("data-col") != "candidat":
                     assert td.attrs.get("data-label"), td.attrs
-            assert "Aucune anomalie" in col(ligne, "anomalies").text()
+            assert col(ligne, "anomalies").text() == "Aucune anomalie"
         sans_tri = root.find_all(lambda n: n.tag == "th" and "data-sans-tri" in n.attrs)
         assert [th.text() for th in sans_tri] == ["Secteur actuel", "Pays de recherche", "Pièces"]
         for valeur in ("QS33", "Villefictivek33", "04/03/1992", "1992-03-04"):
             assert valeur not in body
+
+
+# --------------------------------------------------------------------------------------
+# Sémantique de tableau explicite (rôles ARIA)
+# --------------------------------------------------------------------------------------
+
+ROLES_ATTENDUS = {
+    "table": "table",
+    "thead": "rowgroup",
+    "tbody": "rowgroup",
+    "tr": "row",
+    "th": "columnheader",
+    "td": "cell",
+}
+
+
+def controle_roles(root):
+    wrap = cartes_wrap(root)
+    elements = wrap.find_all(lambda n: n.tag in ROLES_ATTENDUS)
+    assert {n.tag for n in elements} == set(ROLES_ATTENDUS)
+    for n in elements:
+        assert n.attrs.get("role") == ROLES_ATTENDUS[n.tag], (n.tag, n.attrs)
+    return wrap
+
+
+@pytest.mark.parametrize("htmx", [False, True], ids=["page", "htmx"])
+def test_ca4bis_roles_aria_poste(client, direction_user, ref, htmx):  # noqa: F811 (fixture importée)
+    """CA4 bis — Poste : rôles explicites sur tous les éléments du tableau, aria-sort conservé
+    sur l'en-tête actif (role columnheader)."""
+    root = parse(get(client, direction_user, ref, {"tri": "statut"}, **(HX if htmx else {})))
+    wrap = controle_roles(root)
+    actifs = wrap.find_all(lambda n: "aria-sort" in n.attrs)
+    assert len(actifs) == 1 and actifs[0].attrs["role"] == "columnheader"
+    assert len(wrap.find_all(lambda n: n.attrs.get("role") == "row")) == 1 + 6
+
+
+def test_ca4bis_roles_aria_offre_et_spontanees(client, direction_user, offre, spontanees):
+    """CA4 bis — Offre et spontanées : mêmes rôles explicites."""
+    client.force_login(direction_user)
+    for url in (
+        reverse("recruitment:offre_detail", args=[offre.pk]),
+        reverse("recruitment:spontanees_liste"),
+    ):
+        controle_roles(parse(client.get(url)))
 
 
 # --------------------------------------------------------------------------------------
@@ -317,7 +368,7 @@ def test_ca10_gabarits_traduits_logiques_et_sans_inline():
         assert not INTERDITS.search(texte), gabarit.name
         assert "style=" not in texte and "<script" not in texte
         assert not re.search(r"\son[a-z]+=", texte)
-        for valeur in re.findall(r'data-(?:label|vide|libelle-tri|libelle-carte)="([^"]*)"', texte):
+        for valeur in re.findall(r'data-(?:label|libelle-tri|libelle-carte)="([^"]*)"', texte):
             assert valeur.startswith("{% translate "), (gabarit.name, valeur)
 
 
@@ -333,3 +384,6 @@ def test_ca11_regles_css_limitees_au_mobile():
     assert "@media not all and (min-width:768px){.table-cartes{" in compile_
     assert "content:attr(data-label)" in compile_
     assert "content:attr(data-libelle-tri)" in compile_
+    assert "data-vide" not in source and "data-vide" not in compile_
+    # « Tout sélectionner » masqué tant que la case est cachée (lot.js retire hidden).
+    assert ".table-cartes th.cellule-selection:not(:has(.lot-case:not([hidden])))" in source

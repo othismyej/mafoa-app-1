@@ -157,7 +157,8 @@
   .table-cartes th { @apply whitespace-normal p-0 font-medium; }
   /* « Tout sélectionner » (actions en lot) : sur sa propre ligne, avec un libellé visible. */
   .table-cartes th.cellule-selection { @apply basis-full; order: -1; padding: 0 !important; }
-  .table-cartes th.cellule-selection:not(:has(.lot-case)) { display: none; }
+  /* Masquée tant que la case est absente ou cachée (sans JavaScript, lot.js retire hidden). */
+  .table-cartes th.cellule-selection:not(:has(.lot-case:not([hidden]))) { display: none; }
   .table-cartes th.cellule-selection .lot-case { @apply w-auto gap-2 pe-2 ps-2.5 text-ink-700; }
   .table-cartes th.cellule-selection .lot-case::after { content: attr(data-libelle-carte); }
   .table-cartes th[data-sans-tri] { display: none; }
@@ -176,15 +177,13 @@
     @apply grid min-h-10 basis-full items-center justify-items-start gap-x-3 whitespace-normal border-t border-ink-100 px-0 py-1.5;
     grid-template-columns: 8rem minmax(0, 1fr);
   }
-  .table-cartes td > *,
-  .table-cartes td::after { grid-column: 2; }
+  .table-cartes td > * { grid-column: 2; }
   .table-cartes td[data-label]::before {
     content: attr(data-label);
     grid-column: 1;
     grid-row: 1 / span 3;
     @apply text-xs font-medium text-ink-600;
   }
-  .table-cartes td[data-vide]:empty::after { content: attr(data-vide); @apply text-ink-600; }
   /* Texte réservé aux lecteurs d'écran dans le tableau (« Aucune anomalie »), visible en carte. */
   .table-cartes td .visible-en-carte {
     position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto;
