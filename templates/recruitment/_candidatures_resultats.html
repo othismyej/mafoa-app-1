@@ -12,45 +12,45 @@
     {% blocktranslate count n=page.paginator.count with m=total %}{{ n }} candidature affichée sur {{ m }}{% plural %}{{ n }} candidatures affichées sur {{ m }}{% endblocktranslate %}
   </p>
   {% if page.paginator.count %}<p class="hint">{% translate "Le verdict est celui du moteur d’éligibilité ; il ne constitue pas une décision." %}</p>
+  {% if poste %}<p class="hint w-full" data-aide-note>{% translate "Note" context "note sur grille" %} : {% translate "Aide à la décision, pas une décision : cette note ne modifie pas le statut de la candidature. La décision reste humaine et motivée." %}</p>{% endif %}
   {% if offre %}<p class="hint w-full" data-aide-adequation>{% translate "Adéquation : aide à la décision, pas une décision : ce score ne modifie pas le statut de la candidature. La décision reste humaine et motivée." %}</p>{% endif %}
   {# L'export KAN-37 ne couvre que les postes de concours : pas de bouton sur la page d'une offre. #}
   {% if poste %}<a class="btn-secondary btn-sm" href="{% url 'exports:poste_candidatures_xlsx' concours.pk poste.pk %}{% if querystring %}?{{ querystring }}{% endif %}" hx-boost="false" download data-export="poste">{% include "components/icon.html" with name="file" size="h-4 w-4" %}{% translate "Exporter en Excel (filtres appliqués)" %}</a>{% endif %}{% endif %}
 </div>
 {% if page.paginator.count %}
 {% if lot_actif %}{% include "recruitment/_lot_barre.html" %}{% endif %}
-<div class="table-wrap">
-<table class="table-data">
-  <thead>
-    <tr>
-      <th class="w-12 !pe-0 !ps-3">{% if lot_actif %}<label class="lot-case" data-lot-tout-label hidden><input type="checkbox" class="lot-check" data-lot-tout aria-label="{% translate 'Sélectionner toutes les candidatures de la page' %}"></label>{% else %}<span class="sr-only">{% translate "Signalement" %}</span>{% endif %}</th>
+{# KAN-33 : sous md, chaque ligne devient une carte (CSS .table-cartes) ; un seul balisage. #}
+<div class="table-wrap table-cartes">
+<table role="table" class="table-data">
+  <thead role="rowgroup">
+    <tr role="row" data-libelle-tri="{% translate 'Trier par :' %}">
+      <th role="columnheader" class="cellule-selection w-12 !pe-0 !ps-3">{% if lot_actif %}<label class="lot-case" data-lot-tout-label data-libelle-carte="{% translate 'Tout sélectionner' %}" hidden><input type="checkbox" class="lot-check" data-lot-tout aria-label="{% translate 'Sélectionner toutes les candidatures de la page' %}"></label>{% else %}<span class="sr-only">{% translate "Signalement" %}</span>{% endif %}</th>
       {% for h in sort_headers %}
-      <th class="text-start" {% if h.active %}aria-sort="{% if h.desc %}descending{% else %}ascending{% endif %}"{% endif %}>
+      <th role="columnheader" class="text-start" {% if h.active %}aria-sort="{% if h.desc %}descending{% else %}ascending{% endif %}"{% endif %}>
         <a href="?{% if querystring_sans_tri %}{{ querystring_sans_tri }}&amp;{% endif %}tri={{ h.param }}" class="{% if h.active %}text-ink-900{% endif %}" data-tri="{{ h.key }}">{{ h.label }}{% if h.active %} <span aria-hidden="true" class="text-brand-700">{% if h.desc %}↓{% else %}↑{% endif %}</span>{% endif %}</a>
       </th>
       {% endfor %}
     </tr>
   </thead>
-  <tbody>
+  <tbody role="rowgroup">
   {% for c in page.object_list %}
-    <tr data-candidature-id="{{ c.pk }}">
-      <td class="w-12 !pe-0 !ps-2 {% if c.dernier_verdict == 'a_verifier' %}border-s-4 border-s-amber-400{% else %}border-s-4 border-s-transparent{% endif %}">{% if lot_actif %}<label class="lot-case"><input type="checkbox" class="lot-check" name="ids" value="{{ c.pk }}" form="lot" data-lot-case aria-label="{% blocktranslate with nom=c.candidat %}Sélectionner {{ nom }}{% endblocktranslate %}"></label>{% endif %}</td>
-      <td class="max-w-xs truncate font-medium" title="{{ c.candidat }}"><a href="{% url 'recruitment:candidature_detail' c.pk %}" class="link" hx-boost="false">{{ c.candidat }}</a></td>
-      <td class="whitespace-nowrap tabular-nums text-ink-700">{{ c.date_candidature|date:"d/m/Y H:i" }}</td>
-      <td><span class="flex flex-wrap items-center gap-1">{% include "components/badge_statut.html" with code=c.statut label=c.get_statut_display %}{% if c.absente_du_site_le %}{% include "components/badge_presence.html" with c=c %}{% endif %}</span></td>
-      <td data-col="verdict">{% include "components/verdict.html" with code=c.dernier_verdict label="" %}</td>
-      <td data-col="anomalies">
-        {% if c.nb_anomalies %}<span class="inline-flex items-center gap-2"><span class="font-semibold tabular-nums text-ink-900">{{ c.nb_anomalies }}</span>
-          <span class="badge badge-plain badge-{{ c.gravite_max|default:'info' }}" data-gravite="{{ c.gravite_max }}">{% if c.gravite_max == "haute" %}{% translate "haute" %}{% elif c.gravite_max == "moyenne" %}{% translate "moyenne" %}{% else %}{% translate "info" %}{% endif %}</span></span>
-        {% endif %}
-      </td>
+    <tr role="row" data-candidature-id="{{ c.pk }}"{% if c.dernier_verdict == 'a_verifier' %} data-a-verifier{% endif %}>
+      <td role="cell" class="cellule-selection w-12 !pe-0 !ps-2 {% if c.dernier_verdict == 'a_verifier' %}border-s-4 border-s-amber-400{% else %}border-s-4 border-s-transparent{% endif %}">{% if lot_actif %}<label class="lot-case"><input type="checkbox" class="lot-check" name="ids" value="{{ c.pk }}" form="lot" data-lot-case aria-label="{% blocktranslate with nom=c.candidat %}Sélectionner {{ nom }}{% endblocktranslate %}"></label>{% endif %}</td>
+      <td role="cell" class="max-w-xs truncate font-medium" title="{{ c.candidat }}" data-col="candidat"><a href="{% url 'recruitment:candidature_detail' c.pk %}" class="link" hx-boost="false">{{ c.candidat }}</a></td>
+      <td role="cell" class="whitespace-nowrap tabular-nums text-ink-700" data-col="date" data-label="{% translate 'Date de candidature' %}">{{ c.date_candidature|date:"d/m/Y H:i" }}</td>
+      <td role="cell" data-col="statut" data-label="{% translate 'Statut' %}"><span class="flex flex-wrap items-center gap-1">{% include "components/badge_statut.html" with code=c.statut label=c.get_statut_display %}{% if c.absente_du_site_le %}{% include "components/badge_presence.html" with c=c %}{% endif %}</span></td>
+      <td role="cell" data-col="verdict" data-label="{% translate 'Verdict d’éligibilité' %}">{% include "components/verdict.html" with code=c.dernier_verdict label="" %}</td>
+      <td role="cell" data-col="anomalies" data-label="{% translate 'Anomalies' %}">{% if c.nb_anomalies %}<span class="inline-flex items-center gap-2"><span class="font-semibold tabular-nums text-ink-900">{{ c.nb_anomalies }}</span>
+          <span class="badge badge-plain badge-{{ c.gravite_max|default:'info' }}" data-gravite="{{ c.gravite_max }}">{% if c.gravite_max == "haute" %}{% translate "haute" %}{% elif c.gravite_max == "moyenne" %}{% translate "moyenne" %}{% else %}{% translate "info" %}{% endif %}</span></span>{% else %}<span class="sr-only visible-en-carte">{% translate "Aucune anomalie" %}</span>{% endif %}</td>
       {% if offre %}
-      <td data-col="adequation" class="whitespace-nowrap">
-        {% if c.adequation_affichage == "en_cours" %}<span class="meta" data-adequation-etat="en_cours">{% translate "en cours" %}</span>
+      <td role="cell" data-col="adequation" class="whitespace-nowrap" data-label="{% translate 'Adéquation' %}">
+        <span>{% if c.adequation_affichage == "en_cours" %}<span class="meta" data-adequation-etat="en_cours">{% translate "en cours" %}</span>
         {% elif c.adequation_affichage == "score" %}<span class="font-semibold tabular-nums text-ink-900" data-adequation-score>{{ c.adequation_score }}</span>
           {% for m in c.adequation_marqueurs %}<span class="ms-1 text-xs text-amber-800" data-adequation-marqueur="{{ m }}">{% if m == "perimee" %}{% translate "périmée" %}{% else %}{% translate "partiel" %}{% endif %}</span>{% endfor %}
-        {% else %}<span class="text-ink-600" data-adequation-etat="aucun">—</span>{% endif %}
+        {% else %}<span class="text-ink-600" data-adequation-etat="aucun">—</span>{% endif %}</span>
       </td>
       {% endif %}
+      {% if poste %}<td role="cell" data-col="note" class="whitespace-nowrap" data-label="{% translate 'Note' context 'note sur grille' %}">{% include "evaluation/_note_liste.html" %}</td>{% endif %}
     </tr>
   {% endfor %}
   </tbody>

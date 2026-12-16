@@ -11,9 +11,11 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.cache import patch_vary_headers
 from django.utils.translation import gettext_lazy as _
+from django.utils.translation import pgettext_lazy
 from django.views.decorators.http import require_GET, require_POST
 from django.views.defaults import permission_denied
 
+from ai.client import ia_configuree
 from apps.accounts.permissions import DIRECTION_ROLES, role_required
 from apps.adequation import presenters as adequation_presenters
 from apps.audit.models import AuditAction
@@ -21,7 +23,7 @@ from apps.audit.services import log, log_access_denied, log_consultation, role_r
 from apps.documents.models import Extraction
 from apps.documents.presenters import lecture_context
 from apps.evaluation import decisions as decision_rules
-from apps.evaluation import notation_presenters
+from apps.evaluation import notation_liste, notation_presenters
 from apps.evaluation.anomalies import presentation as presentation_anomalies
 from apps.evaluation.decisions import ConfirmationRequise, DecisionError
 from apps.evaluation.grilles import etat_grilles_concours
@@ -89,10 +91,13 @@ def _liste_candidatures(request, cible, page_template: str, extra: dict):
     page = Paginator(queryset, flt.taille).get_page(flt.page)
     total = cible.candidatures.count()
     offre = isinstance(cible, OffreEmploi)
+    page.object_list = list(page.object_list)
     if offre:
         # Colonne « Adéquation » (KAN-43, règle 34) : requêtes en nombre constant.
-        page.object_list = list(page.object_list)
         adequation_presenters.colonne_adequation(page.object_list, cible)
+    else:
+        # Colonne « Note » (KAN-47, règle 46) : requêtes en nombre constant.
+        notation_liste.colonne_note(page.object_list)
     context = {
         **extra,
         "flt": flt,
@@ -103,6 +108,7 @@ def _liste_candidatures(request, cible, page_template: str, extra: dict):
         "verdict_choices": VERDICT_CHOICES,
         "anomalie_choices": ANOMALIE_CHOICES,
         "presence_choices": PRESENCE_CHOICES,
+        "etat_note_choices": [] if offre else notation_liste.ETAT_NOTE_CHOICES,
         "page_sizes": PAGE_SIZES,
         "querystring": flt.querystring(include_tri=True),
         "querystring_sans_tri": flt.querystring(include_tri=False),
@@ -114,7 +120,7 @@ def _liste_candidatures(request, cible, page_template: str, extra: dict):
                 "active": key == flt.tri,
                 "desc": flt.desc,
             }
-            for key, label in (SORT_HEADERS_OFFRE if offre else SORT_HEADERS)
+            for key, label in (SORT_HEADERS_OFFRE if offre else SORT_HEADERS_POSTE)
         ],
     }
     if context.get("lot_actif"):
@@ -123,6 +129,9 @@ def _liste_candidatures(request, cible, page_template: str, extra: dict):
         context["lot_decisions"] = [
             (d, Candidature.Statut(d).label) for d in decision_rules.DECISIONS_LOT
         ]
+        # Notation en lot (KAN-47, règle 47) : option désactivée sans IA configurée (règle 26).
+        context["lot_notation_ia"] = ia_configuree()
+        context["lot_notation_etats"] = notation_liste.ETATS_A_NOTER
     log(
         AuditAction.VIEW,
         obj=cible,
@@ -148,6 +157,8 @@ SORT_HEADERS = [
     ("anomalies", _("Anomalies")),
 ]
 SORT_HEADERS_OFFRE = [*SORT_HEADERS, ("adequation", _("Adéquation"))]
+# Contexte : sans lui, le catalogue français de Django traduit « Note » en « Remarque ».
+SORT_HEADERS_POSTE = [*SORT_HEADERS, ("note", pgettext_lazy("note sur grille", "Note"))]
 
 
 HISTORIQUE_VERIFICATIONS = 20

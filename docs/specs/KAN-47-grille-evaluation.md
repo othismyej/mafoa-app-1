@@ -429,6 +429,14 @@ corrections devient **consultation seule** (règle 52).
     « Partielle », « Corrigée », « En cours ». **Pas de filtre par seuil de note** (Q11). Aucun
     changement sur la liste d'une offre. Tri, filtre et annotation calculés en base, nombre de
     requêtes constant.
+    *Mise en œuvre (lot 3, relecture conformité)* : les états du filtre sont des **drapeaux
+    cumulables** ; « Sans note » = aucune note retenue, ce qui **inclut une notation en cours sans
+    note retenue** (elle répond aussi à « En cours ») ; l'aide du filtre le précise. Une note
+    existante pendant une relance affiche la note et le marqueur « en cours ». La péremption
+    (« À jour » / « Périmée ») réutilise `notation.motifs_peremption` avec l'empreinte du dossier
+    calculée en Python (SHA-256 d'un JSON, non reproductible en SQL) : nombre de requêtes
+    constant, mais coût mémoire proportionnel au nombre de candidatures **notées** retenues par
+    les autres filtres (limite documentée dans `apps/evaluation/notation_liste.py`).
 47. **Lancement en lot** (Q14) : nouvelle action **« Noter sur la grille (IA) »** dans les actions
     en lot de KAN-15 (sélection par cases ou résultats du filtre, même logique serveur) ; c'est une
     action **sans décision**, comme la relance d'éligibilité. Le récapitulatif affiche le
@@ -439,6 +447,15 @@ corrections devient **consultation seule** (règle 52).
     L'exécution crée un `Score` `en_attente` et une tâche par candidature concernée, avec un
     `lot_id` commun. L'en-tête de la liste propose un lien « Noter les candidatures sans note à
     jour » qui ouvre ce récapitulatif en mode filtre (« État de la note » = sans note, périmée).
+    *Mise en œuvre (lot 3, relecture conformité)* : même schéma d'exécution que la relance
+    d'éligibilité en lot (KAN-15, règle 25) — entrée `lot` de lancement dans la requête ;
+    jusqu'à `LOT_ELIGIBILITE_SYNC_MAX` (50) candidatures, création des notations et entrée `lot`
+    de fin dans la requête ; au-delà, dans la tâche Celery `evaluation.noter_grille_lot`, au nom
+    de l'utilisateur revérifié (actif, `admin` / `direction`), idempotente par (lot,
+    candidature), entrée de fin écrite une seule fois. Chaque notation met ensuite en file sa
+    propre tâche `evaluation.noter_sur_grille`. Une note corrigée périmée est signalée par
+    l'avertissement « Notes corrigées » (exclure / inclure) ; une note devenue à jour entre le
+    récapitulatif et l'exécution n'est pas relancée.
 48. **Interface** : `{% translate %}` pour tous les libellés, propriétés logiques uniquement
     (RTL), charte `docs/design/charte.md`, nombres en `dir="ltr"` / `tabular-nums`, aucune donnée
     de sexe, âge, région ou photo affichée.
@@ -455,6 +472,9 @@ corrections devient **consultation seule** (règle 52).
     l'état « Périmée ». Les notes écartées ou en échec sont vides. Le rappel de la règle 2 est
     ajouté à la ligne d'en-tête existante (KAN-37 règle 11). Onglet « Synthèse » inchangé (Q15).
     Justifications et extraits ne sont pas exportés (minimisation). Nombre de requêtes constant.
+    *Mise en œuvre (lot 3)* : notes et péremption calculées pour les **seules candidatures
+    exportées** (après filtres) ; en-têtes neutralisés comme toute cellule texte (un libellé de
+    critère `=1+1` est exporté `'=1+1 (/20)`).
 
 ### J. Modèle de données, migrations et découpage
 

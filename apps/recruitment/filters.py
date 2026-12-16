@@ -28,6 +28,7 @@ from django.utils.translation import gettext_lazy as _
 
 from apps.evaluation.eligibility.levels import normalize_text
 from apps.evaluation.models import Anomalie, Verdict
+from apps.evaluation.notation_liste import ETATS_NOTE, annoter_note, filtrer_etats
 
 from .models import Candidature, OffreEmploi, PosteConcours
 from .selectors import NON_EVALUEE, latest_verdict_subquery
@@ -56,7 +57,12 @@ PRESENCE_CHOICES = [
 SORT_KEYS = ("candidat", "date", "statut", "verdict", "anomalies")
 #: Liste d'une offre : tri supplémentaire par score d'adéquation (KAN-43, règle 34).
 SORT_KEYS_OFFRE = (*SORT_KEYS, "adequation")
-DESC_FIRST_SORT_KEYS = ("adequation",)
+#: Liste d'un poste : tri supplémentaire par note sur grille (KAN-47, règle 46).
+SORT_KEYS_POSTE = (*SORT_KEYS, "note")
+#: Premier clic du plus élevé au plus bas ; sans valeur toujours en fin de liste.
+DESC_FIRST_SORT_KEYS = ("adequation", "note")
+#: Colonne triée → annotation (valeurs nulles toujours en fin de liste).
+NULLS_LAST_SORT_COLUMNS = {"adequation": "adequation_score", "note": "note_valeur"}
 DEFAULT_SORT = "date"
 PAGE_SIZES = (25, 50, 100)
 DEFAULT_PAGE_SIZE = 50
@@ -87,6 +93,8 @@ class CandidatureFilter:
     verdicts: list[str] = field(default_factory=list)
     anomalies: str = ANOMALIES_TOUTES
     presence: str = PRESENCE_TOUTES
+    #: État de la note sur grille (KAN-47, règle 46) : liste d'un poste seulement.
+    etats_note: list[str] = field(default_factory=list)
     q: str = ""
     tri: str = DEFAULT_SORT
     desc: bool = False
@@ -95,11 +103,13 @@ class CandidatureFilter:
 
     @classmethod
     def from_querydict(
-        cls, params: QueryDict, sort_keys: tuple[str, ...] = SORT_KEYS
+        cls, params: QueryDict, sort_keys: tuple[str, ...] = SORT_KEYS_POSTE
     ) -> CandidatureFilter:
         """Lit les paramètres d'URL ; toute valeur inconnue est ignorée (règle 13).
 
-        ``sort_keys`` : clés de tri permises (``adequation`` pour une offre seulement)."""
+        ``sort_keys`` : clés de tri permises (``adequation`` pour une offre seulement, ``note``
+        pour un poste seulement). Le filtre « État de la note » n'est lu que pour un poste ; aucun
+        seuil de note n'est interprété (KAN-47, Q11)."""
         valid_statuts = {v for v, _ in Candidature.statut_choices_avec_cible()}
         valid_verdicts = {v for v, _ in VERDICT_CHOICES}
         statuts = [s for s in dict.fromkeys(params.getlist("statut")) if s in valid_statuts]
@@ -110,6 +120,9 @@ class CandidatureFilter:
         presence = params.get("presence", PRESENCE_TOUTES)
         if presence not in {p for p, _ in PRESENCE_CHOICES}:
             presence = PRESENCE_TOUTES
+        etats_note = []
+        if "note" in sort_keys:
+            etats_note = [e for e in dict.fromkeys(params.getlist("etat_note")) if e in ETATS_NOTE]
         tri_raw = params.get("tri", DEFAULT_SORT)
         desc = tri_raw.startswith("-")
         tri = tri_raw[1:] if desc else tri_raw  # un seul « - » accepté
@@ -126,6 +139,7 @@ class CandidatureFilter:
             verdicts=verdicts,
             anomalies=anomalies,
             presence=presence,
+            etats_note=etats_note,
             q=(params.get("q") or "")[:SEARCH_MAX_LENGTH],
             tri=tri,
             desc=desc,
@@ -149,6 +163,7 @@ class CandidatureFilter:
             or self.verdicts
             or self.anomalies != ANOMALIES_TOUTES
             or self.presence != PRESENCE_TOUTES
+            or self.etats_note
             or self.search_tokens
         )
 
@@ -160,7 +175,7 @@ class CandidatureFilter:
         """Paramètre ``tri`` d'un en-tête : bascule l'ordre si la colonne est déjà triée."""
         if key == self.tri:
             return key if self.desc else f"-{key}"
-        # Adéquation : le premier clic trie du score le plus élevé au plus bas (KAN-43).
+        # Adéquation, note : le premier clic trie du plus élevé au plus bas (KAN-43, KAN-47).
         return f"-{key}" if key in DESC_FIRST_SORT_KEYS else key
 
     def querystring(self, include_tri: bool = True, include_q: bool = True) -> str:
@@ -174,6 +189,7 @@ class CandidatureFilter:
             params.append(("anomalies", self.anomalies))
         if self.presence != PRESENCE_TOUTES:
             params.append(("presence", self.presence))
+        params += [("etat_note", v) for v in self.etats_note]
         if self.q and include_q:
             params.append(("q", self.q))
         if include_tri and (self.tri, self.desc) != (DEFAULT_SORT, False):
@@ -188,6 +204,7 @@ class CandidatureFilter:
             "verdicts": self.verdicts,
             "anomalies": self.anomalies,
             "presence": self.presence,
+            "etats_note": self.etats_note,
             # Un nom n'est conservé que si la recherche s'applique réellement (≥ 2 caractères).
             "recherche": self.q if self.search_tokens else "",
             "tri": self.tri_param,
@@ -220,13 +237,17 @@ class CandidatureFilter:
             qs = qs.filter(absente_du_site_le__isnull=True, presence_verifiee_le__isnull=True)
         for token in self.search_tokens:
             qs = qs.filter(candidat__nom_normalise__contains=token)
+        if self.etats_note:
+            # Après les autres filtres : la péremption n'est calculée que sur ces candidatures.
+            qs = filtrer_etats(qs, self.etats_note)
         return qs.order_by(*self.ordering())
 
     def ordering(self) -> list:
         prefix = "-" if self.desc else ""
-        if self.tri == "adequation":
-            # Sans score : toujours en fin de liste, dans les deux sens (KAN-43, règle 34).
-            score = F("adequation_score")
+        if self.tri in NULLS_LAST_SORT_COLUMNS:
+            # Sans score ou sans note : toujours en fin de liste, dans les deux sens (KAN-43
+            # règle 34, KAN-47 règle 46) ; départage par identifiant.
+            score = F(NULLS_LAST_SORT_COLUMNS[self.tri])
             return [
                 score.desc(nulls_last=True) if self.desc else score.asc(nulls_last=True),
                 f"{prefix}id",
@@ -287,12 +308,15 @@ def filter_candidatures(cible: Cible, params: QueryDict | CandidatureFilter):
     flt = (
         params
         if isinstance(params, CandidatureFilter)
-        else CandidatureFilter.from_querydict(params, SORT_KEYS_OFFRE if offre else SORT_KEYS)
+        else CandidatureFilter.from_querydict(params, SORT_KEYS_OFFRE if offre else SORT_KEYS_POSTE)
     )
     base = candidatures_de(cible).select_related("candidat")
     if offre:
         from apps.adequation.selectors import annoter_adequation
 
         base = annoter_adequation(base)
+    else:
+        # Colonne « Note » (KAN-47, règle 46) : liste d'un poste seulement.
+        base = annoter_note(base)
     qs = flt.apply(base)
     return qs, flt
