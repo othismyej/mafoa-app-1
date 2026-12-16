@@ -4,6 +4,61 @@
 - **Epic** : E3 — Lecture des pièces, IA et évaluation
 - **Statut** : validée le 2026-11-27 par le Product Owner (« avancer » : la proposition par défaut
   est retenue pour chaque question ouverte ; le PO peut revenir sur chacune)
+- **Amendée** le 2026-12-16 par KAN-46 (lot 2, règles 30 à 53 de
+  `docs/specs/KAN-46-alignement-site.md`) : voir « Amendements KAN-46 » ci-dessous ; en cas de
+  divergence, l'amendement prévaut.
+
+## Amendements KAN-46 (lot 2)
+
+- **A1 — `plusieurs_postes_concours` / `meme_compte`** (nouveau code, KAN-46 règle 32). La
+  contrainte de base « un poste par concours » est supprimée (remplacée par
+  `uniq_candidature_par_poste`). Si le concours n'autorise pas plusieurs postes
+  (`plusieurs_postes_autorises = faux`), chaque candidature d'un même `Candidat` dans ce concours
+  porte une anomalie `plusieurs_postes_concours` / `meme_compte`, gravité **haute**, liée à
+  l'autre candidature (clé `plusieurs_postes_concours:meme_compte:cand=<id>`, détails
+  `source = "meme_compte"`) : « Ce compte a aussi postulé à un autre poste de ce concours
+  (candidature #Y). Le concours n'autorise qu'un poste par candidat. » Concours qui l'autorise :
+  aucune anomalie pour le même compte. La règle 7 (« un même `Candidat` n'est pas un doublon »)
+  reste vraie pour les autres cibles.
+- **A2 — Autre compte rapproché dans un concours à plusieurs postes** (KAN-46 règle 33) :
+  `plusieurs_postes_concours` / `autre_compte` seulement pour le **même poste** ; un autre poste
+  relève des codes `doublon_candidat` habituels (règle 6, force du rapprochement).
+- **A3 — Clés de rapprochement** (KAN-46 règles 37 et 39) : `nom_normalise` =
+  `normalize_name(nom_complet)` (à défaut `nom` + `prenom`) ; `cle_identite` = nom normalisé +
+  date de naissance ; recalculées pour tous les candidats par la migration
+  `recruitment.0008`. Algorithme inchangé. Le lien « candidature liée » (règle 9) affiche
+  `nom_affiche` (« NOM Prénom » ou le nom complet tel que saisi) ; le masquage des noms dans les
+  extraits (règle 13) utilise aussi les mots du `nom_complet`.
+- **A4 — Pièces obligatoires d'une candidature de concours** (remplace les règles 14 à 15 pour le
+  concours, KAN-46 règle 50) :
+  - poste sans documents demandés (`documents_demandes = faux`) : aucune pièce obligatoire ;
+  - documents demandés et aucun dossier : **une seule** anomalie `piece_manquante` / `dossier`,
+    haute, « Dossier de candidature absent. » (« reçu vide » si sa taille est 0) ;
+  - dossier lu (lecture KAN-41 terminée) : chaque type exigé (`cv`, `diplome`,
+    `attestation_travail`) doit correspondre à au moins un **segment** de la dernière lecture ;
+    sinon `piece_manquante` / `<type>`, gravité **moyenne**, « Pièce obligatoire non trouvée dans
+    le dossier : Diplôme (découpage automatique, à vérifier). », détails `source = "segments"` et
+    `extraction_id` ;
+  - dossier non lu, en cours, ignoré ou en échec : contrôle **non exécuté** (compté au rapport
+    `non_executes.pieces_obligatoires`), aucune `piece_manquante` (la pièce non lue relève de
+    `piece_non_lue`) ; une anomalie `piece_manquante` antérieure n'est donc pas marquée « cause
+    disparue » tant que le dossier n'est pas lu.
+  Les anciennes pièces séparées (sans dossier) restent contrôlées par type (règle 15). Offres et
+  spontanées : règle 15 inchangée, sur le CV courant. `lettre` n'est jamais exigée par défaut.
+- **A5 — Pièces courantes seulement** (KAN-46 règles 49 et 51) : une pièce marquée
+  `remplacee_le` (CV remplacé sur le site) ou `absente_du_site_le` (lot 3) est exclue du contrôle
+  des pièces obligatoires, de la comparaison des empreintes (règle 10) et des lectures
+  rapprochées (règle 13). Les versions successives d'un CV et le même CV sur deux candidatures du
+  même compte ne produisent aucune anomalie.
+- **A6 — Nouveau type `dossier_modifie_source`** (« Dossier modifié sur le site après son
+  dépôt », code `modifie`, KAN-46 règle 46) : créé quand la synchronisation constate un
+  changement de l'empreinte source d'une candidature (`Candidature.modifiee_source_le`) ;
+  gravité **moyenne**, **haute** si la candidature avait déjà une décision humaine ; détails
+  `source = "synchronisation"`, `modifiee_le`, `apres_decision` ; une anomalie par modification
+  constatée (clé `dossier_modifie_source:le=<horodatage>`), jamais marquée « cause disparue ».
+  Le statut n'est jamais modifié.
+- **A7 — Migration** : `evaluation.0008` ajoute `dossier_modifie_source` aux choix
+  d'`Anomalie.type` (réversible).
 
 ## Contexte
 
@@ -128,6 +183,10 @@ réponse partielle HTMX. L'admin Django des anomalies passe en **lecture seule**
    | `doublon_piece` | `autre_candidat` | Idem : CV, lettre ou autre | moyenne |
    | `doublon_piece` | `meme_dossier` | Deux pièces de la même candidature ont la même empreinte | info |
    | `piece_manquante` | `<type de pièce>` | Pièce obligatoire absente, ou présente avec `taille = 0` (règles 14 à 16) | haute |
+   | `plusieurs_postes_concours` | `meme_compte` | Le **même compte** a postulé à un autre poste d'un concours qui n'en autorise qu'un (amendement A1, KAN-46) | haute |
+   | `piece_manquante` | `dossier` | Concours : documents demandés et aucun dossier (amendement A4, KAN-46) | haute |
+   | `piece_manquante` | `<type de pièce>` | Concours : type exigé absent des segments du dossier lu (amendement A4, KAN-46) | moyenne |
+   | `dossier_modifie_source` | `modifie` | Dossier modifié sur le site après son dépôt (amendement A6, KAN-46) | moyenne / haute |
    | `incoherence_dates` | `fin_avant_debut` | Expérience déclarée dont la fin précède le début | moyenne |
    | `incoherence_dates` | `debut_apres_candidature` | Expérience déclarée qui commence après la date de candidature | moyenne |
    | `incoherence_dates` | `diplome_apres_candidature` | Année d'obtention déclarée postérieure à l'année de candidature | moyenne |

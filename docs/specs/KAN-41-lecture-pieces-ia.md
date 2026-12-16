@@ -8,6 +8,29 @@
   (règles 1 bis, 4 bis, 9 bis, 22 bis ; CA26 à CA31 ; Q9 à Q13). Amendée le 2026-12-06 après la
   relecture de conformité et la revue de la PR #21 (règles 4 bis, 6, 9 bis, 9 ter, 12, 15, 22 ter,
   24 ; CA32 à CA41). Décisions du PO du 2026-12-15 sur Q1 (vision autorisée) et Q14 (`eligible`).
+- **Amendée** le 2026-12-16 par KAN-46 (lot 2, `docs/specs/KAN-46-alignement-site.md`) : voir
+  « Amendements KAN-46 » ci-dessous ; en cas de divergence, l'amendement prévaut.
+
+## Amendements KAN-46 (lot 2)
+
+- **A1 — Pseudonymisation par le nom complet** (KAN-46 règle 40) : les noms masqués avant envoi
+  sont `nom` et `prenom` s'ils sont fiables, sinon `Candidat.nom_complet` tel que saisi, plus
+  chacun des mots (plus de 2 lettres, tirets compris comme séparateurs) du nom complet, du nom et
+  du prénom. Aucun mot du nom complet ne figure dans `AppelIA.entree` (KAN-46 CA36). Même règle
+  pour l'analyse d'adéquation (KAN-43), qui ajoute `nom_affiche`.
+- **A2 — Pièces courantes seulement** (KAN-46 règle 49) : une pièce marquée `remplacee_le` (CV
+  remplacé sur le site) ou absente du site n'est plus lue automatiquement (après
+  synchronisation ou lancement sur la candidature), ni comptée dans l'éligibilité sur pièces ;
+  ses extractions restent conservées et consultables (section « Versions antérieures » de la
+  fiche). Une nouvelle version de CV est une pièce nouvelle, lue comme telle (règle 18).
+- **A3 — Q11 réalisée côté contrat** (KAN-46 règles 47 et 48) : une candidature de concours a au
+  plus **un** dossier PDF (`CA-<uuid>-doc`, « Dossier de candidature.pdf ») lu en dossier
+  combiné (segments) ; une offre ou une spontanée a le CV courant du profil, versionné
+  (`<JA|CP>-…-cv-<version>`, « CV.<ext> »). Le nom du fichier sur le site (qui peut contenir la
+  CIN) n'est ni conservé ni journalisé.
+- **A4 — Fixtures** : `FixtureSource` fournit un dossier PDF multipage (bordereau, CV, diplôme,
+  attestation selon le scénario) au lieu de pièces séparées ; les CA qui citent « un CV PDF texte
+  (FixtureSource) » portent sur le CV d'une candidature à une offre.
 
 ## Contexte
 
