@@ -1318,7 +1318,7 @@ def test_ca18_effacement_monotone_accepte_puis_fige(admin1):
         """
         UPDATE audit_journalaudit SET
             metadata = jsonb_set(metadata, '{motif}', '"[anonymisé]"'),
-            before = '{"email": "[anonymisé]", "liste": ["[anonymisé]", "garde"]}'::jsonb,
+            before = '{"email": "[anonymisé]", "liste": ["0612345678", "garde"]}'::jsonb,
             ip_address = '203.0.113.0',
             object_repr = 'candidat #' || object_id,
             anonymise_le = now()
@@ -1650,7 +1650,7 @@ def test_point4_cle_dediee_obligatoire_en_production(monkeypatch):
     base = importlib.import_module("config.settings.base")
     prod = importlib.import_module("config.settings.prod")
     try:
-        for valeur in ("", "trop-courte-31-octets-0000000000"[:31]):
+        for valeur in ("", "trop-courte-31-octets-0000000000"[:31], " " * 32, " " * 8 + "x" * 30):
             monkeypatch.setenv("CONSERVATION_EXCLUSION_CLE", valeur)
             importlib.reload(base)
             with pytest.raises(ImproperlyConfigured, match="CONSERVATION_EXCLUSION_CLE"):
@@ -1706,7 +1706,7 @@ def test_point13_exclusion_levee_seulement_apres_creation():
 # --------------------------------------------------------------------------------------
 
 
-def test_point5_suppression_anonymise_recherches_et_rapports_de_synchronisation(
+def test_point5_suppression_anonymise_recherches_et_cite_les_rapports_de_synchronisation(
     client, admin1, dossier_spontane
 ):
     candidat, c = dossier_spontane
@@ -1714,21 +1714,30 @@ def test_point5_suppression_anonymise_recherches_et_rapports_de_synchronisation(
     Candidature.objects.filter(pk=c.pk).update(source_id="CA-4242")
     visees = [
         log(AuditAction.VIEW, actor=admin1, metadata={"vue": "liste", "recherche": terme})
-        for terme in ("Testkan", "testkan zineb", EMAIL.upper(), "06 12 34 56 78", CIN.lower())
+        for terme in (
+            "Zineb Testkan",
+            "testkan  ZINEB ingénieur",
+            EMAIL.upper(),
+            "06 12 34 56 78",
+            CIN.lower(),
+        )
     ]
     temoins = [
         log(AuditAction.VIEW, actor=admin1, metadata={"vue": "liste", "recherche": terme})
-        for terme in ("ingénieur", "Autre Nom", "0699999999")
+        for terme in ("Testkan", "zineb", "ingénieur", "Autre Nom", "0699999999", "zt")
     ]
     sync_visee = log(
         AuditAction.SYNC,
         metadata={
             "souhaits_ignores_detail": ["CA-4242", "CA-AUTRE"],
-            "refusees_detail": [{"source_id": "CA-AUTRE-2", "motif": "doublon_poste"}],
+            "refusees_detail": [
+                {"source_id": "CA-4242", "motif": "doublon_poste"},
+                {"source_id": "CA-AUTRE-2", "motif": "doublon_poste"},
+            ],
+            "absences_detail": [{"source_id": "U-4242", "motif": "absente"}],
+            "motif_forcage": "Forçage motivé du garde-fou",
+            "refusees": 2,
         },
-    )
-    sync_absence = log(
-        AuditAction.SYNC, metadata={"absences_detail": [{"source_id": "U-4242", "motif": "x"}]}
     )
     sync_temoin = log(AuditAction.SYNC, metadata={"souhaits_ignores_detail": ["CA-AUTRE"]})
     reauthentifier(client, admin1)
@@ -1739,17 +1748,32 @@ def test_point5_suppression_anonymise_recherches_et_rapports_de_synchronisation(
     assert response.status_code == 302
     for e in visees:
         e.refresh_from_db()
-        assert e.metadata["recherche"] == "[anonymisé]" and e.anonymise_le is not None
+        assert e.metadata["recherche"] == "[anonymisé]" and e.anonymise_le is not None, e.pk
     for e in temoins:
         e.refresh_from_db()
         assert e.metadata["recherche"] != "[anonymisé]" and e.anonymise_le is None
+    # Point 3 : seules les citations des identifiants supprimés sont effacées.
+    sync_visee.refresh_from_db()
+    assert sync_visee.metadata == {
+        "souhaits_ignores_detail": ["[anonymisé]", "CA-AUTRE"],
+        "refusees_detail": [
+            {"source_id": "[anonymisé]", "motif": "doublon_poste"},
+            {"source_id": "CA-AUTRE-2", "motif": "doublon_poste"},
+        ],
+        "absences_detail": [{"source_id": "[anonymisé]", "motif": "absente"}],
+        "motif_forcage": "Forçage motivé du garde-fou",
+        "refusees": 2,
+    }
+    # Effacement partiel : l'anonymisation par ancienneté reprendra l'entrée entière.
+    assert sync_visee.anonymise_le is None
+    sync_temoin.refresh_from_db()
+    assert sync_temoin.metadata == {"souhaits_ignores_detail": ["CA-AUTRE"]}
+    assert "U-4242" not in texte_journal() and "CA-4242" not in texte_journal()
+    anonymisation.anonymiser_journal(reference=plus_tard(800))
     sync_visee.refresh_from_db()
     assert sync_visee.metadata["souhaits_ignores_detail"] == ["[anonymisé]", "[anonymisé]"]
-    sync_absence.refresh_from_db()
-    assert sync_absence.metadata["absences_detail"][0]["source_id"] == "[anonymisé]"
-    sync_temoin.refresh_from_db()
-    assert sync_temoin.anonymise_le is None
-    assert "U-4242" not in texte_journal() and "CA-4242" not in texte_journal()
+    assert sync_visee.metadata["motif_forcage"] == "[anonymisé]"
+    assert sync_visee.anonymise_version == anonymisation.VERSION_INVENTAIRE
 
 
 def test_point6_inventaire_des_cles_detail_de_la_synchronisation():
@@ -1809,3 +1833,205 @@ def test_ca18_controle_systeme_detecte_un_parametre_de_role_ou_de_base():
 
     sources = anonymisation.sources_variable_active(CurseurFactice())
     assert sources == ["rôle mafoa, base *", "rôle *, base mafoa"]
+
+
+# --------------------------------------------------------------------------------------
+# Contre-relecture — listes figées du trigger, version de l'inventaire, rotation de clé
+# --------------------------------------------------------------------------------------
+
+
+def _liste_sql(fonction: str) -> list[str]:
+    with connection.cursor() as cursor:
+        cursor.execute(f"SELECT {fonction}()")
+        return list(cursor.fetchone()[0])
+
+
+def test_cr2_listes_du_trigger_identiques_au_code():
+    assert sorted(_liste_sql("audit_cles_effacables")) == sorted(
+        anonymisation.CLES_PERSONNELLES | anonymisation.CLES_IP
+    )
+    assert _liste_sql("audit_modeles_libelle_neutre") == [
+        m for _, m in anonymisation.MODELES_DOSSIER
+    ]
+
+
+@pytest.mark.parametrize("cle", ["decision", "statut", "candidature_id", "force"])
+def test_cr2_effacement_d_une_cle_non_inventoriee_refuse(admin1, cle):
+    entree = log(
+        AuditAction.DECISION,
+        actor=admin1,
+        metadata={"decision": "retenue", "statut": "eligible", "candidature_id": 5, "force": True},
+    )
+    with pytest.raises(DatabaseError, match="effacement"):
+        _update_avec_variable(
+            "UPDATE audit_journalaudit SET metadata = jsonb_set(metadata, %s, "
+            "'\"[anonymisé]\"'), anonymise_le = now() WHERE id = %s",
+            ["{" + cle + "}", entree.pk],
+        )
+    entree.refresh_from_db()
+    assert entree.metadata[cle] != "[anonymisé]"
+
+
+def test_cr2_effacement_sous_une_cle_inventoriee_a_toute_profondeur(admin1):
+    entree = log(
+        AuditAction.SYNC,
+        metadata={"refusees_detail": [{"source_id": "CA-1", "motif": "x", "objet": "poste"}]},
+    )
+    _update_avec_variable(
+        "UPDATE audit_journalaudit SET metadata = "
+        '\'{"refusees_detail": [{"source_id": "[anonymisé]", "motif": "x", '
+        '"objet": "poste"}]}\'::jsonb WHERE id = %s',
+        [entree.pk],
+    )
+    with pytest.raises(DatabaseError, match="effacement"):
+        _update_avec_variable(
+            "UPDATE audit_journalaudit SET metadata = "
+            '\'{"refusees_detail": [{"source_id": "[anonymisé]", "motif": "x", '
+            '"objet": "[anonymisé]"}]}\'::jsonb WHERE id = %s',
+            [entree.pk],
+        )
+
+
+def test_cr1_libelle_par_renommage_du_content_type_refuse(admin1):
+    candidat = creer_candidat()
+    entree = log(AuditAction.VIEW, actor=admin1, obj=candidat, object_repr="Fiche nominative")
+    ct = ContentType.objects.get_for_model(Candidat)
+    with connection.cursor() as cursor:
+        # Attaque : le rôle applicatif renomme temporairement le type de contenu.
+        cursor.execute(
+            "UPDATE django_content_type SET model = 'libelle choisi' WHERE id = %s", [ct.pk]
+        )
+    with pytest.raises(DatabaseError, match="effacement"):
+        _update_avec_variable(
+            "UPDATE audit_journalaudit SET object_repr = 'libelle choisi #' || object_id "
+            "WHERE id = %s",
+            [entree.pk],
+        )
+    with connection.cursor() as cursor:
+        cursor.execute("UPDATE django_content_type SET model = 'candidat' WHERE id = %s", [ct.pk])
+    ContentType.objects.clear_cache()
+    # Seuls les noms figés sont admis (et l'identifiant de l'objet visé).
+    with pytest.raises(DatabaseError, match="effacement"):
+        _update_avec_variable(
+            "UPDATE audit_journalaudit SET object_repr = 'candidat #999' WHERE id = %s",
+            [entree.pk],
+        )
+    _update_avec_variable(
+        "UPDATE audit_journalaudit SET object_repr = 'candidat #' || object_id WHERE id = %s",
+        [entree.pk],
+    )
+    entree.refresh_from_db()
+    assert entree.object_repr == f"candidat #{candidat.pk}"
+
+
+def test_cr5_version_de_l_inventaire_reprise_par_anciennete(admin1):
+    entree = log(
+        AuditAction.UPDATE,
+        actor=admin1,
+        metadata={"recherche": NOM, "email": EMAIL},
+    )
+    # Entrée anonymisée selon une version antérieure (seule la recherche effacée).
+    _update_avec_variable(
+        "UPDATE audit_journalaudit SET metadata = jsonb_set(metadata, '{recherche}', "
+        "'\"[anonymisé]\"'), anonymise_le = now(), anonymise_version = 1 WHERE id = %s",
+        [entree.pk],
+    )
+    rapport = anonymisation.anonymiser_journal(reference=plus_tard(800))
+    entree.refresh_from_db()
+    assert entree.metadata == {"recherche": "[anonymisé]", "email": "[anonymisé]"}
+    assert entree.anonymise_version == anonymisation.VERSION_INVENTAIRE
+    assert rapport.anonymisees >= 1
+    # La version ne décroît jamais ; elle exige une date d'anonymisation.
+    with pytest.raises(DatabaseError, match="effacement"):
+        _update_avec_variable(
+            "UPDATE audit_journalaudit SET anonymise_version = 1 WHERE id = %s", [entree.pk]
+        )
+    neuve = log(AuditAction.VIEW, metadata={"page": 1})
+    with pytest.raises(DatabaseError, match="effacement"):
+        _update_avec_variable(
+            "UPDATE audit_journalaudit SET anonymise_version = 9 WHERE id = %s", [neuve.pk]
+        )
+    # Second passage : l'entrée à jour n'est plus reprise.
+    second = anonymisation.anonymiser_journal(reference=plus_tard(800))
+    assert second.deja_anonymisees >= 1
+    assert not JournalAudit.objects.filter(
+        pk=entree.pk, anonymise_version__lt=anonymisation.VERSION_INVENTAIRE
+    ).exists()
+
+
+def test_cr10_anonymisation_du_journal_par_lots(monkeypatch):
+    for i in range(5):
+        log(AuditAction.VIEW, metadata={"recherche": f"terme {i}"})
+    monkeypatch.setattr(anonymisation, "TAILLE_LOT", 2)
+    rapport = anonymisation.anonymiser_journal(reference=plus_tard(800))
+    assert rapport.anonymisees == 5
+    assert not JournalAudit.objects.filter(
+        action=AuditAction.VIEW, anonymise_le__isnull=True
+    ).exists()
+
+
+def test_cr7_base_de_test_refusee_en_production(settings):
+    assert conformite_checks.check_base_de_production() == []
+    settings.MAFOA_PRODUCTION = True
+    erreurs = conformite_checks.check_base_de_production()
+    assert dj_settings.DATABASES["default"]["NAME"].startswith("test_")
+    assert [e.id for e in erreurs] == ["conformite.E011"]
+    assert conformite_checks.erreurs_bases_de_test({"default": {"NAME": "mafoa_prod"}}) == []
+
+
+@pytest.mark.parametrize(
+    "terme, attendu",
+    [
+        ("Zineb Testkan", True),
+        ("TESTKAN zineb", True),
+        ("zineb testkan ingénieur", True),
+        ("Testkan", False),
+        ("zineb", False),
+        ("zt", False),
+        ("ab", False),
+        (EMAIL, True),
+        ("zineb.testkan@", True),
+        ("0612345678", True),
+        ("+212 6 12 34 56 78", True),
+        ("98765", False),
+        ("12345", True),  # fragment de CIN (4 caractères au moins)
+        (CIN.lower(), True),
+        ("ZT12", True),
+        ("ingénieur", False),
+    ],
+)
+def test_cr8_correspondance_des_recherches(terme, attendu):
+    identite = purge.Identite.de(creer_candidat())
+    assert identite.recherchee_par(terme) is attendu
+
+
+def test_cr9_rotation_de_cle_par_reenrobage(settings, admin1, synchronise):
+    ancienne = dj_settings.CONSERVATION_EXCLUSION_CLE
+    exclusions.exclure("candidature", ["CA-1", "CA-2"], "purge")
+    avant = set(ExclusionSynchronisation.objects.values_list("empreinte", flat=True))
+    nouvelle = "nouvelle-cle-apres-fuite-0000000000000000"
+    settings.CONSERVATION_EXCLUSION_CLE = nouvelle
+    with pytest.raises(exclusions.CleExclusionIncoherente):
+        exclusions.verifier_cle()
+    with pytest.raises(CommandError, match="Aucune clé enrobée"):
+        call_command("reenrober_cle_exclusion", "--acteur", admin1.email, stdout=StringIO())
+    settings.CONSERVATION_EXCLUSION_CLES_ENROBEES = ["mauvaise-cle"]
+    with pytest.raises(CommandError, match="ne correspond pas"):
+        call_command("reenrober_cle_exclusion", "--acteur", admin1.email, stdout=StringIO())
+    settings.CONSERVATION_EXCLUSION_CLES_ENROBEES = [ancienne]
+    sortie = StringIO()
+    call_command("reenrober_cle_exclusion", "--acteur", admin1.email, stdout=sortie)
+    assert "2 empreinte(s)" in sortie.getvalue()
+    apres = set(ExclusionSynchronisation.objects.values_list("empreinte", flat=True))
+    assert apres.isdisjoint(avant)
+    exclusions.verifier_cle()
+    assert exclusions.Exclusions("candidature").contient("CA-1")
+    assert not exclusions.Exclusions("candidature").contient("CA-3")
+    sync_from_source(synchronise, compute_hashes=False)  # la clé est acceptée
+    with pytest.raises(CommandError, match="déjà enrobée"):
+        call_command("reenrober_cle_exclusion", "--acteur", admin1.email, stdout=StringIO())
+    entree = JournalAudit.objects.get(metadata__operation="reenrobage_cle_exclusion")
+    assert entree.actor == admin1 and entree.metadata["empreintes"] == 2
+    assert nouvelle not in json.dumps(entree.metadata) and ancienne not in json.dumps(
+        entree.metadata
+    )

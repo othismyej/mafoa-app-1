@@ -43,9 +43,9 @@ from ai.models import AppelIA
 from apps.adequation.models import AnalyseAdequation
 from apps.audit.anonymisation import (
     anonymiser_entrees,
+    effacer_citations_sync,
     entrees_du_dossier,
     entrees_recherche,
-    entrees_sync_citant,
 )
 from apps.audit.models import AuditAction, JournalAudit
 from apps.audit.services import log
@@ -118,15 +118,16 @@ class Identite:
         )
 
     def recherchee_par(self, terme: str) -> bool:
-        """Vrai si le terme saisi désigne vraisemblablement ce candidat : tous ses mots dans le
-        nom (ou tout le nom dans le terme), email, téléphone ou CIN, complets ou partiels (au
-        moins 6 chiffres pour un téléphone, 4 caractères pour une CIN). Correspondance large,
-        au bénéfice de la personne : la recherche d'un homonyme est aussi effacée."""
+        """Vrai si le terme saisi désigne ce candidat : au moins 3 caractères alphanumériques,
+        et son **nom complet** normalisé (tous les mots, prénom et nom, dans n'importe quel
+        ordre) contenu dans le terme, ou son email (complet, ou partiel s'il contient ``@``),
+        son téléphone (6 chiffres au moins) ou sa CIN (4 caractères au moins). Un mot isolé du
+        nom ne suffit pas : la recherche d'un homonyme partiel reste intacte."""
         brut = (terme or "").strip()
-        if len(brut) < 2:
+        if len(re.sub(r"[\W_]", "", brut)) < 3:
             return False
         mots = set(normalize_name(brut).split())
-        if self.mots_nom and mots and (mots <= self.mots_nom or self.mots_nom <= mots):
+        if self.mots_nom and self.mots_nom <= mots:
             return True
         bas = brut.lower()
         if self.email and (
@@ -150,6 +151,7 @@ class ResultatSuppression:
     compteurs: Counter = field(default_factory=Counter)
     exclusions_ajoutees: int = 0
     entrees_journal_anonymisees: int = 0
+    rapports_sync_cites_effaces: int = 0
     historique_admin_supprime: int = 0
     motifs_anomalies_liees_masques: int = 0
     #: Candidatures sélectionnées qui ne sont plus purgeables sous verrou (purge seulement).
@@ -160,6 +162,7 @@ class ResultatSuppression:
             **{cle: self.compteurs.get(label, 0) for cle, label in COMPTEURS.items()},
             "exclusions_ajoutees": self.exclusions_ajoutees,
             "entrees_journal_anonymisees": self.entrees_journal_anonymisees,
+            "rapports_sync_cites_effaces": self.rapports_sync_cites_effaces,
             "historique_admin_supprime": self.historique_admin_supprime,
             "motifs_anomalies_liees_masques": self.motifs_anomalies_liees_masques,
             "non_revalidees": self.non_revalidees,
@@ -170,6 +173,7 @@ class ResultatSuppression:
         for nom in (
             "exclusions_ajoutees",
             "entrees_journal_anonymisees",
+            "rapports_sync_cites_effaces",
             "historique_admin_supprime",
             "motifs_anomalies_liees_masques",
             "non_revalidees",
@@ -281,7 +285,10 @@ def supprimer_dossiers(
         ) + exclusions.exclure(
             ExclusionSynchronisation.TypeObjet.CANDIDAT, sources_candidats, motif_exclusion
         )
-        resultat.entrees_journal_anonymisees = _anonymiser_traces(
+        (
+            resultat.entrees_journal_anonymisees,
+            resultat.rapports_sync_cites_effaces,
+        ) = _anonymiser_traces(
             candidats,
             ids,
             piece_ids,
@@ -311,14 +318,17 @@ def _masquer_anomalies_liees(candidatures: list[Candidature], ids: list[int]) ->
     return nombre
 
 
-def _anonymiser_traces(candidats, ids, piece_ids, sources, identites) -> int:
+def _anonymiser_traces(candidats, ids, piece_ids, sources, identites) -> tuple[int, int]:
+    """Entrées du dossier et recherches visant la personne : anonymisées entièrement ;
+    rapports de synchronisation : seules les citations de ses identifiants du site sont
+    effacées. Renvoie ``(entrées anonymisées, rapports de synchronisation modifiés)``."""
     pks = set(entrees_du_dossier(candidats, ids, piece_ids).values_list("pk", flat=True))
-    pks |= set(entrees_sync_citant(sources).values_list("pk", flat=True))
     if identites:
         pks |= set(entrees_recherche(lambda t: any(i.recherchee_par(t) for i in identites)))
-    if not pks:
-        return 0
-    return anonymiser_entrees(JournalAudit.objects.filter(pk__in=pks)).anonymisees
+    anonymisees = (
+        anonymiser_entrees(JournalAudit.objects.filter(pk__in=pks)).anonymisees if pks else 0
+    )
+    return anonymisees, effacer_citations_sync(sources)
 
 
 def _supprimer_historique_admin(candidat_ids, candidature_ids, piece_ids) -> int:

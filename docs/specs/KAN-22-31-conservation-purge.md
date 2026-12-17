@@ -143,10 +143,18 @@ des actions.
       clair (« Rétablir la clé d'origine »). La migration enregistre la version si des
       exclusions existent déjà.
     - **Rotation** : changer la clé (ou `SECRET_KEY` en développement, quand la clé dédiée est
-      vide) rend toutes les empreintes inopérantes ; sans le contrôle de version, les dossiers
-      purgés seraient réimportés. Il n'y a pas de rotation possible sans recalcul : les
-      identifiants en clair n'étant pas conservés, la liste ne peut pas être recalculée. La clé
-      se sauvegarde donc comme un secret permanent.
+      vide) sans autre précaution rend toutes les empreintes inopérantes ; le contrôle de
+      version refuse alors la synchronisation. Les identifiants en clair n'étant pas conservés,
+      la liste ne peut pas être recalculée : elle est **ré-enrobée**. Procédure (après une
+      fuite de la clé, par exemple) : (1) ajouter l'ancienne clé en fin de
+      `CONSERVATION_EXCLUSION_CLES_ENROBEES` (liste ordonnée, de la plus ancienne à la plus
+      récente) et mettre la nouvelle dans `CONSERVATION_EXCLUSION_CLE` ; (2) lancer
+      `manage.py reenrober_cle_exclusion --acteur <admin>` : chaque empreinte `e` devient
+      `HMAC(nouvelle clé, e)`, la version de clé est mise à jour, sous le verrou de la
+      synchronisation, et l'opération est journalisée ; (3) les nouvelles empreintes se
+      calculent en chaîne (`HMAC(kn, … HMAC(k1, identifiant))`). Les anciennes clés restent
+      nécessaires au calcul et se sauvegardent comme des secrets permanents ; une ancienne clé
+      fuitée ne permet plus, seule, de tester un identifiant contre la liste.
 19. La synchronisation ignore les objets exclus et les compte (`exclusions` du rapport et de
     l'entrée `sync` : `candidats`, `candidatures`, `candidatures_candidat_exclu`,
     `nouvelles_candidatures_en_attente`, `levees`, `levees_annulees`,
@@ -216,15 +224,24 @@ des actions.
     quelle session SQL : le trigger (migration `audit/0008`) n'admet donc, même variable posée,
     qu'un **effacement monotone** :
     - `metadata`, `before`, `after` : même structure (mêmes clés, mêmes longueurs de listes,
-      mêmes types de conteneurs) ; chaque feuille modifiée vaut exactement `"[anonymisé]"` ;
-      une feuille déjà effacée ne change plus (fonction `audit_jsonb_effacement_valide`) ;
+      mêmes types de conteneurs) ; chaque feuille modifiée vaut exactement `"[anonymisé]"` et
+      se trouve **sous une clé de l'inventaire** (une clé ancêtre figure dans la liste figée
+      dans la migration, fonction `audit_cles_effacables()` ; un test vérifie qu'elle est
+      identique à l'inventaire Python) ; une feuille déjà effacée ne change plus (fonction
+      `audit_jsonb_effacement_valide`). `decision`, `statut`, `candidature_id`, `force`… ne
+      sont donc jamais effaçables ;
     - `ip_address` : inchangée, vidée, ou réseau /24 (IPv4) ou /48 (IPv6) de l'ancienne
       adresse, calculé par le trigger depuis l'ancienne valeur ;
-    - `object_repr` : inchangé, ou **gabarit déterministe** `<modèle> #<identifiant>` :
-      `django_content_type.model` du type visé (ancienne valeur), une espace, `#`, l'ancien
-      `object_id`, tronqué à 255 caractères (exemple : `candidature #42`) ;
+    - `object_repr` : inchangé, ou **gabarit déterministe** `<modèle> #<identifiant>` : un nom
+      de la liste figée dans la migration (`audit_modeles_libelle_neutre()` : candidat,
+      candidature, piece…), une espace, `#`, l'ancien `object_id` (exemple :
+      `candidature #42`), pour une entrée qui vise un objet. La table `django_content_type`,
+      modifiable, n'est pas lue : la renommer ne permet pas d'écrire un libellé arbitraire ;
     - `anonymise_le` : si elle était vide, l'instant de la transaction (fenêtre d'une minute
-      autour de `now()`) ; sinon inchangée ;
+      autour de `now()`), ou vide (effacement partiel d'un rapport de synchronisation, règle
+      33) ; sinon inchangée ;
+    - `anonymise_version` (version de l'inventaire appliquée) : ne peut que croître, et
+      seulement sur une entrée datée par `anonymise_le` ;
     - identifiant, horodatage, acteur (`actor_id`, `actor_repr`), action, objet visé
       (`content_type`, `object_id`), navigateur : immuables.
     Côté Django, `QuerySet.update/delete` et `save` restent refusés ; seule la méthode privée
@@ -234,6 +251,11 @@ des actions.
     (`manage.py check --database default`, `migrate`) refuse aussi tout réglage de la variable
     au niveau d'un rôle ou d'une base (`ALTER ROLE / DATABASE ... SET`). La cible de
     production est décrite dans « Prérequis de production ».
+    **Limite** : ces règles ne valent que contre le code applicatif et les requêtes SQL
+    ordinaires. Tant que le rôle applicatif est **propriétaire** de la table, il peut
+    supprimer ou désactiver le trigger (`DROP` / `ALTER TABLE ... DISABLE TRIGGER`) ou
+    remplacer ses fonctions (`CREATE OR REPLACE FUNCTION`) : d'où le prérequis « le rôle
+    applicatif n'est propriétaire d'aucune table ».
 31. Anonymisation : toute feuille non vide sous une clé de l'inventaire (section suivante), à
     toute profondeur de `metadata`, `before` et `after`, devient « [anonymisé] » (structure
     conservée) ; dans le JSON, les clés d'adresse IP (`ip`, `ip_address`, `adresse_ip`) sont
@@ -241,20 +263,28 @@ des actions.
     illisible → vide) ; le libellé d'un objet de dossier (candidat, candidature, pièce,
     souhaits, décision, anomalie, notation, vérification, extraction, analyse) prend le
     gabarit de la règle 30.
-32. Par ancienneté : entrées de plus de `CONSERVATION_AUDIT_PII_JOURS` non encore anonymisées,
-    une fois par passage (tâche quotidienne, commande). Les entrées récentes sont intactes.
+32. Par ancienneté : entrées de plus de `CONSERVATION_AUDIT_PII_JOURS` non anonymisées, ou
+    anonymisées avec une version antérieure de l'inventaire (`anonymise_version` <
+    `VERSION_INVENTAIRE`, actuellement 2), ou seulement effacées en partie (`anonymise_le`
+    vide) ; une fois par passage (tâche quotidienne, commande), **par lots** de 500 entrées,
+    chacun dans sa propre transaction. Ajouter une clé à l'inventaire impose d'incrémenter
+    `VERSION_INVENTAIRE` (et la liste figée, par une nouvelle migration) : les entrées déjà
+    traitées sont alors reprises. Les entrées récentes sont intactes.
 33. Par dossier : à la purge et à la suppression, sont anonymisées immédiatement, quel que soit
     leur âge :
     - les entrées liées au dossier (`candidat_id`, `candidature_id`, `piece_id` dans les
       métadonnées, ou objet visé) ;
-    - les rapports de synchronisation (`sync`) dont une valeur est un identifiant du site du
-      candidat, de ses candidatures ou de ses pièces (listes `*_detail`) ;
+    - dans les rapports de synchronisation (`sync`) qui citent un identifiant du site du
+      candidat, de ses candidatures ou de ses pièces (listes `*_detail`), **seuls ces
+      identifiants** sont remplacés par « [anonymisé] » : les éléments des autres candidats
+      (identifiants, motifs) et le reste du rapport sont intacts jusqu'au passage par
+      ancienneté (`rapports_sync_cites_effaces` dans l'entrée de la suppression) ;
     - pour un candidat supprimé, les entrées dont le terme de recherche
-      (`metadata.recherche`) correspond à son identité : tous les mots saisis présents dans son
-      nom normalisé (ou tout son nom dans le terme), son email (complet, ou partiel s'il
-      contient `@`), son téléphone (6 chiffres au moins) ou sa CIN (4 caractères au moins).
-      Correspondance large, au bénéfice de la personne : la recherche d'un homonyme est aussi
-      effacée.
+      (`metadata.recherche`) correspond à son identité, le terme comptant au moins 3 lettres
+      ou chiffres : **tout son nom normalisé** contenu dans le terme (un mot isolé ne suffit
+      pas), son email (complet, ou partiel s'il contient `@`), son téléphone (6 chiffres au
+      moins) ou sa CIN (4 caractères au moins, fragment admis). La recherche d'un homonyme
+      complet est aussi effacée.
 34. Chaque passage par ancienneté écrit une entrée `audit_anonymisation` (compteurs : examinées,
     anonymisées, valeurs remplacées, déjà anonymisées, limite) ; la purge et la suppression
     comptent les entrées anonymisées dans leur propre entrée. Simulation : aucune écriture.
@@ -330,7 +360,9 @@ des actions.
   sont anonymisés. Sans motif ou sans confirmation : 400, rien n'est supprimé.
   **Limite exacte** : restent en clair jusqu'à l'anonymisation par ancienneté
   (`CONSERVATION_AUDIT_PII_JOURS`) les termes de recherche partiels ou mal orthographiés
-  (fragment de nom, moins de 6 chiffres d'un téléphone, moins de 4 caractères d'une CIN), les
+  (mot isolé ou fragment du nom, moins de 6 chiffres d'un téléphone, moins de 4 caractères
+  d'une CIN, terme de moins de 3 lettres ou chiffres), le reste des rapports de
+  synchronisation qui citaient la personne (seuls ses identifiants y sont effacés), les
   recherches saisies ailleurs que dans `metadata.recherche`, et les **textes libres d'autres
   entrées** qui nommeraient la personne (motif d'une décision ou d'une correction sur le
   dossier d'un autre candidat, par exemple) : ils ne sont pas rattachables de façon fiable au
@@ -384,6 +416,16 @@ des actions.
   la purge procède par lots journalisés suivis d'un récapitulatif (simulation globale) ; les
   `IdentifiantHerite` des objets purgés sont supprimés ; le motif de résolution d'une anomalie
   liée d'un autre dossier est masqué.
+- **CA29** (contre-relecture) — Même variable posée, le trigger refuse : un libellé obtenu en
+  renommant le type de contenu (`django_content_type`) ; l'effacement d'une valeur hors des
+  clés de l'inventaire (`decision`, `statut`, `candidature_id`, `force`) ; la liste SQL des
+  clés effaçables est identique à l'inventaire Python. La suppression n'efface dans un rapport
+  de synchronisation que les identifiants de la personne ; le passage par ancienneté reprend
+  les entrées d'une version antérieure de l'inventaire et procède par lots ; une recherche
+  « Zineb » seule n'est pas effacée, « Zineb Testkan » l'est. Une clé d'exclusion de 32
+  espaces est refusée en production ; une base dont le nom commence par `test_` est refusée
+  en production (`conformite.E011`) ; le ré-enrobage conserve l'exclusion des dossiers après
+  rotation de la clé.
 
 ## Cas limites et erreurs
 
@@ -422,10 +464,16 @@ devra y être reprise.
   le rôle applicatif ; la variable de session n'est plus alors qu'une défense en profondeur.
   À mettre en place avec l'hébergement (droits de création de rôle nécessaires) ; d'ici là,
   le trigger d'effacement monotone et le contrôle `conformite.E010` s'appliquent.
+- [ ] **Le rôle applicatif n'est propriétaire d'aucune table** (ni du schéma) : les migrations
+  tournent avec un rôle propriétaire distinct ; sinon le trigger du journal peut être supprimé,
+  désactivé ou ses fonctions remplacées par le compte applicatif (règle 30, limite).
+- [ ] Le nom de la base de production ne commence pas par `test_` (la dérogation au refus de
+  `TRUNCATE` du journal ne vaut que pour les bases de test ; contrôle `conformite.E011`).
 - [ ] `mafoa.audit_anonymisation` ne figure ni dans `postgresql.conf`, ni dans `PGOPTIONS`, ni
   dans un `ALTER ROLE / DATABASE ... SET` (`manage.py check --database default` sans erreur).
-- [ ] `CONSERVATION_EXCLUSION_CLE` (32 octets minimum) générée, sauvegardée comme un secret
-  permanent, jamais changée.
+- [ ] `CONSERVATION_EXCLUSION_CLE` (32 octets minimum, espaces exclus) générée, sauvegardée
+  comme un secret permanent ; en cas de fuite, rotation par ré-enrobage (règle 18) et
+  sauvegarde des anciennes clés (`CONSERVATION_EXCLUSION_CLES_ENROBEES`).
 - [ ] Service Celery Beat déployé (règle 14) et surveillé : une entrée `purge_donnees`
   récapitulative par jour.
 
@@ -470,5 +518,7 @@ Toutes tranchées par défaut sur consigne du PO ; à confirmer.
   empreinte ne doit jamais expirer, sinon le dossier serait réimporté tant qu'il existe sur le
   site). *À confirmer* avec le DPO / la CNDP : une empreinte à clé secrète est une donnée
   pseudonymisée, pas anonyme.
-- [ ] **Q12 — Correspondance des recherches** (règle 33) : *Défaut retenu* : large (homonymes
-  effacés aussi). *Alternative* : correspondance exacte seulement.
+- [ ] **Q12 — Correspondance des recherches** (règle 33) : *Défaut retenu* (après
+  contre-relecture) : nom complet, email, téléphone ou CIN (homonymes complets effacés aussi ;
+  mots isolés effacés seulement par ancienneté). *Alternative* : correspondance plus large
+  (mot isolé), au risque d'effacer les recherches d'autres personnes.

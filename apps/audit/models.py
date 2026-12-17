@@ -91,6 +91,11 @@ class JournalAudit(models.Model):
     metadata = models.JSONField("métadonnées", default=dict, blank=True, encoder=DjangoJSONEncoder)
     #: Date de l'anonymisation contrôlée (KAN-31) ; vide tant que l'entrée est intacte.
     anonymise_le = models.DateTimeField("anonymisée le", null=True, blank=True, editable=False)
+    #: Version de l'inventaire des données personnelles appliquée (KAN-31) : une entrée
+    #: anonymisée selon une version antérieure est reprise par le passage par ancienneté.
+    anonymise_version = models.PositiveSmallIntegerField(
+        "version de l'inventaire appliquée", null=True, blank=True, editable=False
+    )
 
     objects = JournalAuditQuerySet.as_manager()
 

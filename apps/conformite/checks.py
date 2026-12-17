@@ -79,3 +79,29 @@ def refuser_variable_a_la_connexion(sender, connection, **kwargs) -> None:
         valeur = (cursor.fetchone()[0] or "").strip().lower()
     if valeur == "on":
         raise ImproperlyConfigured(MESSAGE_VARIABLE.format(sources="session à la connexion"))
+
+
+@checks.register(checks.Tags.compatibility)
+def check_base_de_production(app_configs=None, **kwargs):
+    """En production, refuse une base dont le nom commence par ``test_`` : le trigger du
+    journal d'audit y autorise ``TRUNCATE`` (vidage des bases de test Django). Lit la
+    configuration seulement : exécuté à chaque démarrage, sans connexion."""
+    if not getattr(settings, "MAFOA_PRODUCTION", False):
+        return []
+    return erreurs_bases_de_test(settings.DATABASES)
+
+
+def erreurs_bases_de_test(bases: dict) -> list[checks.CheckMessage]:
+    erreurs = []
+    for alias, config in bases.items():
+        nom = str(config.get("NAME") or "")
+        if nom.startswith("test_"):
+            erreurs.append(
+                checks.Error(
+                    f"Base « {alias} » ({nom}) : un nom commençant par test_ est interdit en "
+                    "production (le journal d'audit y accepterait TRUNCATE).",
+                    hint="Renommer la base de production.",
+                    id="conformite.E011",
+                )
+            )
+    return erreurs

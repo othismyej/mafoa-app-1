@@ -287,7 +287,14 @@ DELAI_RECOURS_JOURS = env.int("DELAI_RECOURS_JOURS", default=60)
 # clair). Obligatoire en production (32 octets minimum, voir prod.py). Vide (développement et
 # tests) : clé dérivée de DJANGO_SECRET_KEY. Ne jamais la changer : les objets déjà exclus
 # seraient réimportés ; la synchronisation refuse de tourner si elle ne correspond plus.
-CONSERVATION_EXCLUSION_CLE = env("CONSERVATION_EXCLUSION_CLE", default="")
+CONSERVATION_EXCLUSION_CLE = env("CONSERVATION_EXCLUSION_CLE", default="").strip()
+# Rotation après une fuite (ré-enrobage, voir `manage.py reenrober_cle_exclusion`) : clés
+# précédentes, de la plus ancienne à la plus récente ; jamais à retirer ensuite.
+CONSERVATION_EXCLUSION_CLES_ENROBEES = [
+    c.strip() for c in env.list("CONSERVATION_EXCLUSION_CLES_ENROBEES", default=[]) if c.strip()
+]
+# Vrai seulement dans config/settings/prod.py (contrôles système propres à la production).
+MAFOA_PRODUCTION = False
 
 # Détection des anomalies (KAN-42) : seuils et périmètre, voir docs/specs/KAN-42-anomalies.md.
 DOUBLONS_SEUIL_GROUPE = env.int("DOUBLONS_SEUIL_GROUPE", default=5)

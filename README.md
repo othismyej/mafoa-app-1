@@ -323,9 +323,11 @@ Maroc : `docs/conformite/transfert-hors-maroc.md`.
   de l'identifiant du site) et ne sont jamais réimportés ; une nouvelle candidature postérieure
   lève l'exclusion du candidat une fois créée. Synchronisation et suppression partagent un verrou
   PostgreSQL (`apps/conformite/verrous.py`). Clé `CONSERVATION_EXCLUSION_CLE` **obligatoire en
-  production** (32 octets minimum) et à ne jamais changer : la synchronisation refuse de tourner
-  si elle ne correspond plus à la liste (en développement seulement, clé dérivée de
-  `DJANGO_SECRET_KEY`, dont la rotation aurait le même effet).
+  production** (32 octets minimum) : la synchronisation refuse de tourner si elle ne correspond
+  plus à la liste (en développement seulement, clé dérivée de `DJANGO_SECRET_KEY`, dont la
+  rotation aurait le même effet). Rotation par ré-enrobage : anciennes clés dans
+  `CONSERVATION_EXCLUSION_CLES_ENROBEES`, puis `manage.py reenrober_cle_exclusion --acteur
+  <admin>`.
 - Écran « Droits des personnes » (admin, `/conformite/droits/`) : recherche, export JSON (droit
   d'accès) et suppression immédiate (droit de suppression, refusée pendant le délai de recours ou
   une décision en cours sauf forçage motivé) ; ré-authentification exigée ; tout est journalisé.

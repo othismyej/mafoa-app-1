@@ -5,21 +5,35 @@ quelle session SQL : elle ne suffit plus. Même variable posée, un UPDATE n'est
 **efface** (jamais ne réécrit) :
 
 - ``metadata``, ``before``, ``after`` : même structure (mêmes clés, mêmes longueurs de
-  tableaux, mêmes types de conteneurs) ; chaque feuille modifiée vaut exactement
-  ``"[anonymisé]"`` ; une feuille déjà effacée ne change plus
-  (fonction ``audit_jsonb_effacement_valide``) ;
+  tableaux, mêmes types de conteneurs) ; une feuille ne peut changer que pour devenir
+  exactement ``"[anonymisé]"``, et seulement si l'un de ses ancêtres porte une **clé
+  effaçable** (liste figée ci-dessous : ``CLES_EFFACABLES``) ; une feuille déjà effacée ne
+  change plus (fonction ``audit_jsonb_effacement_valide``) ;
 - ``ip_address`` : inchangée, vidée (NULL), ou réseau /24 (IPv4) ou /48 (IPv6) de l'ancienne
   adresse, calculé depuis OLD ;
-- ``object_repr`` : inchangé, ou gabarit déterministe ``<modèle> #<identifiant>``
-  (``django_content_type.model`` du type visé, espace, dièse, ``object_id``, tronqué à 255),
-  par exemple ``candidature #42`` ;
-- ``anonymise_le`` : renseignée à l'instant de la transaction (fenêtre d'une minute autour de
-  ``now()``) si elle était vide ; sinon inchangée ;
+- ``object_repr`` : inchangé, ou gabarit ``<modèle> #<object_id>`` où ``<modèle>`` est l'un des
+  noms **figés** dans ``MODELES_LIBELLE_NEUTRE`` (la table ``django_content_type``, modifiable
+  par le rôle applicatif, n'est jamais lue) et ``object_id`` celui de OLD ;
+- ``anonymise_le`` : vide, elle peut le rester (effacement partiel, par exemple des seuls
+  identifiants d'une personne supprimée dans un rapport de synchronisation) ou prendre
+  l'instant de la transaction (fenêtre d'une minute autour de ``now()``) ; posée, elle ne
+  change plus ;
+- ``anonymise_version`` (version de l'inventaire appliqué) : ne fait que croître, et exige
+  ``anonymise_le`` ;
 - toutes les autres colonnes : immuables.
+
+Les listes sont figées ici, et non importées du code : un test vérifie qu'elles restent
+identiques à ``apps.audit.anonymisation`` (toute évolution de l'inventaire exige une nouvelle
+migration).
 
 DELETE reste interdit ; TRUNCATE est désormais refusé aussi (trigger ``BEFORE TRUNCATE``),
 sauf sur une base de test Django (nom préfixé ``test_``), que le lanceur de tests vide par
 TRUNCATE entre deux tests transactionnels.
+
+Limite : ces protections valent contre le code applicatif. Tant que le rôle applicatif est
+propriétaire de la table, il peut supprimer ou désactiver le trigger, ou remplacer ses
+fonctions ; la cible de production (rôle dédié propriétaire, ``SECURITY DEFINER``,
+``REVOKE``) est décrite dans la spécification.
 
 Pas d'index GIN sur ``metadata`` : mesuré (EXPLAIN ANALYZE, 200 000 entrées), aucune des
 recherches de la purge ne l'utiliserait (rapports de synchronisation : index ``action`` ;
@@ -29,10 +43,86 @@ alourdirait chaque écriture du journal.
 Réversible : le SQL inverse rétablit la fonction de la 0007 et retire le reste.
 """
 
-from django.db import migrations
+from django.db import migrations, models
 
-FORWARD = r"""
-CREATE OR REPLACE FUNCTION audit_jsonb_effacement_valide(ancien jsonb, nouveau jsonb)
+#: Clés dont les valeurs (à toute profondeur) peuvent être effacées : inventaire KAN-31,
+#: version 2 (``CLES_PERSONNELLES | CLES_IP`` de ``apps.audit.anonymisation``).
+CLES_EFFACABLES = (
+    "adresse_ip",
+    "cin",
+    "cin_normalise",
+    "cle_identite",
+    "commentaire",
+    "date_naissance",
+    "disponibilite",
+    "donnees_declarees",
+    "email",
+    "email_normalise",
+    "identifiant",
+    "ip",
+    "ip_address",
+    "lieu_souhaite",
+    "message",
+    "motif",
+    "motif_forcage",
+    "motif_resolution",
+    "nom",
+    "nom_complet",
+    "nom_fichier",
+    "nom_normalise",
+    "pays_recherche",
+    "pieces_trop_volumineuses_detail",
+    "poste_actuel",
+    "prenom",
+    "q",
+    "recherche",
+    "region",
+    "sexe",
+    "souhaits_ignores_detail",
+    "source_id",
+    "storage_key",
+    "telephone",
+    "telephone_normalise",
+    "ville",
+)
+#: Noms de modèles admis dans un libellé neutre (``MODELES_DOSSIER``).
+MODELES_LIBELLE_NEUTRE = (
+    "candidat",
+    "candidature",
+    "piece",
+    "detailsspontanee",
+    "decision",
+    "anomalie",
+    "score",
+    "verificationeligibilite",
+    "extraction",
+    "analyseadequation",
+)
+
+
+def _tableau(valeurs) -> str:
+    return "ARRAY[" + ", ".join(f"'{v}'" for v in valeurs) + "]::text[]"
+
+
+FORWARD = (
+    r"""
+CREATE OR REPLACE FUNCTION audit_cles_effacables() RETURNS text[]
+LANGUAGE sql IMMUTABLE
+SET search_path = public
+AS $$ SELECT """
+    + _tableau(CLES_EFFACABLES)
+    + r""" $$;
+
+CREATE OR REPLACE FUNCTION audit_modeles_libelle_neutre() RETURNS text[]
+LANGUAGE sql IMMUTABLE
+SET search_path = public
+AS $$ SELECT """
+    + _tableau(MODELES_LIBELLE_NEUTRE)
+    + r""" $$;
+
+CREATE OR REPLACE FUNCTION audit_jsonb_effacement_valide(
+    ancien jsonb, nouveau jsonb, effacable boolean DEFAULT false
+)
 RETURNS boolean
 LANGUAGE plpgsql IMMUTABLE
 SET search_path = public
@@ -40,6 +130,7 @@ AS $$
 DECLARE
     cle text;
     i integer;
+    cles text[] := audit_cles_effacables();
 BEGIN
     IF ancien IS NULL OR nouveau IS NULL THEN
         RETURN ancien IS NULL AND nouveau IS NULL;
@@ -58,7 +149,9 @@ BEGIN
             RETURN false;
         END IF;
         FOR cle IN SELECT jsonb_object_keys(ancien) LOOP
-            IF NOT audit_jsonb_effacement_valide(ancien -> cle, nouveau -> cle) THEN
+            IF NOT audit_jsonb_effacement_valide(
+                ancien -> cle, nouveau -> cle, effacable OR cle = ANY (cles)
+            ) THEN
                 RETURN false;
             END IF;
         END LOOP;
@@ -70,16 +163,15 @@ BEGIN
             RETURN false;
         END IF;
         FOR i IN 0 .. jsonb_array_length(ancien) - 1 LOOP
-            IF NOT audit_jsonb_effacement_valide(ancien -> i, nouveau -> i) THEN
+            IF NOT audit_jsonb_effacement_valide(ancien -> i, nouveau -> i, effacable) THEN
                 RETURN false;
             END IF;
         END LOOP;
         RETURN true;
     END IF;
-    -- Feuille modifiée : seul l'effacement est admis (une feuille effacée ne change plus,
-    -- puisque ancien <> nouveau).
-    RETURN jsonb_typeof(nouveau) <> 'object' AND jsonb_typeof(nouveau) <> 'array'
-        AND nouveau = '"[anonymisé]"'::jsonb;
+    -- Feuille modifiée : seul l'effacement est admis, et seulement sous une clé effaçable
+    -- (une feuille effacée ne change plus, puisque ancien <> nouveau).
+    RETURN effacable AND nouveau = '"[anonymisé]"'::jsonb;
 END;
 $$;
 
@@ -125,19 +217,26 @@ BEGIN
                OR (
                    OLD.content_type_id IS NOT NULL
                    AND OLD.object_id <> ''
-                   AND NEW.object_repr = left(
-                       (SELECT ct.model FROM django_content_type ct
-                        WHERE ct.id = OLD.content_type_id) || ' #' || OLD.object_id,
-                       255
+                   AND NEW.object_repr IN (
+                       SELECT m || ' #' || OLD.object_id
+                       FROM unnest(audit_modeles_libelle_neutre()) AS m
                    )
                )
            )
            AND (
                (OLD.anonymise_le IS NULL
-                AND NEW.anonymise_le BETWEEN now() - interval '1 minute'
-                                         AND clock_timestamp() + interval '1 minute')
+                AND (NEW.anonymise_le IS NULL
+                     OR NEW.anonymise_le BETWEEN now() - interval '1 minute'
+                                             AND clock_timestamp() + interval '1 minute'))
                OR (OLD.anonymise_le IS NOT NULL AND NEW.anonymise_le = OLD.anonymise_le)
            )
+           AND (
+               NEW.anonymise_version IS NOT DISTINCT FROM OLD.anonymise_version
+               OR (NEW.anonymise_version IS NOT NULL
+                   AND (OLD.anonymise_version IS NULL
+                        OR NEW.anonymise_version > OLD.anonymise_version))
+           )
+           AND (NEW.anonymise_version IS NULL OR NEW.anonymise_le IS NOT NULL)
         THEN
             RETURN NEW;
         END IF;
@@ -153,6 +252,7 @@ CREATE TRIGGER audit_journalaudit_no_truncate
     BEFORE TRUNCATE ON audit_journalaudit
     FOR EACH STATEMENT EXECUTE FUNCTION audit_journalaudit_append_only();
 """
+)
 
 # Fonction de la migration 0007, à l'identique.
 REVERSE = """
@@ -179,7 +279,9 @@ BEGIN
         USING ERRCODE = 'insufficient_privilege';
 END;
 $$ LANGUAGE plpgsql;
-DROP FUNCTION IF EXISTS audit_jsonb_effacement_valide(jsonb, jsonb);
+DROP FUNCTION IF EXISTS audit_jsonb_effacement_valide(jsonb, jsonb, boolean);
+DROP FUNCTION IF EXISTS audit_cles_effacables();
+DROP FUNCTION IF EXISTS audit_modeles_libelle_neutre();
 """
 
 
@@ -190,5 +292,15 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
+        migrations.AddField(
+            model_name="journalaudit",
+            name="anonymise_version",
+            field=models.PositiveSmallIntegerField(
+                blank=True,
+                editable=False,
+                null=True,
+                verbose_name="version de l'inventaire appliquée",
+            ),
+        ),
         migrations.RunSQL(FORWARD, REVERSE),
     ]

@@ -113,7 +113,11 @@ choix du PO (« réponses recommandées par défaut ») **à confirmer** par le 
   exports, purges, droits des personnes ; anonymisation contrôlée et elle-même tracée. Cible de
   production : fonction dédiée (`SECURITY DEFINER`) et retrait du droit de modification au
   compte applicatif (**à mettre en place avec l'hébergeur**).
-- Clé HMAC de la liste d'exclusion dédiée et obligatoire en production.
+- Clé HMAC de la liste d'exclusion dédiée et obligatoire en production ; en cas de fuite,
+  rotation par ré-enrobage des empreintes (`manage.py reenrober_cle_exclusion`), les anciennes
+  clés restant à conserver comme secrets.
+- Rôle applicatif propriétaire d'aucune table (prérequis de production, **à mettre en place
+  avec l'hébergeur**).
 - Secrets uniquement en variables d'environnement ; secrets TOTP chiffrés en base.
 - Lecture seule sur la base et le stockage du site ; aucune écriture côté site.
 - Minimisation : noms de fichiers génériques (la CIN parfois présente dans le nom d'origine n'est
@@ -128,9 +132,14 @@ choix du PO (« réponses recommandées par défaut ») **à confirmer** par le 
 - **Journal d'audit après une suppression** : les recherches partielles ou mal orthographiées,
   et les textes libres d'autres dossiers qui nommeraient la personne, ne sont anonymisés qu'à
   l'échéance de `CONSERVATION_AUDIT_PII_JOURS` (spécification KAN-22/31, CA16).
-- **Protection du journal** : tant que la variante cible (§7) n'est pas en place, un accès
-  direct à la base avec le compte applicatif peut encore **effacer** des valeurs du journal
-  (jamais les réécrire, ni supprimer une entrée) sans que cet effacement soit journalisé.
+- **Protection du journal** : le trigger (effacement monotone seulement, sous des clés
+  inventoriées) ne protège que contre le code applicatif et les requêtes SQL ordinaires. Tant
+  que le rôle applicatif est **propriétaire** de la table, il peut supprimer ou désactiver le
+  trigger (`DROP TRIGGER`, `ALTER TABLE ... DISABLE TRIGGER`) ou remplacer ses fonctions
+  (`CREATE OR REPLACE FUNCTION`), puis réécrire ou supprimer des entrées. Prérequis de
+  production : **le rôle applicatif n'est propriétaire d'aucune table** (migrations par un rôle
+  distinct), puis la variante cible (§7). D'ici là, un accès direct à la base avec ce compte
+  peut aussi **effacer** des valeurs du journal sans que cet effacement soit journalisé.
 - **Fichiers sur Spaces et base du site** : hors de l'application ; ni purgés ni supprimés par
   elle.
 - **Journaux techniques, Redis, sauvegardes** (§3, §5) : non couverts par la purge de

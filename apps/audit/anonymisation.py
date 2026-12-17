@@ -52,6 +52,11 @@ ANONYMISE = "[anonymisé]"
 VARIABLE_SESSION = "mafoa.audit_anonymisation"
 #: Nombre d'entrées traitées par lot.
 TAILLE_LOT = 500
+#: Version de l'inventaire des clés personnelles (``CLES_PERSONNELLES``, ``CLES_IP``,
+#: ``MODELES_DOSSIER``). À incrémenter à chaque évolution de l'inventaire, avec une migration
+#: qui met à jour les listes figées du trigger : le passage par ancienneté reprend alors les
+#: entrées anonymisées selon une version antérieure.
+VERSION_INVENTAIRE = 2
 
 #: Clés dont la valeur est une donnée personnelle, où qu'elles apparaissent (``metadata``,
 #: ``before``, ``after``, à toute profondeur). Inventaire : voir la spec, section « Inventaire ».
@@ -188,7 +193,9 @@ def _types_dossier() -> dict[int, str]:
     for app_label, model in MODELES_DOSSIER:
         ct = ContentType.objects.filter(app_label=app_label, model=model).first()
         if ct is not None:
-            resultat[ct.pk] = ct.model
+            # Nom figé de l'inventaire (et non ``ct.model``, modifiable en base) : seul admis
+            # par le trigger (migration 0008).
+            resultat[ct.pk] = model
     return resultat
 
 
@@ -281,6 +288,8 @@ class RapportAnonymisation:
 
 
 def _traiter(qs: QuerySet[JournalAudit], rapport: RapportAnonymisation) -> None:
+    """Par lots de ``TAILLE_LOT`` entrées, chacun dans sa propre transaction (ou son point de
+    sauvegarde si l'appelant est déjà dans une transaction)."""
     types_dossier = _types_dossier()
     dernier = 0
     while True:
@@ -288,16 +297,23 @@ def _traiter(qs: QuerySet[JournalAudit], rapport: RapportAnonymisation) -> None:
         if not lot:
             return
         dernier = lot[-1].pk
+        mises_a_jour = []
         for entree in lot:
             rapport.examinees += 1
             valeurs, remplacees = valeurs_anonymisees(entree, types_dossier)
             rapport.valeurs_remplacees += remplacees
             rapport.anonymisees += 1
-            if not rapport.simulation:
+            mises_a_jour.append((entree.pk, valeurs))
+        if rapport.simulation:
+            continue
+        with _procedure_autorisee():
+            for pk, valeurs in mises_a_jour:
                 # Date fixée par la base (instant de la transaction), seule admise par le
                 # trigger ; une date déjà posée ne change plus.
-                JournalAudit.objects.filter(pk=entree.pk)._anonymiser(
-                    **valeurs, anonymise_le=Coalesce(F("anonymise_le"), Now())
+                JournalAudit.objects.filter(pk=pk)._anonymiser(
+                    **valeurs,
+                    anonymise_le=Coalesce(F("anonymise_le"), Now()),
+                    anonymise_version=VERSION_INVENTAIRE,
                 )
 
 
@@ -310,12 +326,46 @@ def anonymiser_entrees(
     entrées liées à un dossier supprimé ; l'appelant journalise le passage.
     """
     rapport = RapportAnonymisation(simulation=simulation)
-    if simulation:
-        _traiter(qs, rapport)
-    else:
-        with _procedure_autorisee():
-            _traiter(qs, rapport)
+    _traiter(qs, rapport)
     return rapport
+
+
+def _effacer_citations(valeur: Any, ids: frozenset[str], effacable: bool, compteur: list[int]):
+    """Copie de ``valeur`` où seules les feuilles égales à l'un des ``ids``, sous une clé
+    effaçable, valent « [anonymisé] »."""
+    if isinstance(valeur, dict):
+        return {
+            cle: _effacer_citations(
+                v, ids, effacable or cle in CLES_PERSONNELLES or cle in CLES_IP, compteur
+            )
+            for cle, v in valeur.items()
+        }
+    if isinstance(valeur, list):
+        return [_effacer_citations(v, ids, effacable, compteur) for v in valeur]
+    if effacable and isinstance(valeur, str | int) and str(valeur) in ids:
+        compteur[0] += 1
+        return ANONYMISE
+    return valeur
+
+
+def effacer_citations_sync(source_ids: Iterable[str]) -> int:
+    """Rapports de synchronisation citant des identifiants du site supprimés : seules ces
+    citations sont effacées (les identifiants et motifs des autres candidats, le motif de
+    forçage et les compteurs restent). Effacement partiel : ``anonymise_le`` reste vide, le
+    passage par ancienneté traitera l'entrée entière à son échéance. Renvoie le nombre
+    d'entrées modifiées."""
+    ids = frozenset(str(s) for s in source_ids if s)
+    if not ids:
+        return 0
+    modifiees = 0
+    with _procedure_autorisee():
+        for entree in entrees_sync_citant(ids).order_by("pk"):
+            compteur = [0]
+            metadata = _effacer_citations(entree.metadata or {}, ids, False, compteur)
+            if compteur[0]:
+                JournalAudit.objects.filter(pk=entree.pk)._anonymiser(metadata=metadata)
+                modifiees += 1
+    return modifiees
 
 
 def entrees_du_dossier(
@@ -396,12 +446,15 @@ def anonymiser_journal(
     reference: datetime | None = None,
     contexte: dict | None = None,
 ) -> RapportAnonymisation:
-    """Anonymise les entrées plus anciennes que ``CONSERVATION_AUDIT_PII_JOURS`` et pas encore
-    anonymisées, puis écrit une entrée ``audit_anonymisation`` (sauf en simulation : aucune
-    écriture)."""
+    """Anonymise les entrées plus anciennes que ``CONSERVATION_AUDIT_PII_JOURS`` qui ne le sont
+    pas encore selon la version courante de l'inventaire (jamais anonymisées, effacées
+    partiellement, ou anonymisées selon une version antérieure), par lots d'une transaction
+    chacun, puis écrit une entrée ``audit_anonymisation`` (sauf en simulation : aucune
+    écriture). Une interruption laisse les lots déjà traités ; le passage suivant reprend."""
     limite = limite_conservation(reference)
-    qs = JournalAudit.objects.filter(timestamp__lt=limite, anonymise_le__isnull=True)
-    deja = JournalAudit.objects.filter(timestamp__lt=limite, anonymise_le__isnull=False).count()
+    a_jour = Q(anonymise_le__isnull=False, anonymise_version__gte=VERSION_INVENTAIRE)
+    qs = JournalAudit.objects.filter(timestamp__lt=limite).exclude(a_jour)
+    deja = JournalAudit.objects.filter(a_jour, timestamp__lt=limite).count()
     rapport = anonymiser_entrees(qs, simulation=simulation)
     rapport.limite = limite
     rapport.deja_anonymisees = deja

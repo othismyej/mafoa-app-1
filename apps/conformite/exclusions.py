@@ -2,8 +2,17 @@
 
 Un candidat ou une candidature purgés ou supprimés ne doivent jamais être réimportés depuis le
 site (``integrations.site_source.sync``), quelle que soit la source (fixture, base, API). La
-liste ne contient qu'un HMAC-SHA256 de l'identifiant côté site ; la clé (``CONSERVATION_EXCLUSION_CLE``
-ou, à défaut, une clé dérivée de ``SECRET_KEY``) n'est jamais en base.
+liste ne contient qu'un HMAC-SHA256 de l'identifiant côté site ; la clé
+(``CONSERVATION_EXCLUSION_CLE``, obligatoire en production ; en développement et en test,
+clé dérivée de ``SECRET_KEY`` si elle est vide) n'est jamais en base.
+
+**Rotation de clé** : changer la clé (ou ``SECRET_KEY`` quand la clé dédiée est vide) rend
+toutes les empreintes existantes inopérantes, et les dossiers purgés seraient réimportés. Une
+empreinte de version de la clé (``VersionCleExclusion``) est donc enregistrée avec la première
+exclusion ; la synchronisation refuse de tourner si la clé en service ne lui correspond plus.
+Après une fuite, la clé se change par **ré-enrobage** (:func:`reenrober`, commande
+``reenrober_cle_exclusion``) : l'ancienne clé reste nécessaire (enrobée), mais ne suffit plus
+seule à tester un identifiant contre la liste.
 """
 
 from __future__ import annotations
@@ -43,9 +52,25 @@ def _cle() -> bytes:
     return hmac.new(settings.SECRET_KEY.encode(), _DOMAINE, hashlib.sha256).digest()
 
 
+def _chaine_de_cles() -> list[bytes]:
+    """Clés appliquées successivement : clés enrobées (de la plus ancienne à la plus
+    récente, ``CONSERVATION_EXCLUSION_CLES_ENROBEES``) puis clé en service."""
+    anciennes = getattr(settings, "CONSERVATION_EXCLUSION_CLES_ENROBEES", None) or []
+    return [c.strip().encode() for c in anciennes if c.strip()] + [_cle()]
+
+
+def _hmac_en_chaine(message: bytes, cles: list[bytes]) -> str:
+    """``HMAC(kn, … HMAC(k2, HMAC(k1, message)))`` en hexadécimal : l'empreinte d'une clé
+    enrobée par les suivantes (rotation sans connaître les identifiants en clair)."""
+    resultat = hmac.new(cles[0], message, hashlib.sha256).hexdigest()
+    for cle in cles[1:]:
+        resultat = hmac.new(cle, resultat.encode(), hashlib.sha256).hexdigest()
+    return resultat
+
+
 def version_cle() -> str:
     """HMAC-SHA256 d'une constante par la clé en service : identifie la clé sans la révéler."""
-    return hmac.new(_cle(), _DOMAINE_VERSION, hashlib.sha256).hexdigest()
+    return _hmac_en_chaine(_DOMAINE_VERSION, _chaine_de_cles())
 
 
 def verifier_cle(*, enregistrer: bool = False) -> None:
@@ -73,7 +98,56 @@ def verifier_cle(*, enregistrer: bool = False) -> None:
 def empreinte(type_objet: str, source_id: str) -> str:
     """HMAC-SHA256 (hexadécimal) de ``type_objet:source_id`` : jamais l'identifiant en clair."""
     message = f"{type_objet}:{source_id}".encode()
-    return hmac.new(_cle(), message, hashlib.sha256).hexdigest()
+    return _hmac_en_chaine(message, _chaine_de_cles())
+
+
+class ReenrobageImpossible(RuntimeError):
+    """Configuration de rotation incohérente avec la liste enregistrée."""
+
+
+def reenrober() -> int:
+    """Rotation de la clé après une fuite (procédure dans la spécification, règle 18) :
+    chaque empreinte ``e`` devient ``HMAC(nouvelle_clé, e)``, sans jamais connaître les
+    identifiants en clair. Préalable : l'ancienne clé en service est ajoutée **à la fin** de
+    ``CONSERVATION_EXCLUSION_CLES_ENROBEES`` et ``CONSERVATION_EXCLUSION_CLE`` reçoit la
+    nouvelle. Refusé si la liste ne correspond pas à la chaîne sans la nouvelle clé.
+    Transaction unique, sous le verrou commun avec la synchronisation. Renvoie le nombre
+    d'empreintes ré-enrobées."""
+    from django.db import transaction
+
+    from .verrous import verrouiller_sync_suppression
+
+    cles = _chaine_de_cles()
+    if len(cles) < 2:
+        raise ReenrobageImpossible(
+            "Aucune clé enrobée : ajouter l'ancienne clé à CONSERVATION_EXCLUSION_CLES_ENROBEES."
+        )
+    with transaction.atomic():
+        verrouiller_sync_suppression()
+        enregistree = (
+            VersionCleExclusion.objects.select_for_update()
+            .filter(pk=1)
+            .values_list("empreinte_version", flat=True)
+            .first()
+        )
+        if enregistree is None:
+            raise ReenrobageImpossible("Aucune version de clé enregistrée : rien à ré-enrober.")
+        if hmac.compare_digest(enregistree, _hmac_en_chaine(_DOMAINE_VERSION, cles)):
+            raise ReenrobageImpossible("La liste est déjà enrobée par la clé en service.")
+        if not hmac.compare_digest(enregistree, _hmac_en_chaine(_DOMAINE_VERSION, cles[:-1])):
+            raise ReenrobageImpossible(
+                "La liste ne correspond pas aux clés enrobées configurées (ordre ou valeur)."
+            )
+        nouvelle = cles[-1]
+        nombre = 0
+        for exclusion in ExclusionSynchronisation.objects.select_for_update().order_by("pk"):
+            exclusion.empreinte = hmac.new(
+                nouvelle, exclusion.empreinte.encode(), hashlib.sha256
+            ).hexdigest()
+            exclusion.save(update_fields=["empreinte"])
+            nombre += 1
+        VersionCleExclusion.objects.filter(pk=1).update(empreinte_version=version_cle())
+    return nombre
 
 
 def exclure(type_objet: str, source_ids: Iterable[str], motif: str) -> int:
