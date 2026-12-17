@@ -166,6 +166,158 @@ def test_catalogue_arabe_a_jour_sans_traduction_automatique():
         assert msgid in po
 
 
+# Traductions futures : un msgstr doit garder les balises HTML et les variables du msgid
+# (pages d'invitation et de réinitialisation MFA notamment). Analyse simple du .po.
+
+_PO_CHAINE = re.compile(r'"((?:[^"\\]|\\.)*)"')
+_BALISES = re.compile(r"</?[A-Za-z][^>]*>")
+_VARIABLES = re.compile(r"%\(\w+\)[sdif]|%[sdif]|\{\w*\}")
+
+
+def _po_dechiffrer(fragment: str) -> str:
+    return (
+        fragment.replace(r"\"", '"').replace(r"\n", "\n").replace(r"\t", "\t").replace("\\\\", "\\")
+    )
+
+
+def entrees_po(texte: str) -> list[dict]:
+    """Entrées d'un fichier .po : msgid, msgid_plural, msgstr (liste), fuzzy."""
+    entrees, courante, cle = [], {}, None
+
+    def clore():
+        if "msgid" in courante:
+            entrees.append(dict(courante))
+        courante.clear()
+
+    for ligne in texte.splitlines():
+        ligne = ligne.strip()
+        if not ligne:
+            clore()
+            cle = None
+            continue
+        if ligne.startswith("#"):
+            if ligne.startswith("#,") and "fuzzy" in ligne:
+                courante["fuzzy"] = True
+            continue
+        mot, _, reste = ligne.partition(" ")
+        if ligne.startswith('"'):
+            mot, reste = None, ligne
+        else:
+            if mot in ("msgctxt", "msgid") and "msgid" in courante and cle not in (None, "msgctxt"):
+                clore()
+            cle = mot
+        valeur = "".join(_po_dechiffrer(m) for m in _PO_CHAINE.findall(reste))
+        if cle.startswith("msgstr"):
+            index = int(cle[7:-1]) if "[" in cle else 0
+            msgstr = courante.setdefault("msgstr", {})
+            msgstr[index] = msgstr.get(index, "") + valeur
+        else:
+            courante[cle] = courante.get(cle, "") if mot is None else ""
+            courante[cle] += valeur
+    clore()
+    return [e for e in entrees if e.get("msgid")]
+
+
+def ecarts_de_traduction(entree: dict) -> list[str]:
+    """Balises HTML et variables manquantes ou en trop dans les msgstr non vides.
+
+    Formes plurielles : l'arabe a six formes, dont certaines (zéro, un, deux) n'affichent pas
+    le nombre ; une forme plurielle peut donc omettre une variable, jamais en inventer une, et
+    garde exactement les balises.
+    """
+    ecarts = []
+    source = entree["msgid"]
+    pluriel = entree.get("msgid_plural")
+    for index, traduction in sorted(entree.get("msgstr", {}).items()):
+        if not traduction:
+            continue
+        reference = pluriel if (pluriel and index > 0) else source
+        if sorted(_BALISES.findall(traduction)) != sorted(_BALISES.findall(reference)):
+            ecarts.append(f"balises différentes : {source!r} -> {traduction!r}")
+        attendues = sorted(_VARIABLES.findall(reference))
+        trouvees = sorted(_VARIABLES.findall(traduction))
+        if pluriel:
+            variables_ok = set(trouvees) <= set(_VARIABLES.findall(source + (pluriel or "")))
+        else:
+            variables_ok = trouvees == attendues
+        if not variables_ok:
+            ecarts.append(f"variables différentes : {source!r} -> {traduction!r}")
+    return ecarts
+
+
+def test_controle_des_traductions_detecte_les_ecarts():
+    """Garde-fou : le contrôle repère balise perdue, variable renommée ou ajoutée."""
+    po = r"""
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+
+#, python-format
+msgid "Invitation pour <strong>%(email)s</strong> (%(role)s)."
+msgstr "دعوة لـ %(email)s (%(role)s)."
+
+#, python-format
+msgid "Bonjour {nom}"
+msgstr "مرحبا {name}"
+
+#, python-format
+msgid ""
+"Vous allez réinitialiser la double authentification de <strong>%(email)s</"
+"strong>."
+msgstr ""
+"ستتم إعادة تعيين المصادقة الثنائية لـ <strong>%(email)s</strong>."
+
+msgid "Annuler"
+msgstr "إلغاء"
+
+#, python-format
+msgid "%(n)s poste"
+msgid_plural "%(n)s postes"
+msgstr[0] "لا مناصب"
+msgstr[1] "منصب واحد"
+msgstr[2] "%(n)s مناصب %(x)s"
+
+msgid "Non traduit <em>encore</em>"
+msgstr ""
+"""
+    entrees = entrees_po(po)
+    assert [e["msgid"] for e in entrees] == [
+        "Invitation pour <strong>%(email)s</strong> (%(role)s).",
+        "Bonjour {nom}",
+        "Vous allez réinitialiser la double authentification de <strong>%(email)s</strong>.",
+        "Annuler",
+        "%(n)s poste",
+        "Non traduit <em>encore</em>",
+    ]
+    ecarts = {e["msgid"]: ecarts_de_traduction(e) for e in entrees}
+    assert ecarts["Invitation pour <strong>%(email)s</strong> (%(role)s)."] == [
+        "balises différentes : 'Invitation pour <strong>%(email)s</strong> (%(role)s).' -> "
+        "'دعوة لـ %(email)s (%(role)s).'"
+    ]
+    assert len(ecarts["Bonjour {nom}"]) == 1 and "variables" in ecarts["Bonjour {nom}"][0]
+    assert (
+        ecarts["Vous allez réinitialiser la double authentification de <strong>%(email)s</strong>."]
+        == []
+    )
+    assert ecarts["Annuler"] == []
+    assert len(ecarts["%(n)s poste"]) == 1 and "%(x)s" in ecarts["%(n)s poste"][0]
+    assert ecarts["Non traduit <em>encore</em>"] == []
+
+
+def test_traductions_arabes_gardent_balises_et_variables():
+    """Toute traduction arabe non vide garde les balises HTML et variables de son msgid."""
+    po = (BASE_DIR / "locale" / "ar" / "LC_MESSAGES" / "django.po").read_text(encoding="utf-8")
+    entrees = entrees_po(po)
+    # Le catalogue est bien lu (chaînes des pages d'invitation et de réinitialisation MFA).
+    msgids = {e["msgid"] for e in entrees}
+    assert "Invitation pour <strong>%(email)s</strong> (%(role)s)." in msgids
+    assert (
+        "Vous allez réinitialiser la double authentification de <strong>%(email)s</strong>."
+        in msgids
+    )
+    assert [ecart for e in entrees for ecart in ecarts_de_traduction(e)] == []
+
+
 # --------------------------------------------------------------------------------------
 # KAN-34 : police arabe auto-hébergée
 # --------------------------------------------------------------------------------------
@@ -393,6 +545,47 @@ def test_donnees_json_sans_caractere_d_isolement(client, admin_user, candidature
     for v in VerificationEligibilite.objects.filter(candidature=candidature):
         texte = json.dumps([v.details, v.sources], ensure_ascii=False, default=str)
         assert not ISOLANTS.search(texte)
+
+
+def test_xss_fiche_en_arabe_valeurs_isolees_echappees(client, admin_user, candidature):
+    """Email et « constaté » contenant <script> : isolés et échappés en arabe."""
+    candidat = candidature.candidat
+    candidat.email = "<script>alert(1)</script>@example.com"
+    candidat.save(update_fields=["email"])
+    VerificationEligibilite.objects.create(
+        candidature=candidature,
+        resultat="a_verifier",
+        moteur_version="1.0.0",
+        details=[
+            {
+                "critere": "experience",
+                "libelle": "Expérience",
+                "verdict": "a_verifier",
+                "attendu": "≥ 5,00 an(s)",
+                "constate": "<script>alert(2)</script> 4,83 an(s)",
+                "raison": "Essai d'injection.",
+            }
+        ],
+    )
+    client.force_login(admin_user)
+    fiche = _html(client, reverse("recruitment:candidature_detail", args=[candidature.pk]), "ar")
+    assert '<html lang="ar" dir="rtl">' in fiche
+    assert "<script>alert(" not in fiche
+    assert "&lt;script&gt;" in fiche
+    assert f"{LRI}&lt;script&gt;alert(1)&lt;/script&gt;@example.com{PDI}" in fiche
+    assert f"{FSI}&lt;script&gt;alert(2)&lt;/script&gt; 4,83 an(s){PDI}" in fiche
+
+
+def test_filtres_respectent_autoescape():
+    t = Template(
+        "{% load bidi %}{{ v|ltr }}|{{ v|isole }}|"
+        "{% autoescape off %}{{ v|ltr }}|{{ v|isole }}{% endautoescape %}"
+    )
+    with translation.override("ar"):
+        rendu = t.render(Context({"v": "<b>"}))
+    assert rendu == (f"{LRI}&lt;b&gt;{PDI}|{FSI}&lt;b&gt;{PDI}|{LRI}<b>{PDI}|{FSI}<b>{PDI}")
+    with translation.override("fr"):
+        assert t.render(Context({"v": "<b>"})) == "&lt;b&gt;|&lt;b&gt;|<b>|<b>"
 
 
 def test_compteurs_de_motif_isoles():

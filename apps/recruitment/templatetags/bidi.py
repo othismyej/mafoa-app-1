@@ -39,19 +39,22 @@ def _vide(value) -> bool:
     return value is None or value == ""
 
 
-def _isoler(value, ouverture: str):
+def _isoler(value, ouverture: str, autoescape: bool):
     if _vide(value) or not get_language_bidi():
         return value
-    return mark_safe(f"{ouverture}{conditional_escape(value)}{PDI}")  # noqa: S308 (échappé)
+    # Échappement seulement si l'autoescape du gabarit est actif (même contrat que les
+    # filtres de Django : {% autoescape off %} rend la valeur brute).
+    contenu = conditional_escape(value) if autoescape else str(value)
+    return mark_safe(f"{ouverture}{contenu}{PDI}")  # noqa: S308 (échappé si autoescape)
 
 
-@register.filter(is_safe=True)
-def ltr(value):
+@register.filter(is_safe=True, needs_autoescape=True)
+def ltr(value, autoescape=True):
     """Valeur toujours de gauche à droite, isolée du sens du paragraphe."""
-    return _isoler(value, LRI)
+    return _isoler(value, LRI, autoescape)
 
 
-@register.filter(is_safe=True)
-def isole(value):
+@register.filter(is_safe=True, needs_autoescape=True)
+def isole(value, autoescape=True):
     """Valeur isolée, sens déterminé par son premier caractère fort."""
-    return _isoler(value, FSI)
+    return _isoler(value, FSI, autoescape)

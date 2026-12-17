@@ -128,11 +128,26 @@ Inchangés : aucune vue, aucune URL, aucune permission n’est modifiée.
 ## Cas limites et erreurs
 
 - Valeur vide : les filtres la renvoient telle quelle pour que `|default:"—"` s’applique.
-- Valeur contenant du HTML : échappée par le filtre (aucune injection).
 - Textes produits en Python (raisons d’anomalie, messages flash, libellés de choix) : hors
   de ce ticket (gabarits seulement) ; ils restent en français et ne sont pas isolés.
 - Copier-coller : en français, rien n’est ajouté ; en arabe, les caractères d’isolement
   invisibles sont copiés avec la valeur (prix de l’ordre correct à l’écran).
+- Valeur contenant du HTML (`<script>` dans un email ou un « constaté ») : échappée puis
+  isolée en arabe (test d’intégration) ; les filtres respectent `{% autoescape off %}`
+  (`needs_autoescape`, échappement seulement si l’autoescape est actif).
+- Futures traductions : un test échoue si un `msgstr` non vide n’a pas exactement les mêmes
+  balises HTML et variables (`%(x)s`, `{x}`) que son `msgid` ; une forme plurielle arabe peut
+  omettre le nombre (formes zéro, un, deux) mais jamais inventer de variable.
+
+## Note pour l’activation de l’arabe
+
+À relire avant d’ouvrir l’arabe aux utilisateurs : dans l’interface arabe, un email, une CIN,
+un téléphone ou une date **copiés depuis l’écran** emportent les caractères d’isolement
+invisibles (U+2066 à U+2069). Collés dans un client mail, une recherche ou Excel, ils peuvent
+faire échouer l’envoi, la recherche ou la saisie. Pistes à trancher à ce moment-là : bouton
+« Copier » qui copie la valeur brute (`copier.js` existe déjà), information des utilisateurs,
+ou nettoyage côté réception (recherche de l’application qui ignore U+2066 à U+2069). Les
+exports Excel / CSV et les données JSON n’en contiennent jamais.
 
 ## Traçabilité et conformité
 
