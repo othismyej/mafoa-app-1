@@ -11,8 +11,8 @@
 # d'environnement CIBLE_DATABASE_URL (jamais en argument : visible dans la liste des processus).
 #   CIBLE_DATABASE_URL='postgres://…/mafoa_restauree?sslmode=require' \
 #     ./deploy/restauration.sh --vers-base-vide --identite cle-privee.txt mafoa-….dump.age
-# SC2016 : variables volontairement développées dans le conteneur ; SC2317 : fonction de trap.
-# shellcheck disable=SC2016,SC2317
+# SC2016 : variables volontairement développées dans le conteneur ; SC2317 et SC2329 : fonction de trap (selon la version de shellcheck).
+# shellcheck disable=SC2016,SC2317,SC2329
 set -euo pipefail
 
 IMAGE_PG="${RESTAURATION_IMAGE_POSTGRES:-pgvector/pgvector:0.8.0-pg16}"

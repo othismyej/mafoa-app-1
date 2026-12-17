@@ -39,7 +39,7 @@ compose pull --quiet --policy missing
 
 # Services d'infrastructure (Redis, et PostgreSQL si le profil « db » est actif).
 infra=(redis)
-if compose config --services | grep -qx db; then
+if grep -qx db < <(compose config --services); then
 	infra+=(db)
 fi
 compose up -d --wait --wait-timeout 120 "${infra[@]}"
