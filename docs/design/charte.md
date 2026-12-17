@@ -162,11 +162,16 @@ Autres règles :
 
 Les chiffres des tableaux et des dates utilisent `tabular-nums`.
 
-Polices **auto-hébergées** dans `static/fonts/` (woff2, sous-ensemble latin) :
+Polices **auto-hébergées** dans `static/fonts/` (woff2) :
 Poppins 400/500/600/700 (SIL Open Font License 1.1) et Roboto 400/500/700 (Apache 2.0, version
 diffusée par `@fontsource/roboto` 5.1.0). Les licences sont copiées à côté des fichiers.
-Pour l'arabe, la pile de repli est `Noto Sans Arabic, Segoe UI, Tahoma` (polices système) :
-le choix d'une police arabe auto-hébergée est à faire avec la vague « ar ».
+Pour l'arabe (KAN-34) : **Noto Sans Arabic** 400/500/600/700 (SIL Open Font License 1.1,
+`@fontsource/noto-sans-arabic` 5.3.1), sous-ensembles **arabe et latin** uniquement, en
+`@font-face` avec `font-display: swap` et `unicode-range` (aucun téléchargement pour une page
+en français). Quand `lang="ar"`, elle passe **en tête de pile** pour le texte courant et les
+titres (`html:lang(ar)`, pile `fontFamily.arabe` de `tailwind.config.js`) : lettres arabes et
+latines dans une même famille, Roboto en repli. L'interlettrage (`tracking-*`, sur-titres,
+en-têtes de tableau) est neutralisé en arabe car il casse la liaison des lettres.
 
 ## 5. Espacements, rayons, ombres
 
@@ -230,6 +235,16 @@ sont dans `templates/components/`.
   Les flèches et icônes directionnelles (→, déconnexion) portent la classe `.flip-rtl`.
 - Les tableaux et grilles suivent le sens de lecture sans adaptation ; les cartes mobiles
   (KAN-33) placent le libellé côté début de ligne (à droite en arabe).
+- **Valeurs mixtes** (KAN-34) : dates, heures, identifiants, CIN, email, téléphone, empreintes
+  passent par le filtre `|ltr` (`{% load bidi %}`), qui les isole de gauche à droite (caractères
+  Unicode LRI … PDI) : « 15/09/2026 22:25 » ne devient plus « 22:25 15/09/2026 ». Le texte libre
+  mêlant chiffres et mots (« ≥ 5,00 an(s) », attendu / constaté, tailles) passe par `|isole`
+  (FSI … PDI, sens du premier caractère fort). Les blocs numériques composés (« 83,3 / 100 »,
+  compteurs « 0 / 2000 ») portent `dir="ltr"` sur leur élément. Toute nouvelle date affichée
+  utilise `|date:"…"|ltr` (vérifié par les tests). Caractères plutôt que `<bdi>` : un élément
+  coupe la mise en forme du texte et décalait d'une fraction de pixel le rendu français.
+- **Textes** (KAN-30) : aucun texte visible en dur dans les gabarits, attributs `title`,
+  `aria-label`, `placeholder`, `alt` compris (vérifié par les tests, exceptions : noms de marque).
 - Contrôle visuel : capture de la fiche candidature en `dir="rtl"` à chaque évolution notable.
 
 ## 9. Mise en œuvre technique

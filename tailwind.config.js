@@ -34,6 +34,8 @@ module.exports = {
       fontFamily: {
         sans: ["Roboto", "Noto Sans Arabic", "Segoe UI", "Tahoma", "system-ui", "sans-serif"],
         display: ["Poppins", "Roboto", "Noto Sans Arabic", "Segoe UI", "Tahoma", "sans-serif"],
+        // Pile arabe (KAN-34) : appliquée par frontend/app.css quand lang="ar".
+        arabe: ["Noto Sans Arabic", "Roboto", "Segoe UI", "Tahoma", "system-ui", "sans-serif"],
       },
       borderRadius: {
         card: "0.75rem", // 12 px
