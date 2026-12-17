@@ -13,6 +13,8 @@ Spécification : ``docs/specs/KAN-30-34-preparation-arabe.md``.
 Données fictives uniquement ; aucun appel IA.
 """
 
+import io
+import json
 import re
 from datetime import datetime
 from pathlib import Path
@@ -21,16 +23,23 @@ import pytest
 from django.conf import settings
 from django.template import Context, Template
 from django.urls import reverse
-from django.utils import timezone
+from django.utils import timezone, translation
+from openpyxl import load_workbook
 
+from apps.audit.models import JournalAudit
+from apps.evaluation.models import VerificationEligibilite
+from apps.evaluation.services import run_eligibility
 from apps.recruitment.models import Candidature
 from apps.recruitment.templatetags.bidi import FSI, LRI, PDI, isole, ltr
+
+from .conftest import sans_isolants
 
 BASE_DIR = Path(settings.BASE_DIR)
 GABARITS = BASE_DIR / "templates"
 FONTS = BASE_DIR / "static" / "fonts"
 CSS_SOURCE = BASE_DIR / "frontend" / "app.css"
 CSS_COMPILE = BASE_DIR / "static" / "css" / "app.css"
+ISOLANTS = re.compile("[\u2066-\u2069]")
 
 # --------------------------------------------------------------------------------------
 # KAN-30 : analyse des gabarits
@@ -224,13 +233,25 @@ def test_csp_polices_self_uniquement():
 # --------------------------------------------------------------------------------------
 
 
-def test_filtre_ltr_isole_et_echappe():
-    assert ltr("15/09/2026 22:25") == f"{LRI}15/09/2026 22:25{PDI}"
-    assert ltr("<b>") == f"{LRI}&lt;b&gt;{PDI}"
-    assert ltr("") == "" and ltr(None) is None
-    assert isole("≥ 5,00 an(s)") == f"{FSI}≥ 5,00 an(s){PDI}"
-    assert isole("a & b") == f"{FSI}a &amp; b{PDI}"
-    assert isole("") == ""
+def test_filtre_ltr_isole_et_echappe_en_arabe():
+    with translation.override("ar"):
+        assert ltr("15/09/2026 22:25") == f"{LRI}15/09/2026 22:25{PDI}"
+        assert ltr("<b>") == f"{LRI}&lt;b&gt;{PDI}"
+        assert ltr("") == "" and ltr(None) is None
+        assert isole("≥ 5,00 an(s)") == f"{FSI}≥ 5,00 an(s){PDI}"
+        assert isole("a & b") == f"{FSI}a &amp; b{PDI}"
+        assert isole("") == ""
+
+
+def test_filtres_sans_effet_en_francais():
+    """En français, aucune insertion : le copier-coller d'un email, d'une CIN ou d'une date
+    ne doit emporter aucun caractère invisible."""
+    with translation.override("fr"):
+        assert ltr("15/09/2026 22:25") == "15/09/2026 22:25"
+        assert isole("≥ 5,00 an(s)") == "≥ 5,00 an(s)"
+        # Valeur non sûre : l'échappement automatique du gabarit s'applique toujours.
+        t = Template("{% load bidi %}{{ v|ltr }}|{{ v|isole }}")
+        assert t.render(Context({"v": "<b>"})) == "&lt;b&gt;|&lt;b&gt;"
 
 
 def test_filtre_ltr_compatible_avec_default_et_blocktranslate():
@@ -239,8 +260,13 @@ def test_filtre_ltr_compatible_avec_default_et_blocktranslate():
         '{{ vide|date:"d/m/Y H:i"|ltr|default:"—" }}|'
         '{% blocktranslate with d=quand|date:"d/m/Y H:i"|ltr %}le {{ d }}{% endblocktranslate %}'
     )
-    quand = datetime(2026, 9, 15, 22, 25)
-    assert t.render(Context({"vide": None, "quand": quand})) == (f"—|le {LRI}15/09/2026 22:25{PDI}")
+    ctx = {"vide": None, "quand": datetime(2026, 9, 15, 22, 25)}
+    with translation.override("ar"):
+        rendu = t.render(Context(ctx))
+    # Chaîne non traduite (msgstr vide) : texte français, date isolée.
+    assert rendu == f"—|le {LRI}15/09/2026 22:25{PDI}"
+    with translation.override("fr"):
+        assert t.render(Context(ctx)) == "—|le 15/09/2026 22:25"
 
 
 _DATE_AFFICHEE = re.compile(r"""\|date:(["'])(?P<fmt>[^"']*)\1(?P<suite>\|ltr)?""")
@@ -265,50 +291,108 @@ def test_toutes_les_dates_affichees_sont_isolees():
 def candidature(synced):
     c = (
         Candidature.objects.filter(poste_concours__isnull=False)
-        .select_related("candidat")
+        .select_related("candidat", "poste_concours")
         .order_by("pk")
         .first()
     )
     c.date_candidature = timezone.make_aware(datetime(2026, 9, 15, 22, 25))
     c.save(update_fields=["date_candidature"])
+    run_eligibility(c)
     return c
 
 
-def test_fiche_date_heure_isolee_en_francais(client, admin_user, candidature):
-    client.force_login(admin_user)
-    html = client.get(reverse("recruitment:candidature_detail", args=[candidature.pk])).content
-    html = html.decode()
-    assert '<html lang="fr" dir="ltr">' in html
-    assert f"{LRI}15/09/2026 22:25{PDI}" in html
-    # Le texte lu par l'utilisateur francophone est inchangé.
-    assert "15/09/2026 22:25" in html.replace(LRI, "").replace(PDI, "")
+def _pages(c) -> dict[str, str]:
+    poste = c.poste_concours
+    return {
+        "fiche": reverse("recruitment:candidature_detail", args=[c.pk]),
+        "liste": reverse("recruitment:poste_candidatures", args=[poste.concours_id, poste.pk]),
+        "concours": reverse("recruitment:concours_detail", args=[poste.concours_id]),
+        "spontanees": reverse("recruitment:spontanees_liste"),
+        "tableau_de_bord": reverse("dashboard"),
+    }
 
 
-def test_fiche_date_heure_isolee_en_arabe(client, admin_user, candidature):
+def _html(client, url, langue=None) -> str:
+    if langue:
+        client.cookies[settings.LANGUAGE_COOKIE_NAME] = langue
+    response = client.get(url)
+    assert response.status_code == 200
+    return response.content.decode()
+
+
+def test_francais_aucun_caractere_d_isolement(client, admin_user, candidature):
+    """En français, ni la fiche ni les listes ne contiennent U+2066 à U+2069."""
     client.force_login(admin_user)
-    client.cookies[settings.LANGUAGE_COOKIE_NAME] = "ar"
-    html = client.get(reverse("recruitment:candidature_detail", args=[candidature.pk])).content
-    html = html.decode()
-    assert '<html lang="ar" dir="rtl">' in html
+    for nom, url in _pages(candidature).items():
+        html = _html(client, url)
+        assert '<html lang="fr" dir="ltr">' in html, nom
+        assert not ISOLANTS.search(html), nom
+    fiche = _html(client, _pages(candidature)["fiche"])
+    assert "15/09/2026 22:25" in fiche
+    assert candidature.candidat.email in fiche
+
+
+def test_arabe_dates_et_email_isoles(client, admin_user, candidature):
+    client.force_login(admin_user)
+    pages = _pages(candidature)
+    fiche = _html(client, pages["fiche"], "ar")
+    assert '<html lang="ar" dir="rtl">' in fiche
     # Isolée de gauche à droite : jamais « 22:25 15/09/2026 ».
-    assert f"{LRI}15/09/2026 22:25{PDI}" in html
-    assert "22:25 15/09/2026" not in html
-
-
-def test_fiche_identifiants_et_criteres_isoles(client, admin_user, candidature):
-    from apps.evaluation.services import run_eligibility
-
-    run_eligibility(candidature)
-    client.force_login(admin_user)
-    html = client.get(reverse("recruitment:candidature_detail", args=[candidature.pk])).content
-    html = html.decode()
-    cand = candidature.candidat
-    if cand.email:
-        assert f"{LRI}{cand.email}{PDI}" in html
-    if cand.cin:
-        assert f"{LRI}{cand.cin}{PDI}" in html
+    assert f"{LRI}15/09/2026 22:25{PDI}" in fiche
+    assert "22:25 15/09/2026" not in sans_isolants(fiche).replace("\n", " ")
+    assert f"{LRI}{candidature.candidat.email}{PDI}" in fiche
+    if candidature.candidat.cin:
+        assert f"{LRI}{candidature.candidat.cin}{PDI}" in fiche
     # Attendu / constaté des critères : texte libre isolé (sens du premier caractère fort).
-    assert re.search(rf"{FSI}[^{PDI}]*an\(s\)[^{PDI}]*{PDI}", html)
+    assert re.search(rf"{FSI}[^{PDI}]*an\(s\)[^{PDI}]*{PDI}", fiche)
+    liste = _html(client, pages["liste"], "ar")
+    assert f"{LRI}15/09/2026 22:25{PDI}" in liste
+    # Le texte lu reste le même qu'en français, aux isolants près.
+    assert "15/09/2026 22:25" in sans_isolants(liste)
+
+
+def _cellules_xlsx(contenu: bytes) -> list[str]:
+    wb = load_workbook(io.BytesIO(contenu))
+    return [
+        str(v) for ws in wb.worksheets for row in ws.iter_rows(values_only=True) for v in row if v
+    ]
+
+
+@pytest.mark.parametrize("langue", ["fr", "ar"])
+def test_exports_sans_caractere_d_isolement(client, admin_user, candidature, langue):
+    """Exports Excel (poste, concours, journal) et CSV du journal : jamais d'isolant."""
+    client.force_login(admin_user)
+    client.cookies[settings.LANGUAGE_COOKIE_NAME] = langue
+    poste = candidature.poste_concours
+    _html(client, reverse("recruitment:candidature_detail", args=[candidature.pk]))
+    for url in (
+        reverse("exports:poste_candidatures_xlsx", args=[poste.concours_id, poste.pk]),
+        reverse("exports:concours_xlsx", args=[poste.concours_id]),
+        reverse("audit:journal_export", args=["xlsx"]),
+    ):
+        response = client.get(url)
+        assert response.status_code == 200, url
+        cellules = _cellules_xlsx(response.content)
+        assert cellules, url
+        assert not [c for c in cellules if ISOLANTS.search(c)], url
+    csv = client.get(reverse("audit:journal_export", args=["csv"]))
+    assert csv.status_code == 200
+    contenu = b"".join(csv.streaming_content).decode("utf-8-sig")
+    assert contenu and not ISOLANTS.search(contenu)
+
+
+@pytest.mark.parametrize("langue", ["fr", "ar"])
+def test_donnees_json_sans_caractere_d_isolement(client, admin_user, candidature, langue):
+    """Le journal d'audit (avant / après / métadonnées en JSON) et les détails d'éligibilité
+    stockés en JSON ne reçoivent jamais d'isolant, même après une consultation en arabe."""
+    client.force_login(admin_user)
+    _html(client, reverse("recruitment:candidature_detail", args=[candidature.pk]), langue)
+    for e in JournalAudit.objects.all():
+        texte = json.dumps([e.before, e.after, e.metadata], ensure_ascii=False, default=str)
+        assert not ISOLANTS.search(texte), e.pk
+    for v in VerificationEligibilite.objects.filter(candidature=candidature):
+        texte = json.dumps([v.details, v.sources], ensure_ascii=False, default=str)
+        assert not ISOLANTS.search(texte)
 
 
 def test_compteurs_de_motif_isoles():

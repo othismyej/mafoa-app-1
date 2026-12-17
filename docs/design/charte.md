@@ -243,6 +243,9 @@ sont dans `templates/components/`.
   compteurs « 0 / 2000 ») portent `dir="ltr"` sur leur élément. Toute nouvelle date affichée
   utilise `|date:"…"|ltr` (vérifié par les tests). Caractères plutôt que `<bdi>` : un élément
   coupe la mise en forme du texte et décalait d'une fraction de pixel le rendu français.
+  Les isolants ne sont ajoutés **qu'en langue RTL** (`get_language_bidi()`) : en français, la
+  valeur est rendue telle quelle (copier-coller d'un email ou d'une date intact) ; jamais dans
+  les exports Excel / CSV ni dans les données JSON.
 - **Textes** (KAN-30) : aucun texte visible en dur dans les gabarits, attributs `title`,
   `aria-label`, `placeholder`, `alt` compris (vérifié par les tests, exceptions : noms de marque).
 - Contrôle visuel : capture de la fiche candidature en `dir="rtl"` à chaque évolution notable.

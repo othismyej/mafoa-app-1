@@ -91,8 +91,14 @@ Inchangés : aucune vue, aucune URL, aucune permission n’est modifiée.
 14. Choix technique : caractères d’isolement plutôt qu’un élément `<bdi>`. Un élément coupe
     le texte en segments mis en forme séparément, ce qui décalait d’une fraction de pixel
     certains glyphes en français (constaté aux captures) ; les caractères d’isolement,
-    invisibles et sans chasse, laissent le rendu français strictement identique.
-15. Aucun style ni script en ligne ; aucun JavaScript nouveau.
+    invisibles et sans chasse, n’ont pas cet effet.
+15. **Isolants en langue RTL uniquement** (`get_language_bidi()`) : en français, les filtres
+    rendent la valeur telle quelle. Les caractères invisibles partiraient sinon avec un
+    copier-coller (email dans un client mail, CIN dans une recherche, date dans Excel). Les
+    `dir="ltr"` sont des attributs, sans effet sur le texte copié : ils restent dans toutes
+    les langues. Les exports (Excel, CSV) et les données JSON (journal d’audit, détails
+    d’éligibilité) n’en contiennent jamais, quelle que soit la langue.
+16. Aucun style ni script en ligne ; aucun JavaScript nouveau.
 
 ## Critères d’acceptation
 
@@ -107,10 +113,15 @@ Inchangés : aucune vue, aucune URL, aucune permission n’est modifiée.
   avec `font-display: swap` et `unicode-range`, sans URL externe ; `font-src` reste `'self'`.
 - **CA6** — Avec `lang="ar"`, Noto Sans Arabic est la première police du texte courant et
   des titres ; la pile française est inchangée.
-- **CA7** — Sur la fiche candidature, une date avec heure est rendue isolée
-  (`LRI 15/09/2026 22:25 PDI`) en français comme en arabe ; jamais « 22:25 15/09/2026 ».
+- **CA7** — En arabe, sur la fiche et la liste des candidatures, une date avec heure est
+  rendue isolée (`LRI 15/09/2026 22:25 PDI`) ; jamais « 22:25 15/09/2026 ».
+- **CA7 bis** — En français, la fiche, la liste des candidatures, le détail du concours, les
+  spontanées et le tableau de bord ne contiennent aucun caractère U+2066 à U+2069.
+- **CA7 ter** — Exports Excel (poste, concours, journal), CSV du journal et JSON stockés
+  (journal d’audit, détails d’éligibilité) : aucun caractère d’isolement, en français comme
+  en arabe.
 - **CA8** — Toute date affichée dans les gabarits passe par `|ltr` (hors exceptions 12).
-- **CA9** — Email et CIN sont isolés en `ltr` ; attendu / constaté des critères sont isolés.
+- **CA9** — En arabe, email et CIN sont isolés en `ltr` ; attendu / constaté des critères sont isolés.
 - **CA10** — À 1280 px (et 390 px), le rendu français des écrans principaux est identique
   au pixel près avant et après (captures Playwright, `deviceScaleFactor` 1).
 
@@ -120,7 +131,8 @@ Inchangés : aucune vue, aucune URL, aucune permission n’est modifiée.
 - Valeur contenant du HTML : échappée par le filtre (aucune injection).
 - Textes produits en Python (raisons d’anomalie, messages flash, libellés de choix) : hors
   de ce ticket (gabarits seulement) ; ils restent en français et ne sont pas isolés.
-- Copier-coller : les caractères d’isolement invisibles sont copiés avec la valeur.
+- Copier-coller : en français, rien n’est ajouté ; en arabe, les caractères d’isolement
+  invisibles sont copiés avec la valeur (prix de l’ordre correct à l’écran).
 
 ## Traçabilité et conformité
 

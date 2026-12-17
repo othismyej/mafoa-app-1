@@ -12,8 +12,12 @@ sans balise de ``<bdi>`` :
 
 Pourquoi des caractères plutôt qu'un élément ``<bdi>`` : un élément coupe le texte en deux
 segments mis en forme séparément, ce qui décale d'une fraction de pixel le rendu des glyphes
-en français ; les caractères d'isolement, invisibles et sans chasse, laissent le rendu
-français strictement identique (vérifié par captures). Ils restent dans le texte copié.
+en français ; les caractères d'isolement, invisibles et sans chasse, n'ont pas cet effet.
+
+**Uniquement dans une langue de droite à gauche** (``get_language_bidi()``) : en français,
+la valeur est rendue telle quelle. Les caractères d'isolement partent avec un copier-coller
+(adresse email, CIN, date collée dans un client mail, une recherche ou Excel) : ils ne sont
+donc ajoutés que là où ils sont utiles. Les exports (Excel, JSON) n'utilisent pas ces filtres.
 
 Une valeur vide (``""`` ou ``None``) est renvoyée telle quelle pour que ``|default`` placé
 après le filtre continue de fonctionner : ``{{ d|date:"d/m/Y H:i"|ltr|default:"—" }}``.
@@ -22,6 +26,7 @@ après le filtre continue de fonctionner : ``{{ d|date:"d/m/Y H:i"|ltr|default:"
 from django import template
 from django.utils.html import conditional_escape
 from django.utils.safestring import mark_safe
+from django.utils.translation import get_language_bidi
 
 register = template.Library()
 
@@ -35,7 +40,7 @@ def _vide(value) -> bool:
 
 
 def _isoler(value, ouverture: str):
-    if _vide(value):
+    if _vide(value) or not get_language_bidi():
         return value
     return mark_safe(f"{ouverture}{conditional_escape(value)}{PDI}")  # noqa: S308 (échappé)
 

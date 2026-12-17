@@ -44,7 +44,7 @@ from integrations.site_source.fixture_source import FixtureSource
 from integrations.site_source.identifiants import identifiant_fixture
 from integrations.site_source.sync import sync_from_source
 
-from .conftest import make_user, sans_isolants
+from .conftest import make_user
 
 DATE = datetime(2026, 11, 2, 10, tzinfo=UTC)
 ORG = "ET-00000000-0000-4000-8000-0000000000a1"
@@ -693,9 +693,7 @@ def test_pieces_anciennes_retirees_a_la_synchronisation(client):
     assert not Anomalie.objects.filter(piece=ancien).exists()
     assert not anomalies(c, type__in=["incoherence_nom", "ecart_declaration"])
     client.force_login(make_user("dir-lot2c@example.com", "direction"))
-    fiche = sans_isolants(
-        client.get(reverse("recruitment:candidature_detail", args=[c.pk])).content.decode()
-    )
+    fiche = client.get(reverse("recruitment:candidature_detail", args=[c.pk])).content.decode()
     assert "Versions antérieures" in fiche
     assert f"Pièce retirée du site le {ancien.absente_du_site_le:%d/%m/%Y}" in fiche
     # Synchronisation suivante : rien de plus.

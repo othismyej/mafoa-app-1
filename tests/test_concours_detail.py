@@ -30,7 +30,7 @@ from apps.recruitment.models import (
     PosteConcours,
 )
 
-from .conftest import make_user, sans_isolants
+from .conftest import make_user
 
 pytestmark = pytest.mark.django_db
 
@@ -94,7 +94,7 @@ class TreeBuilder(HTMLParser):
             self.current = node.parent
 
     def handle_data(self, data):
-        self.current._ordered.append(sans_isolants(data))  # texte lu à l'écran (KAN-34)
+        self.current._ordered.append(data)
 
 
 def parse(html: str) -> Node:

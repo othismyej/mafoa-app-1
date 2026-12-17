@@ -47,7 +47,7 @@ from apps.recruitment.models import (
     PosteConcours,
 )
 
-from .conftest import make_user, sans_isolants
+from .conftest import make_user
 
 pytestmark = pytest.mark.django_db
 
@@ -802,9 +802,7 @@ def test_ca33_cause_disparue_puis_marque_retiree(client, direction_user, ref):
     maj = JournalAudit.objects.get(action=AuditAction.UPDATE, metadata__operation="cause_disparue")
     assert maj.metadata["candidature_id"] == c.pk and maj.before == {"cause_disparue_le": None}
     client.force_login(direction_user)
-    html = sans_isolants(
-        client.get(reverse("recruitment:candidature_detail", args=[c.pk])).content.decode()
-    )
+    html = client.get(reverse("recruitment:candidature_detail", args=[c.pk])).content.decode()
     assert f"Cause disparue le {timezone.localdate():%d/%m/%Y} — à confirmer" in html
     c.pieces.filter(type="diplome").delete()
     detecter(c)
