@@ -1,0 +1,176 @@
+# Production (KAN-23) : un serveur Docker, voir docs/deploiement.md.
+#
+#   caddy  : reverse proxy, HTTPS automatique (Let's Encrypt), seul service exposé (80/443) ;
+#   web    : Django + gunicorn ;
+#   worker : Celery (lecture des pièces, IA, lots) ;
+#   beat   : Celery beat, tâches planifiées (purge de conservation CNDP, KAN-22) — UNE instance ;
+#   redis  : broker Celery + cache (limitation des tentatives), mot de passe obligatoire ;
+#   db     : PostgreSQL 16 dans compose, seulement avec le profil « db »
+#            (sinon base managée : DATABASE_URL dans .env).
+#
+# Toutes les commandes passent par deploy/compose.sh (fixe le fichier et la version d'image).
+# Variables : fichiers sur le serveur, jamais commités, chmod 600 :
+#   .env             application (web, worker, beat) + interpolation de ce fichier ;
+#   .env.db          identifiants PostgreSQL du service « db » (profil db) uniquement ;
+#   .env.sauvegarde  sauvegardes, lu par deploy/*.sh seulement (jamais par un conteneur).
+# Modèles : .env.example, deploy/env.db.example, deploy/env.sauvegarde.example.
+
+name: mafoa
+
+x-logging: &logging
+  # Journaux Docker bornés : 5 × 10 Mo par service (voir « Journaux » dans docs/deploiement.md).
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-app: &app
+  image: ${MAFOA_IMAGE:?MAFOA_IMAGE manquant dans .env}:${MAFOA_TAG:-main}
+  env_file: .env
+  environment:
+    DJANGO_SETTINGS_MODULE: config.settings.prod
+    REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD manquant dans .env}@redis:6379/0
+    # Seul le réseau interne (Caddy) peut transmettre X-Forwarded-* à gunicorn.
+    GUNICORN_FORWARDED_ALLOW_IPS: ${MAFOA_SOUS_RESEAU:-172.30.23.0/24}
+  restart: unless-stopped
+  logging: *logging
+  read_only: true
+  tmpfs:
+    - /tmp
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  depends_on:
+    redis:
+      condition: service_healthy
+    db:
+      condition: service_healthy
+      required: false   # profil « db » inactif : base managée
+
+services:
+  caddy:
+    image: caddy:2.10.0-alpine
+    restart: unless-stopped
+    logging: *logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE   # ports 80 et 443
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"   # HTTP/3
+    environment:
+      DOMAIN: ${DOMAIN:?DOMAIN manquant dans .env}
+      ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL manquant dans .env}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data        # certificats et clés ACME : à conserver
+      - caddy_config:/config
+    depends_on:
+      web:
+        condition: service_healthy
+
+  web:
+    <<: *app
+    command: ["gunicorn", "--config", "config/gunicorn.conf.py", "config.wsgi:application"]
+    expose:
+      - "8000"
+    # Sonde définie dans l'image (Dockerfile, HEALTHCHECK sur /sante/).
+
+  worker:
+    <<: *app
+    command:
+      - celery
+      - -A
+      - config
+      - worker
+      - --loglevel=INFO
+      - --concurrency=${CELERY_CONCURRENCY:-2}
+      - --max-tasks-per-child=200
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A config inspect ping --destination celery@$$HOSTNAME --timeout 10 >/dev/null"]
+      interval: 60s
+      timeout: 30s
+      start_period: 60s
+      retries: 3
+
+  beat:
+    <<: *app
+    # Une seule instance : deux beat enverraient chaque tâche planifiée deux fois (purge
+    # quotidienne comprise). container_name interdit « --scale beat=2 ».
+    container_name: mafoa-beat
+    command:
+      - celery
+      - -A
+      - config
+      - beat
+      - --loglevel=INFO
+      - --schedule=/tmp/celerybeat-schedule
+    healthcheck:
+      disable: true
+
+  redis:
+    image: redis:7.4.2-alpine
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD manquant dans .env}
+    # Le mot de passe passe par un fichier de configuration en mémoire (tmpfs), pas par la
+    # ligne de commande. AOF : les tâches en file survivent à un redémarrage.
+    command:
+      - sh
+      - -c
+      - >-
+        umask 077 &&
+        printf 'requirepass %s\n' "$$REDIS_PASSWORD" > /run/redis/redis.conf &&
+        chown redis /run/redis/redis.conf &&
+        unset REDIS_PASSWORD &&
+        exec docker-entrypoint.sh redis-server /run/redis/redis.conf
+        --appendonly yes --maxmemory-policy noeviction
+    tmpfs:
+      - /run/redis
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  db:
+    profiles: ["db"]
+    image: pgvector/pgvector:0.8.0-pg16   # PostgreSQL 16 + pgvector (vague 2)
+    restart: unless-stopped
+    logging: *logging
+    # Identifiants dans .env.db (chmod 600), lu par ce seul service : web, worker et beat
+    # n'en reçoivent rien (ils n'ont que DATABASE_URL). Modèle : deploy/env.db.example.
+    env_file:
+      - path: .env.db
+        required: false   # absent : l'image refuse de démarrer sans POSTGRES_PASSWORD
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    shm_size: 256m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+networks:
+  default:
+    # Sous-réseau fixe : gunicorn n'accepte X-Forwarded-* que de lui. À changer
+    # (MAFOA_SOUS_RESEAU dans .env) s'il chevauche un réseau de l'hébergeur.
+    ipam:
+      config:
+        - subnet: ${MAFOA_SOUS_RESEAU:-172.30.23.0/24}
+
+volumes:
+  caddy_data:
+  caddy_config:
+  redis_data:
+  pg_data:

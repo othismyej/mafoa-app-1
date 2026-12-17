@@ -41,4 +41,41 @@ jobs:
           python-version: "3.12"
       - run: uv sync --frozen
       - run: uv run python manage.py makemigrations --check --dry-run --settings=config.settings.test
+      - name: Réglages de production (check --deploy, valeurs factices)
+        env:
+          DJANGO_SETTINGS_MODULE: config.settings.prod
+          DJANGO_SECRET_KEY: ci-only-not-secret-ci-only-not-secret-ci-only-not-secret-0000
+          DJANGO_ALLOWED_HOSTS: mafoa-ai.example.com
+          DJANGO_CSRF_TRUSTED_ORIGINS: https://mafoa-ai.example.com
+          REDIS_URL: redis://:ci-only@localhost:6379/0
+          MFA_ENCRYPTION_KEY: Y2ktb25seS1ub3QtYS1zZWNyZXQtY2ktb25seS0wMDA=
+        run: uv run python manage.py check --deploy --fail-level WARNING
       - run: uv run pytest
+
+  # KAN-23 : l'image de production se construit, la configuration de déploiement est valide.
+  deploiement:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Scripts de déploiement (shellcheck)
+        run: shellcheck -x deploy/*.sh
+      - name: docker-compose.prod.yml (valeurs factices)
+        run: |
+          cat > .env <<'EOF'
+          MAFOA_IMAGE=ghcr.io/exemple/mafoa-ai
+          DOMAIN=mafoa-ai.example.com
+          ACME_EMAIL=ops@example.com
+          REDIS_PASSWORD=ci-only
+          EOF
+          docker compose -f docker-compose.prod.yml config --quiet
+          COMPOSE_PROFILES=db docker compose -f docker-compose.prod.yml config --quiet
+          rm .env
+      - uses: docker/setup-buildx-action@v3.8.0
+      - name: Image de production (sans publication)
+        uses: docker/build-push-action@v6.10.0
+        with:
+          context: .
+          target: prod
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
