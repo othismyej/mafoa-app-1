@@ -2035,3 +2035,55 @@ def test_cr9_rotation_de_cle_par_reenrobage(settings, admin1, synchronise):
     assert nouvelle not in json.dumps(entree.metadata) and ancienne not in json.dumps(
         entree.metadata
     )
+
+
+# --------------------------------------------------------------------------------------
+# Vérification finale — libellé du bon modèle, version de l'inventaire bornée
+# --------------------------------------------------------------------------------------
+
+
+def test_vf1_libelle_neutre_d_un_autre_modele_refuse():
+    ct_candidature = ContentType.objects.get_for_model(Candidature)
+    # Entrée rattachée à une candidature : seul « candidature #<id> » est admis.
+    with transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute(
+            'INSERT INTO audit_journalaudit ("timestamp", actor_repr, action, content_type_id, '
+            "object_id, object_repr, user_agent, metadata, before, after) VALUES (now(), "
+            "'système', 'decision', %s, '42', 'Décision fictive', '', '{}', null, null) "
+            "RETURNING id",
+            [ct_candidature.pk],
+        )
+        pk = cursor.fetchone()[0]
+    with pytest.raises(DatabaseError, match="effacement"):
+        _update_avec_variable(
+            "UPDATE audit_journalaudit SET object_repr = 'decision #42', anonymise_le = now() "
+            "WHERE id = %s",
+            [pk],
+        )
+    _update_avec_variable(
+        "UPDATE audit_journalaudit SET object_repr = 'candidature #42', anonymise_le = now() "
+        "WHERE id = %s",
+        [pk],
+    )
+    assert JournalAudit.objects.get(pk=pk).object_repr == "candidature #42"
+
+
+def test_vf2_version_d_inventaire_bornee_a_la_version_courante(admin1):
+    entree = log(AuditAction.DECISION, actor=admin1, metadata={"motif": "x"})
+    with pytest.raises(DatabaseError, match="effacement"):
+        _update_avec_variable(
+            "UPDATE audit_journalaudit SET anonymise_version = 32767, anonymise_le = now() "
+            "WHERE id = %s",
+            [entree.pk],
+        )
+    _update_avec_variable(
+        "UPDATE audit_journalaudit SET anonymise_version = %s, anonymise_le = now() WHERE id = %s",
+        [anonymisation.VERSION_INVENTAIRE, entree.pk],
+    )
+
+
+def test_vf2_version_figee_du_trigger_identique_au_code():
+    import importlib
+
+    migration = importlib.import_module("apps.audit.migrations.0008_kan31_effacement_monotone")
+    assert migration.VERSION_INVENTAIRE == anonymisation.VERSION_INVENTAIRE

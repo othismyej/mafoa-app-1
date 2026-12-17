@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load i18n %}
+{% load i18n bidi %}
 {% block head_title %}{% translate "Droits des personnes" %}{% endblock %}
 {% block content %}
 {% translate "Droits des personnes" as titre %}{% include "components/breadcrumb.html" with current=titre only %}

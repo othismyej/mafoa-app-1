@@ -12,14 +12,16 @@ quelle session SQL : elle ne suffit plus. Même variable posée, un UPDATE n'est
 - ``ip_address`` : inchangée, vidée (NULL), ou réseau /24 (IPv4) ou /48 (IPv6) de l'ancienne
   adresse, calculé depuis OLD ;
 - ``object_repr`` : inchangé, ou gabarit ``<modèle> #<object_id>`` où ``<modèle>`` est l'un des
-  noms **figés** dans ``MODELES_LIBELLE_NEUTRE`` (la table ``django_content_type``, modifiable
-  par le rôle applicatif, n'est jamais lue) et ``object_id`` celui de OLD ;
+  noms **figés** dans ``MODELES_LIBELLE_NEUTRE``, **et** le nom du type de contenu de OLD
+  (un libellé ne peut pas prendre le nom d'un autre modèle de la liste ; renommer une ligne
+  de ``django_content_type`` ne permet au mieux qu'un nom de la liste figée), et
+  ``object_id`` celui de OLD ;
 - ``anonymise_le`` : vide, elle peut le rester (effacement partiel, par exemple des seuls
   identifiants d'une personne supprimée dans un rapport de synchronisation) ou prendre
   l'instant de la transaction (fenêtre d'une minute autour de ``now()``) ; posée, elle ne
   change plus ;
-- ``anonymise_version`` (version de l'inventaire appliqué) : ne fait que croître, et exige
-  ``anonymise_le`` ;
+- ``anonymise_version`` (version de l'inventaire appliqué) : ne fait que croître, sans
+  dépasser la version courante figée (``VERSION_INVENTAIRE``), et exige ``anonymise_le`` ;
 - toutes les autres colonnes : immuables.
 
 Les listes sont figées ici, et non importées du code : un test vérifie qu'elles restent
@@ -85,6 +87,10 @@ CLES_EFFACABLES = (
     "telephone_normalise",
     "ville",
 )
+#: Version courante de l'inventaire (``VERSION_INVENTAIRE`` de ``apps.audit.anonymisation``) :
+#: borne haute de ``anonymise_version`` (une entrée ne peut pas être sortie des passages
+#: futurs) ; toute nouvelle version de l'inventaire exige une nouvelle migration.
+VERSION_INVENTAIRE = 2
 #: Noms de modèles admis dans un libellé neutre (``MODELES_DOSSIER``).
 MODELES_LIBELLE_NEUTRE = (
     "candidat",
@@ -220,6 +226,8 @@ BEGIN
                    AND NEW.object_repr IN (
                        SELECT m || ' #' || OLD.object_id
                        FROM unnest(audit_modeles_libelle_neutre()) AS m
+                       JOIN django_content_type ct
+                         ON ct.id = OLD.content_type_id AND ct.model = m
                    )
                )
            )
@@ -233,6 +241,9 @@ BEGIN
            AND (
                NEW.anonymise_version IS NOT DISTINCT FROM OLD.anonymise_version
                OR (NEW.anonymise_version IS NOT NULL
+                   AND NEW.anonymise_version <= """
+    + str(VERSION_INVENTAIRE)
+    + r"""
                    AND (OLD.anonymise_version IS NULL
                         OR NEW.anonymise_version > OLD.anonymise_version))
            )
@@ -286,7 +297,6 @@ DROP FUNCTION IF EXISTS audit_modeles_libelle_neutre();
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
         ("audit", "0007_kan31_anonymisation"),
     ]

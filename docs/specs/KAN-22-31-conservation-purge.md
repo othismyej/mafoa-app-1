@@ -235,13 +235,16 @@ des actions.
     - `object_repr` : inchangé, ou **gabarit déterministe** `<modèle> #<identifiant>` : un nom
       de la liste figée dans la migration (`audit_modeles_libelle_neutre()` : candidat,
       candidature, piece…), une espace, `#`, l'ancien `object_id` (exemple :
-      `candidature #42`), pour une entrée qui vise un objet. La table `django_content_type`,
-      modifiable, n'est pas lue : la renommer ne permet pas d'écrire un libellé arbitraire ;
+      `candidature #42`), pour une entrée qui vise un objet. Le nom doit aussi être celui du
+      type de contenu de l'entrée : une décision ne peut pas devenir « candidature #42 ».
+      Renommer une ligne de `django_content_type` ne permet au mieux qu'un autre nom de la
+      liste figée, jamais un libellé arbitraire ;
     - `anonymise_le` : si elle était vide, l'instant de la transaction (fenêtre d'une minute
       autour de `now()`), ou vide (effacement partiel d'un rapport de synchronisation, règle
       33) ; sinon inchangée ;
-    - `anonymise_version` (version de l'inventaire appliquée) : ne peut que croître, et
-      seulement sur une entrée datée par `anonymise_le` ;
+    - `anonymise_version` (version de l'inventaire appliquée) : ne peut que croître, sans
+      dépasser la version courante figée dans la migration (une entrée ne peut pas être
+      soustraite aux passages futurs), et seulement sur une entrée datée par `anonymise_le` ;
     - identifiant, horodatage, acteur (`actor_id`, `actor_repr`), action, objet visé
       (`content_type`, `object_id`), navigateur : immuables.
     Côté Django, `QuerySet.update/delete` et `save` restent refusés ; seule la méthode privée

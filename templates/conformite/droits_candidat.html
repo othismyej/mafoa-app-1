@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load i18n %}
+{% load i18n bidi %}
 {% block head_title %}{% translate "Droits des personnes" %}{% endblock %}
 {% block content %}
 <nav class="breadcrumb" aria-label="{% translate 'Fil d’Ariane' %}">
@@ -25,7 +25,7 @@
     <dt>{% translate "Numéro" %}</dt><dd class="tabular-nums">{{ candidat.pk }}</dd>
     <dt>{% translate "Email" %}</dt><dd class="break-all" dir="ltr">{{ candidat.email|default:"—" }}</dd>
     <dt>{% translate "Téléphone" %}</dt><dd class="tabular-nums" dir="ltr">{{ candidat.telephone|default:"—" }}</dd>
-    <dt>{% translate "Importé le" %}</dt><dd class="tabular-nums">{{ candidat.created_at|date:"d/m/Y" }}</dd>
+    <dt>{% translate "Importé le" %}</dt><dd class="tabular-nums">{{ candidat.created_at|date:"d/m/Y"|ltr }}</dd>
   </dl>
 </section>
 
@@ -47,7 +47,7 @@
       <tr>
         <td class="tabular-nums">{{ c.pk }}</td>
         <td>{{ c.cible_libelle }}</td>
-        <td class="tabular-nums">{{ c.date_candidature|date:"d/m/Y" }}</td>
+        <td class="tabular-nums">{{ c.date_candidature|date:"d/m/Y"|ltr }}</td>
         <td>{{ c.get_statut_display }}</td>
       </tr>
     {% endfor %}
