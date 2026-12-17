@@ -49,6 +49,7 @@ jobs:
           DJANGO_CSRF_TRUSTED_ORIGINS: https://mafoa-ai.example.com
           REDIS_URL: redis://:ci-only@localhost:6379/0
           MFA_ENCRYPTION_KEY: Y2ktb25seS1ub3QtYS1zZWNyZXQtY2ktb25seS0wMDA=
+          CONSERVATION_EXCLUSION_CLE: ci-only-not-a-secret-ci-only-not-a-secret-0000
         run: uv run python manage.py check --deploy --fail-level WARNING
       - run: uv run pytest
 
