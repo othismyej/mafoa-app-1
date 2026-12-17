@@ -1514,6 +1514,28 @@ def test_point8_un_candidat_n_est_jamais_coupe_entre_deux_lots():
     assert purge.decouper_en_lots(vide) == [([], [])]
 
 
+def test_codex_un_candidat_volumineux_ne_depasse_pas_la_taille_des_lots():
+    """Un candidat qui a plus de candidatures que la taille d'un lot est réparti en lots
+    pleins ; il n'est rattaché qu'au dernier (supprimé avec sa dernière candidature)."""
+    selection = purge.conservation.Selection(
+        candidatures=[1, 2, 3, 4, 5, 6, 7],
+        candidats=[10, 11, 12],
+        ignorees={},
+        candidat_par_candidature={1: 10, 2: 11, 3: 11, 4: 11, 5: 11, 6: 11, 7: 12},
+        candidats_sans_candidature=[],
+    )
+    lots = purge.decouper_en_lots(selection, taille=2)
+    assert lots == [([1], [10]), ([2, 3], []), ([4, 5], []), ([6, 7], [11, 12])]
+    assert all(len(c) <= 2 for c, _ in lots)
+    exact = purge.conservation.Selection(
+        candidatures=[1, 2, 3, 4],
+        candidats=[10],
+        ignorees={},
+        candidat_par_candidature={1: 10, 2: 10, 3: 10, 4: 10},
+    )
+    assert purge.decouper_en_lots(exact, taille=2) == [([1, 2], []), ([3, 4], [10])]
+
+
 def _appel_orphelin():
     return AppelIA.objects.create(
         tache="lecture_piece",
@@ -2087,3 +2109,22 @@ def test_vf2_version_figee_du_trigger_identique_au_code():
 
     migration = importlib.import_module("apps.audit.migrations.0008_kan31_effacement_monotone")
     assert migration.VERSION_INVENTAIRE == anonymisation.VERSION_INVENTAIRE
+
+
+def test_codex_purge_d_un_candidat_volumineux_en_plusieurs_lots(org, admin1):
+    premiere = _dossier_purgeable(org)
+    candidat = premiere.candidat
+    autres = []
+    for _ in range(2):
+        _, poste = creer_concours(org, cloture=date.today() - timedelta(days=1000))
+        autres.append(
+            candidature_concours(candidat, poste, depot=maintenant() - timedelta(days=1100))
+        )
+    rapport = purge.purger_donnees_personnelles(acteur=admin1, taille_lot=2)
+    assert rapport.lots == 2 and rapport.compteurs["candidatures"] == 3
+    assert not Candidature.objects.filter(candidat_id=candidat.pk).exists()
+    assert not Candidat.objects.filter(pk=candidat.pk).exists()
+    lots = JournalAudit.objects.filter(
+        action=AuditAction.PURGE, metadata__operation="purge_conservation_lot"
+    )
+    assert all(e.metadata["candidatures"] <= 2 for e in lots)

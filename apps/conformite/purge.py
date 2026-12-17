@@ -377,9 +377,14 @@ class _Simulation(Exception):
 def decouper_en_lots(
     selection: conservation.Selection, taille: int | None = None
 ) -> list[tuple[list[int], list[int]]]:
-    """Lots ``(candidatures, candidats)`` d'au plus ``taille`` candidatures (un candidat n'est
-    jamais coupé entre deux lots, pour être supprimé avec sa dernière candidature), puis lots
-    de candidats sans candidature. Toujours au moins un lot (éventuellement vide)."""
+    """Lots ``(candidatures, candidats)`` d'au plus ``taille`` candidatures, puis lots de
+    candidats sans candidature. Toujours au moins un lot (éventuellement vide).
+
+    Les candidatures d'un candidat restent dans un même lot quand elles y tiennent ; sinon
+    (plus de ``taille`` candidatures) elles sont réparties en lots pleins, et le candidat
+    n'est rattaché qu'au lot de sa dernière candidature : il n'est supprimé qu'une fois
+    toutes ses candidatures purgées (``supprimer_dossiers`` ne supprime que les candidats
+    sans plus aucune candidature). Aucun lot ne dépasse ``taille``."""
     taille = taille or TAILLE_LOT_PURGE
     par_candidat: dict[int, list[int]] = {}
     for cid in selection.candidatures:
@@ -388,6 +393,16 @@ def decouper_en_lots(
     courant: tuple[list[int], list[int]] = ([], [])
     for candidat_id in sorted(par_candidat):
         siennes = par_candidat[candidat_id]
+        if len(siennes) > taille:
+            # Candidat trop volumineux pour un lot : lots pleins sans le candidat, le reste
+            # (avec le candidat) suit la règle commune.
+            if courant[0]:
+                lots.append(courant)
+                courant = ([], [])
+            reste = len(siennes) % taille or taille
+            for i in range(0, len(siennes) - reste, taille):
+                lots.append((siennes[i : i + taille], []))
+            siennes = siennes[len(siennes) - reste :]
         if courant[0] and len(courant[0]) + len(siennes) > taille:
             lots.append(courant)
             courant = ([], [])
