@@ -21,8 +21,10 @@ max_requests = int(os.environ.get("GUNICORN_MAX_REQUESTS", "1000"))
 max_requests_jitter = 100
 # Fichiers de pulsation en mémoire (système de fichiers du conteneur en lecture seule).
 worker_tmp_dir = "/dev/shm"  # noqa: S108
-# Le proxy est seul à joindre gunicorn ; Django lit X-Forwarded-Proto (SECURE_PROXY_SSL_HEADER).
-forwarded_allow_ips = os.environ.get("GUNICORN_FORWARDED_ALLOW_IPS", "*")
+# En-têtes X-Forwarded-* acceptés uniquement depuis le réseau Docker interne (Caddy), fixé
+# explicitement dans docker-compose.prod.yml (MAFOA_SOUS_RESEAU). Django lit lui-même
+# X-Forwarded-Proto (SECURE_PROXY_SSL_HEADER) ; Caddy l'écrase toujours.
+forwarded_allow_ips = os.environ.get("GUNICORN_FORWARDED_ALLOW_IPS", "127.0.0.1")
 limit_request_line = 8190
 # Pas de socket de contrôle (gunicorn ≥ 24) : inutile ici, et le système de fichiers est en
 # lecture seule.

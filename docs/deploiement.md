@@ -28,6 +28,8 @@ Internet ──443/80──▶ caddy (HTTPS Let's Encrypt, reverse proxy)
 | Endpoint de santé | `config/sante.py` (`/sante/`) |
 | Journaux JSON | `config/journalisation.py` |
 | Déploiement sur le serveur | `deploy/deployer.sh`, `deploy/compose.sh` |
+| Commande forcée de la clé SSH de déploiement | `deploy/ssh-commande.sh` |
+| Modèles des fichiers de secrets séparés | `deploy/env.db.example`, `deploy/env.sauvegarde.example` |
 | Sauvegarde / restauration | `deploy/sauvegarde.sh`, `deploy/restauration.sh` |
 | Déploiement automatisé | `.github/workflows/deploy.yml` |
 | Modèle de `.env` | `.env.example` (section « PRODUCTION ») |
@@ -95,7 +97,9 @@ Exemple pour Ubuntu LTS (adapter à l'hébergeur).
    sudo apt install age unattended-upgrades
    ```
 
-4. **SSH** : `PasswordAuthentication no`, `PermitRootLogin no`.
+4. **SSH** : `PasswordAuthentication no`, `PermitRootLogin no`. Les administrateurs se
+   connectent avec **leur propre compte** (puis `sudo -u deploy …`) ; la clé de déploiement
+   de GitHub est restreinte par une commande forcée (§5) et ne donne aucun shell.
 5. **Pare-feu** (pare-feu de l'hébergeur, ex. Cloud Firewall DigitalOcean, et/ou `ufw`) :
    entrant 22/tcp (limité aux IP d'administration si possible), 80/tcp, 443/tcp, 443/udp ;
    tout le reste fermé. Docker contourne `ufw` pour les ports publiés : seuls ceux de Caddy le
@@ -106,11 +110,21 @@ Exemple pour Ubuntu LTS (adapter à l'hébergeur).
 7. **DNS** : un enregistrement `A` (et `AAAA` si IPv6) du domaine choisi vers l'IP du serveur,
    **avant** le premier démarrage (Let's Encrypt vérifie le domaine par HTTP sur le port 80).
 
-## 4. Fichier `.env` de production
+## 4. Fichiers de secrets de production
 
-Sur le serveur : `/opt/mafoa/.env`, `chmod 600`, propriétaire `deploy`. Partir de
-`.env.example` (section « PRODUCTION » en fin de fichier). Ne jamais le commiter ni le mettre
-à côté des sauvegardes de la base.
+Trois fichiers sur le serveur, tous `chmod 600`, propriétaire `deploy`, jamais commités ni
+placés à côté des sauvegardes de la base. `deploy/deployer.sh` refuse de déployer si l'un
+d'eux est lisible par d'autres comptes.
+
+| Fichier | Lu par | Contenu | Modèle |
+|---|---|---|---|
+| `/opt/mafoa/.env` | web, worker, beat (`env_file`) et l'interpolation de compose | application, domaine, image, `REDIS_PASSWORD` | `.env.example` (section « PRODUCTION ») |
+| `/opt/mafoa/.env.db` | le seul service `db` (profil `db`) | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | `deploy/env.db.example` |
+| `/opt/mafoa/.env.sauvegarde` | `deploy/*.sh` uniquement, **jamais un conteneur** | variables `SAUVEGARDE_*` (clé S3 d'écriture…) | `deploy/env.sauvegarde.example` |
+
+`deployer.sh` refuse un `.env` qui contient une variable `SAUVEGARDE_*` ou
+`POSTGRES_PASSWORD` : les conteneurs applicatifs n'ont ni la clé du bucket de sauvegarde, ni le
+mot de passe du superutilisateur PostgreSQL (seulement `DATABASE_URL`).
 
 ### Génération des secrets
 
@@ -141,7 +155,10 @@ Obligatoire = l'application ou compose refuse de démarrer sans elle en producti
 | `ACME_EMAIL` | oui | — | Contact Let's Encrypt (expirations) |
 | `COMPOSE_PROFILES` | non | vide ; `db` = PostgreSQL dans compose | Active le service `db` |
 | `REDIS_PASSWORD` | oui | `openssl rand -hex 32` | Mot de passe Redis ; `REDIS_URL` en est déduite par compose |
-| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | profil `db` | `mafoa`, `mafoa`, — | Base dans compose |
+| `MAFOA_SOUS_RESEAU` | non | `172.30.23.0/24` | Sous-réseau du réseau Docker interne ; seul autorisé à envoyer `X-Forwarded-*` à gunicorn. À changer s'il chevauche un réseau de l'hébergeur |
+
+Dans **`.env.db`** (profil `db` seulement) : `POSTGRES_DB` (`mafoa`), `POSTGRES_USER`
+(`mafoa`), `POSTGRES_PASSWORD` (`openssl rand -hex 32`, le même que dans `DATABASE_URL`).
 
 `MAFOA_TAG` n'est pas dans `.env` : `deploy/deployer.sh` le fixe (fichier `.tag-deploye`).
 `DJANGO_SETTINGS_MODULE` est fixé à `config.settings.prod` par compose et par l'image.
@@ -189,8 +206,10 @@ Obligatoire = l'application ou compose refuse de démarrer sans elle en producti
 |---|---|---|
 | `WEB_CONCURRENCY`, `GUNICORN_THREADS` | `3`, `4` | Processus et fils gunicorn |
 | `GUNICORN_TIMEOUT`, `GUNICORN_MAX_REQUESTS`, `GUNICORN_LOGLEVEL` | `120`, `1000`, `info` | |
-| `GUNICORN_BIND`, `GUNICORN_FORWARDED_ALLOW_IPS` | `0.0.0.0:8000`, `*` | Ne pas modifier avec compose |
+| `GUNICORN_BIND` | `0.0.0.0:8000` | Ne pas modifier avec compose |
+| `GUNICORN_FORWARDED_ALLOW_IPS` | `127.0.0.1` ; fixé par compose à `MAFOA_SOUS_RESEAU` | Ne pas définir dans `.env` |
 | `CELERY_CONCURRENCY` | `2` | Tâches simultanées du worker |
+| `CELERY_RESULT_EXPIRES` | `3600` | Conservation des résultats de tâche dans Redis (s) ; jamais relus par l'app |
 | `LOG_LEVEL`, `LOG_FORMAT` | `INFO`, `json` | `texte` pour un diagnostic ponctuel |
 
 **Métier, intégration et IA** : mêmes variables qu'en développement, documentées dans
@@ -208,7 +227,7 @@ Obligatoire = l'application ou compose refuse de démarrer sans elle en producti
 tant que l'accès au site n'est pas obtenu, `ANTHROPIC_API_KEY` vide et
 `AI_VISION_NON_PSEUDONYMISEE=false` tant que la checklist n'est pas validée.
 
-**Sauvegardes** (lues par `deploy/sauvegarde.sh`, pas par l'application)
+**Sauvegardes** : dans **`.env.sauvegarde`** (lu par `deploy/*.sh` seulement)
 
 | Variable | Défaut | Rôle |
 |---|---|---|
@@ -229,20 +248,46 @@ Le workflow `.github/workflows/deploy.yml` :
 1. se déclenche après une CI **verte** sur un push vers `main`, ou à la main
    (« Run workflow », branche `main` uniquement) ;
 2. construit l'image (cible `prod`) et la pousse sur GHCR (`:<SHA>` et `:main`) ;
-3. copie `docker-compose.prod.yml` et `deploy/` sur le serveur (jamais `.env`) ;
-4. se connecte à GHCR **sur le serveur** avec le jeton éphémère du workflow, lance
-   `deploy/deployer.sh <SHA>`, puis se déconnecte (aucun identifiant GHCR durable sur le serveur).
+3. vérifie que la référence est `refs/heads/main` (condition du job de déploiement, en plus
+   des règles de l'environnement) ;
+4. copie `docker-compose.prod.yml` et `deploy/` sur le serveur (`ssh serveur recevoir` ; jamais
+   les fichiers de secrets) ;
+5. se connecte à GHCR **sur le serveur** avec le jeton éphémère du workflow, lance
+   `deployer <image> <SHA>`, puis se déconnecte (aucun identifiant GHCR durable sur le serveur).
 
-`deploy/deployer.sh` : téléchargement des images, démarrage de Redis (et `db`), **sauvegarde
-avant migration** (si configurée ; un échec interrompt le déploiement), `migrate`,
-`up -d --wait` (attend que chaque service soit sain), puis `check --deploy` et
-`rechiffrer_mfa --verifier` (échec si un secret TOTP est en clair).
+`deploy/deployer.sh` : contrôle des droits des fichiers de secrets, téléchargement des images,
+démarrage de Redis (et `db`), **`check --deploy` avec la nouvelle image** (`run --rm
+--no-deps`, avant toute écriture), **sauvegarde avant migration** (si configurée ; un échec
+interrompt le déploiement), `migrate`, `up -d --wait` (attend que chaque service soit sain),
+écriture de `.tag-deploye` juste après, puis `rechiffrer_mfa --verifier` (échec si un secret
+TOTP est en clair).
 
-**Il est inactif tant que la variable `DEPLOY_ENABLED` ne vaut pas `true`.** Pour l'activer :
+**Il est inactif tant que la variable `DEPLOY_ENABLED` ne vaut pas `true`.** Avant de
+l'activer, les points suivants sont **obligatoires** :
 
-1. *Settings → Environments* : créer l'environnement `production` (recommandé : « Required
-   reviewers » = une personne de la direction, pour valider chaque mise en production).
-2. Secrets de l'environnement `production` :
+1. *Settings → Environments* : créer l'environnement `production` avec :
+   - **Deployment branches and tags** : « Selected branches », **`main` uniquement** ;
+   - **Required reviewers** : au moins une personne de la direction, qui valide chaque mise
+     en production (« Prevent self-review » si deux personnes sont disponibles).
+2. Sur le serveur, la **commande forcée** de la clé de déploiement (la clé ne peut alors que
+   recevoir les fichiers de déploiement, se connecter au registre et lancer `deployer.sh`
+   pour un SHA de commit et l'image de `.env`, sans shell ni redirection de port) :
+
+   ```bash
+   sudo install -o root -g root -m 755 deploy/ssh-commande.sh /usr/local/bin/mafoa-deploiement-ssh
+   ```
+
+   puis dans `~deploy/.ssh/authorized_keys`, une seule ligne :
+
+   ```text
+   restrict,command="/usr/local/bin/mafoa-deploiement-ssh /opt/mafoa" ssh-ed25519 AAAA… deploiement-github
+   ```
+
+   Ajouter `from="<adresses>"` **quand c'est possible**, c'est-à-dire si les connexions
+   viennent d'adresses fixes (runner auto-hébergé, bastion) : les runners hébergés par GitHub
+   n'ont pas d'adresses fixes. Le script est installé hors de `/opt/mafoa` et appartient à
+   root : un déploiement ne peut pas le remplacer. Le réinstaller à la main s'il change.
+3. Secrets de l'environnement `production` :
    - `DEPLOY_HOST` : IP ou nom du serveur ;
    - `DEPLOY_USER` : `deploy` ;
    - `DEPLOY_SSH_KEY` : clé privée **dédiée** au déploiement (`ssh-keygen -t ed25519 -N ""`),
@@ -251,23 +296,27 @@ avant migration** (si configurée ; un échec interrompt le déploiement), `migr
      de l'hébergeur (`ssh-keyscan -t ed25519 <hôte>` comparé à
      `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`) ;
    - `DEPLOY_PORT` (facultatif, défaut 22).
-3. Variables du dépôt : `DEPLOY_PATH` (facultatif, défaut `/opt/mafoa`), puis
-   `DEPLOY_ENABLED=true` en dernier.
-4. Après la première publication, vérifier que le paquet GHCR est **privé** et lié au dépôt
+4. Variable du dépôt `DEPLOY_ENABLED=true`, en dernier. (Le dossier de déploiement est fixé
+   côté serveur, dans `authorized_keys`.)
+5. Après la première publication, vérifier que le paquet GHCR est **privé** et lié au dépôt
    (*Packages → Package settings*), pour que le jeton du workflow puisse le lire.
 
-Les actions sont épinglées sur une version exacte (`@v4.2.2`…). Durcissement recommandé :
-remplacer chaque version par le SHA du commit correspondant.
+Les actions sont épinglées sur une version exacte (`@v4.2.2`…) et les images Docker sur un
+tag précis : les SHA et digests n'ont pas pu être vérifiés lors de la rédaction et n'ont pas
+été inventés. Les remplacer par le SHA de commit (actions) et le digest `@sha256:…` (images)
+figure dans la checklist.
 
 ## 6. Premier déploiement
 
-1. Serveur prêt (§3), DNS propagé, `/opt/mafoa/.env` rempli (§4).
+1. Serveur prêt (§3), DNS propagé, `/opt/mafoa/.env` (et `.env.db`, `.env.sauvegarde`)
+   remplis en `chmod 600` (§4).
 2. Lancer le workflow « Déploiement » à la main (*Actions → Déploiement → Run workflow*), ou,
-   sans GitHub, depuis une copie du dépôt sur le serveur :
+   sans GitHub, depuis une copie du dépôt sur le serveur, avec son propre compte
+   d'administration :
 
    ```bash
-   docker build --target prod -t mafoa-ai:local .     # MAFOA_IMAGE=mafoa-ai dans .env
-   ./deploy/deployer.sh local
+   sudo -u deploy docker build --target prod -t mafoa-ai:local .   # MAFOA_IMAGE=mafoa-ai dans .env
+   sudo -u deploy /opt/mafoa/deploy/deployer.sh local
    ```
 
 3. Vérifier :
@@ -317,7 +366,12 @@ planifications : `Africa/Casablanca` (`CELERY_TIMEZONE`). Contrôle :
 
 ### Clés de chiffrement (une fois)
 
-Sur un poste d'administration (pas sur le serveur) :
+**Travailler hors du dépôt Git** pour les clés et les sauvegardes (ex. `~/mafoa-secrets/`,
+dossier chiffré du poste) : jamais dans une copie du dépôt, même temporairement. Par
+précaution, `.gitignore` exclut `*.cle`, `*.age`, `*.dump`, `*.sha256` et
+`sauvegarde-destinataires.txt`, et `.dockerignore` exclut `*.cle`, `*.age` et `*.dump`.
+
+Sur un poste d'administration (pas sur le serveur), hors du dépôt :
 
 ```bash
 age-keygen -o mafoa-sauvegardes.cle      # clé PRIVÉE : coffre de la direction, copie hors ligne
@@ -326,8 +380,10 @@ age-keygen -y mafoa-sauvegardes.cle      # clé publique « age1… »
 
 Sur le serveur, `/opt/mafoa/sauvegarde-destinataires.txt` contient la ou les clés **publiques**
 (une par ligne ; en mettre deux, détenues par deux personnes, évite de tout perdre avec une
-seule clé) et `.env` : `SAUVEGARDE_AGE_DESTINATAIRES=sauvegarde-destinataires.txt`. Le script
-refuse un fichier qui contient une clé privée.
+seule clé) et **`.env.sauvegarde`** (chmod 600, modèle `deploy/env.sauvegarde.example`) :
+`SAUVEGARDE_AGE_DESTINATAIRES=sauvegarde-destinataires.txt`. Le script refuse un fichier qui
+contient une clé privée, et un `.env.sauvegarde` lisible par d'autres comptes. Le dossier des
+sauvegardes est remis en `chmod 700` à chaque exécution.
 
 ### Sauvegarde quotidienne
 
@@ -390,6 +446,12 @@ Toujours dans une base **vide** (jamais par-dessus la base en service) :
   (service de surveillance de l'hébergeur ou autre). `/sante/` répond `ok` (200) ou
   `indisponible` (503, base ou Redis en panne), sans aucun autre détail, sans authentification,
   hors journal d'audit et hors journal des consultations.
+- **Exposition de `/sante/` (choix retenu)** : l'endpoint n'est **pas** restreint dans Caddy,
+  car les adresses de la sonde externe ne sont pas connues à l'avance (et changent selon le
+  service choisi). À la place, le résultat est **mis en cache 5 secondes par processus**
+  côté Django (mémoire locale, pas Redis) : une rafale de requêtes ne déclenche qu'un contrôle
+  base + Redis par processus gunicorn toutes les 5 s. Si la sonde a des adresses fixes, on
+  pourra ajouter dans le Caddyfile un `@sante path /sante/` + `remote_ip` et refuser le reste.
 - **Conteneurs** : `./deploy/compose.sh ps` (sondes intégrées : web via `/sante/`, worker via
   `celery inspect ping`, Redis, PostgreSQL, Caddy). `restart: unless-stopped` relance un
   service arrêté.
@@ -403,15 +465,24 @@ Toujours dans une base **vide** (jamais par-dessus la base en service) :
 - Application, worker et beat : JSON, une ligne par événement ; pour une exception, seuls le
   type et la pile d'appels sont écrits (jamais le message, qui peut citer une valeur). Les
   messages « tâche réussie » de Celery (qui contiennent le résultat) ne sont pas écrits.
+- Filtre `FiltreDonneesPersonnelles` (`config/journalisation.py`) sur le handler de
+  production : pour `celery.*`, le texte de l'exception inséré dans le message
+  (« Task … raised unexpected: ValueError('…') ») est réduit au type (`ValueError`), et les
+  arguments, résultats et traces de tâche sont masqués ; pour `django.db.*`, la requête SQL et
+  ses paramètres sont retirés du message (et `django.db.backends` reste au niveau INFO, même
+  avec `LOG_LEVEL=DEBUG`). Testé par `tests/test_deploiement.py`.
+- Résultats de tâche Celery (Redis) : jamais relus par l'application, conservés 1 h
+  (`CELERY_RESULT_EXPIRES`).
 - gunicorn : journal d'accès JSON avec méthode, **chemin sans chaîne de requête**, statut,
   taille, durée ; ni IP, ni User-Agent, ni Referer.
 - Caddy : **aucun journal d'accès** (pas de directive `log`).
 - Rétention : rotation Docker 5 × 10 Mo par service, donc bornée en taille et non en durée.
   Les chemins contiennent des identifiants de dossiers (`/candidatures/<id>/`) : voir la
   checklist.
-- Limite connue : un échec de tâche Celery écrit le message de l'exception
-  (« raised unexpected: … ») ; les tâches du projet ne journalisent que des identifiants et
-  des types d'erreur, règle à conserver.
+- Limite connue : `LOG_FORMAT=texte` (diagnostic ponctuel) écrit les traces Python complètes,
+  messages d'exception compris ; ne l'utiliser que le temps d'un diagnostic. Les messages
+  écrits par le code du projet ne doivent contenir que des identifiants et des types
+  d'erreur (règle à conserver).
 
 ## 9. Mise à jour
 
@@ -431,7 +502,7 @@ Toujours dans une base **vide** (jamais par-dessus la base en service) :
 - **Sans migration entre les deux versions** :
 
   ```bash
-  cd /opt/mafoa && ./deploy/deployer.sh "$(cat .tag-precedent)"
+  cd /opt/mafoa && sudo -u deploy ./deploy/deployer.sh "$(cat .tag-precedent)"
   ```
 
   (Si l'image n'est plus sur le serveur, se connecter d'abord à GHCR avec un jeton
@@ -474,13 +545,18 @@ réel. Tant qu'elle n'est pas complète : `SITE_SOURCE=fixture`, aucune clé `AN
       générée aléatoirement, sauvegardée **comme `MFA_ENCRYPTION_KEY`** (coffre, hors
       serveur, jamais avec les sauvegardes de la base).
 - [ ] `DJANGO_SECRET_KEY`, `REDIS_PASSWORD`, `POSTGRES_PASSWORD` uniques à la production.
-- [ ] `.env` en `chmod 600` ; aucun secret dans GitHub en dehors des secrets de l'environnement
-      `production`.
+- [ ] `.env`, `.env.db`, `.env.sauvegarde` en `chmod 600` ; `.env` sans aucune variable
+      `SAUVEGARDE_*` ni `POSTGRES_PASSWORD` (vérifié par `deployer.sh`) ; aucun secret dans
+      GitHub en dehors des secrets de l'environnement `production`.
+- [ ] Clés age et sauvegardes manipulées **hors du dépôt Git** (aucun `*.cle`, `*.age`,
+      `*.dump` dans une copie du dépôt).
 
 **Exploitation**
 
 - [ ] Sauvegardes chiffrées actives (cron), envoi hors serveur vers un bucket distinct du site,
       **test de restauration réussi** et consigné.
+- [ ] Bucket de sauvegarde avec **versionnement ou verrouillage d'objets (object lock)** activé,
+      règle de cycle de vie pour la durée de conservation distante, clé limitée à l'écriture.
 - [ ] **Journaux d'accès du reverse proxy et de gunicorn** (ils contiennent des URL avec des
       identifiants de dossiers) : filtrage ou durée de conservation limitée et documentée. Par
       défaut, Caddy n'écrit aucun journal d'accès et gunicorn n'écrit pas la chaîne de
@@ -490,7 +566,14 @@ réel. Tant qu'elle n'est pas complète : `SITE_SOURCE=fixture`, aucune clé `AN
 - [ ] Supervision de `/sante/` et alerte en place ; pare-feu vérifié (seuls 22, 80, 443).
 - [ ] Deux comptes `admin` avec TOTP actif ; codes de récupération conservés.
 - [ ] HSTS : `includeSubDomains` / `preload` compatibles avec le domaine choisi.
-- [ ] Environnement GitHub `production` avec validation manuelle.
+- [ ] Environnement GitHub `production` : **Deployment branches = `main` uniquement** et
+      **Required reviewers** (obligatoires avant `DEPLOY_ENABLED=true`, §5).
+- [ ] Clé SSH de déploiement restreinte dans `authorized_keys` : `restrict,command=` vers
+      `/usr/local/bin/mafoa-deploiement-ssh` (obligatoire), `from=` si les adresses sont fixes.
+- [ ] **Épingler par SHA ou digest** : actions GitHub par SHA de commit (au lieu de
+      `@v4.2.2`…), images Docker (`Dockerfile`, `docker-compose.prod.yml`, images des
+      scripts de sauvegarde) par digest `@sha256:…`. Non fait dans KAN-23 : SHA et digests non
+      vérifiables lors de la rédaction, aucun n'a été inventé.
 
 ## 12. Questions à trancher par le PO
 

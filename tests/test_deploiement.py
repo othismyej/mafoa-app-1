@@ -15,7 +15,7 @@ from django.test import Client
 
 from apps.audit.models import JournalAudit
 from config import sante
-from config.journalisation import JsonFormatter
+from config.journalisation import FiltreDonneesPersonnelles, JsonFormatter
 
 MOT_DE_PASSE_REDIS = "mot-de-passe-redis-factice"
 
@@ -31,6 +31,13 @@ class _RedisOk:
 class _RedisEnPanne(_RedisOk):
     def ping(self):
         raise redis.ConnectionError(f"Error connecting to redis://:{MOT_DE_PASSE_REDIS}@redis:6379")
+
+
+@pytest.fixture(autouse=True)
+def _cache_sante_vide():
+    sante.vider_cache()
+    yield
+    sante.vider_cache()
 
 
 @pytest.fixture
@@ -144,6 +151,33 @@ def test_sante_hors_journal(client, redis_ok, direction_user):
     assert JournalAudit.objects.count() == avant
 
 
+@pytest.mark.django_db
+def test_sante_resultat_en_cache_5_secondes(client, monkeypatch):
+    """Rafale de requêtes : un seul contrôle base + Redis par fenêtre de 5 s et par processus."""
+    appels = []
+    monkeypatch.setattr(sante, "verifier_base", lambda: appels.append("base") or True)
+    monkeypatch.setattr(sante, "verifier_redis", lambda: appels.append("redis") or True)
+    horloge = [1000.0]
+    monkeypatch.setattr(sante.time, "monotonic", lambda: horloge[0])
+    for _ in range(20):
+        assert client.get("/sante/").status_code == 200
+    assert appels == ["base", "redis"]
+    horloge[0] += sante.DUREE_CACHE + 0.1
+    client.get("/sante/")
+    assert appels == ["base", "redis", "base", "redis"]
+
+
+@pytest.mark.django_db
+def test_sante_panne_aussi_mise_en_cache(client, monkeypatch):
+    monkeypatch.setattr(sante, "verifier_base", lambda: False)
+    assert client.get("/sante/").status_code == 503
+    monkeypatch.setattr(sante, "verifier_base", lambda: True)
+    monkeypatch.setattr(sante, "verifier_redis", lambda: True)
+    assert client.get("/sante/").status_code == 503  # encore dans la fenêtre de 5 s
+    sante.vider_cache()
+    assert client.get("/sante/").status_code == 200
+
+
 def test_sante_middleware_en_tete():
     assert settings.MIDDLEWARE[0] == "config.sante.SanteMiddleware"
 
@@ -242,7 +276,13 @@ def test_prod_journaux_json(recharger_prod):
     prod = recharger_prod()
     handler = prod.LOGGING["handlers"]["console"]
     assert handler["formatter"] == "json"
+    assert handler["filters"] == ["donnees_personnelles"]
+    assert prod.LOGGING["filters"]["donnees_personnelles"]["()"] == (
+        "config.journalisation.FiltreDonneesPersonnelles"
+    )
     assert prod.LOGGING["loggers"]["celery.app.trace"]["level"] == "WARNING"
+    assert prod.LOGGING["loggers"]["django.db.backends"]["level"] == "INFO"
+    assert prod.CELERY_RESULT_EXPIRES == 3600
 
 
 # --- Journaux JSON -----------------------------------------------------------
@@ -269,3 +309,74 @@ def test_formatter_json_sans_message_d_exception():
     assert donnees["stack"] and "test_deploiement.py" in donnees["stack"][0]
     assert "candidat@example.com" not in ligne
     assert "\n" not in ligne
+
+
+EMAIL_CANDIDAT = "candidat.fictif@example.com"
+
+
+@pytest.fixture
+def sortie_journal():
+    """Handler de production (filtre + JSON) branché sur les journaux celery et django.db."""
+    import io
+
+    flux = io.StringIO()
+    handler = logging.StreamHandler(flux)
+    handler.setFormatter(JsonFormatter())
+    handler.addFilter(FiltreDonneesPersonnelles())
+    loggers = [logging.getLogger(n) for n in ("celery.app.trace", "django.db.backends")]
+    niveaux = [lg.level for lg in loggers]
+    for lg in loggers:
+        lg.addHandler(handler)
+        lg.setLevel(logging.DEBUG)
+    yield flux
+    for lg, niveau in zip(loggers, niveaux, strict=True):
+        lg.removeHandler(handler)
+        lg.setLevel(niveau)
+
+
+def test_echec_de_tache_celery_sans_texte_de_l_exception(sortie_journal):
+    """Une tâche qui échoue avec un e-mail dans son exception : seul le type est journalisé."""
+    from celery import shared_task
+
+    @shared_task(name="tests.kan23_tache_en_echec")
+    def tache_en_echec(adresse):
+        raise ValueError(f"Adresse déjà utilisée : {adresse}")
+
+    resultat = tache_en_echec.apply(args=(EMAIL_CANDIDAT,))
+    assert resultat.failed()
+    sortie = sortie_journal.getvalue()
+    lignes = [json.loads(ligne) for ligne in sortie.splitlines()]
+    echecs = [ligne for ligne in lignes if "raised unexpected" in ligne["message"]]
+    assert echecs, sortie
+    assert echecs[0]["message"].endswith(": ValueError")
+    assert echecs[0]["exc_type"] == "builtins.ValueError"
+    assert EMAIL_CANDIDAT not in sortie
+    assert "candidat.fictif" not in sortie
+
+
+def test_filtre_celery_exception_sans_exc_info_et_arguments(sortie_journal):
+    logger = logging.getLogger("celery.app.trace")
+    logger.error(
+        "Task %(name)s[%(id)s] retry: %(exc)s args=%(args)s",
+        {"name": "t", "id": "1", "exc": f"KeyError('{EMAIL_CANDIDAT}')", "args": EMAIL_CANDIDAT},
+    )
+    logger.error("Erreur %s", ValueError(EMAIL_CANDIDAT))
+    sortie = sortie_journal.getvalue()
+    assert EMAIL_CANDIDAT not in sortie
+    assert "retry: KeyError args=<masqué>" in sortie
+    assert "Erreur ValueError" in sortie
+
+
+def test_filtre_django_db_sans_sql_ni_parametres(sortie_journal):
+    logging.getLogger("django.db.backends").debug(
+        "(%.3f) %s; args=%s; alias=%s",
+        0.001,
+        "SELECT * FROM recruitment_candidat WHERE email = %s",
+        (EMAIL_CANDIDAT,),
+        "default",
+        extra={"sql": "SELECT …", "params": (EMAIL_CANDIDAT,), "duration": 0.001},
+    )
+    sortie = sortie_journal.getvalue()
+    assert EMAIL_CANDIDAT not in sortie
+    assert "recruitment_candidat" not in sortie
+    assert "<masqué>" in sortie

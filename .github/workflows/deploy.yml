@@ -5,11 +5,17 @@
 # « true » (Settings → Secrets and variables → Actions → Variables).
 #
 # Secrets requis (environnement GitHub « production ») : DEPLOY_HOST, DEPLOY_USER,
-# DEPLOY_SSH_KEY, DEPLOY_KNOWN_HOSTS ; facultatif : DEPLOY_PORT. Variable facultative :
-# DEPLOY_PATH (défaut /opt/mafoa). Aucune valeur n'est écrite dans ce fichier.
+# DEPLOY_SSH_KEY, DEPLOY_KNOWN_HOSTS ; facultatif : DEPLOY_PORT. Aucune valeur n'est écrite
+# dans ce fichier.
 #
-# Actions épinglées sur une version exacte. Recommandé : remplacer chaque tag par le SHA
-# du commit correspondant (« uses: actions/checkout@<sha> # v4.2.2 »).
+# Obligatoire avant DEPLOY_ENABLED=true (docs/deploiement.md §5) : environnement
+# « production » limité à la branche main (Deployment branches) avec Required reviewers ;
+# clé SSH restreinte côté serveur par command= (deploy/ssh-commande.sh), et from= si possible.
+# Le serveur n'accepte donc que : recevoir, connexion-registre, deployer, deconnexion-registre.
+#
+# Actions épinglées sur une version exacte (SHA non vérifiables lors de la rédaction).
+# À faire (checklist) : remplacer chaque tag par le SHA du commit correspondant
+# (« uses: actions/checkout@<sha> # v4.2.2 »).
 name: Déploiement
 
 on:
@@ -87,6 +93,9 @@ jobs:
   deployer:
     name: Déployer (SSH)
     needs: image
+    # Double garde (en plus des « Deployment branches » de l'environnement) : jamais depuis
+    # une autre référence que main.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: production
@@ -97,7 +106,6 @@ jobs:
       DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
       DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
       DEPLOY_PORT: ${{ secrets.DEPLOY_PORT || '22' }}
-      DEPLOY_PATH: ${{ vars.DEPLOY_PATH || '/opt/mafoa' }}
       IMAGE: ${{ needs.image.outputs.image }}
       TAG: ${{ needs.image.outputs.tag }}
     steps:
@@ -145,10 +153,8 @@ jobs:
       - name: Copier la configuration de déploiement
         # Fichier compose et scripts de la version déployée ; .env et sauvegardes restent
         # sur le serveur, jamais touchés.
-        run: |
-          # shellcheck disable=SC2029  # développement local voulu (chemin)
-          tar -czf - docker-compose.prod.yml deploy \
-            | ssh serveur "mkdir -p '$DEPLOY_PATH' && tar -xzf - -C '$DEPLOY_PATH'"
+        # Dossier cible fixé côté serveur (commande forcée de la clé).
+        run: tar -czf - docker-compose.prod.yml deploy | ssh serveur recevoir
 
       - name: Déployer
         env:
@@ -158,14 +164,14 @@ jobs:
           # shellcheck disable=SC2029  # développement local voulu (utilisateur, image, tag)
           # Connexion au registre le temps du déploiement (jeton éphémère du workflow),
           # déconnexion ensuite : aucun identifiant GHCR durable sur le serveur.
-          printf '%s' "$GHCR_TOKEN" | ssh serveur "docker login ghcr.io -u '$GHCR_USER' --password-stdin"
+          printf '%s' "$GHCR_TOKEN" | ssh serveur "connexion-registre $GHCR_USER"
           set +e
           # shellcheck disable=SC2029
-          ssh serveur "cd '$DEPLOY_PATH' && grep -qx 'MAFOA_IMAGE=$IMAGE' .env && ./deploy/deployer.sh '$TAG'"
+          ssh serveur "deployer $IMAGE $TAG"
           statut=$?
-          ssh serveur "docker logout ghcr.io" || true
+          ssh serveur deconnexion-registre || true
           if [ "$statut" -ne 0 ]; then
-            echo "::error::Échec du déploiement (vérifier aussi MAFOA_IMAGE=$IMAGE dans .env)"
+            echo "::error::Échec du déploiement (voir aussi MAFOA_IMAGE=$IMAGE dans .env du serveur)"
           fi
           exit "$statut"
 

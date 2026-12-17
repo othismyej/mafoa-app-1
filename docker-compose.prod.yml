@@ -9,7 +9,11 @@
 #            (sinon base managée : DATABASE_URL dans .env).
 #
 # Toutes les commandes passent par deploy/compose.sh (fixe le fichier et la version d'image).
-# Variables : fichier .env sur le serveur (jamais commité), modèle dans .env.example.
+# Variables : fichiers sur le serveur, jamais commités, chmod 600 :
+#   .env             application (web, worker, beat) + interpolation de ce fichier ;
+#   .env.db          identifiants PostgreSQL du service « db » (profil db) uniquement ;
+#   .env.sauvegarde  sauvegardes, lu par deploy/*.sh seulement (jamais par un conteneur).
+# Modèles : .env.example, deploy/env.db.example, deploy/env.sauvegarde.example.
 
 name: mafoa
 
@@ -26,6 +30,8 @@ x-app: &app
   environment:
     DJANGO_SETTINGS_MODULE: config.settings.prod
     REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD manquant dans .env}@redis:6379/0
+    # Seul le réseau interne (Caddy) peut transmettre X-Forwarded-* à gunicorn.
+    GUNICORN_FORWARDED_ALLOW_IPS: ${MAFOA_SOUS_RESEAU:-172.30.23.0/24}
   restart: unless-stopped
   logging: *logging
   read_only: true
@@ -47,6 +53,12 @@ services:
     image: caddy:2.10.0-alpine
     restart: unless-stopped
     logging: *logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE   # ports 80 et 443
     ports:
       - "80:80"
       - "443:443"
@@ -135,10 +147,11 @@ services:
     image: pgvector/pgvector:0.8.0-pg16   # PostgreSQL 16 + pgvector (vague 2)
     restart: unless-stopped
     logging: *logging
-    environment:
-      POSTGRES_DB: ${POSTGRES_DB:-mafoa}
-      POSTGRES_USER: ${POSTGRES_USER:-mafoa}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}   # obligatoire avec le profil « db »
+    # Identifiants dans .env.db (chmod 600), lu par ce seul service : web, worker et beat
+    # n'en reçoivent rien (ils n'ont que DATABASE_URL). Modèle : deploy/env.db.example.
+    env_file:
+      - path: .env.db
+        required: false   # absent : l'image refuse de démarrer sans POSTGRES_PASSWORD
     volumes:
       - pg_data:/var/lib/postgresql/data
     shm_size: 256m
@@ -147,6 +160,14 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
+
+networks:
+  default:
+    # Sous-réseau fixe : gunicorn n'accepte X-Forwarded-* que de lui. À changer
+    # (MAFOA_SOUS_RESEAU dans .env) s'il chevauche un réseau de l'hébergeur.
+    ipam:
+      config:
+        - subnet: ${MAFOA_SOUS_RESEAU:-172.30.23.0/24}
 
 volumes:
   caddy_data:

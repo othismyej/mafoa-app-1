@@ -9,9 +9,17 @@ Contenu volontairement minimal : « ok » (200) ou « indisponible » (503), san
 dépendance en panne, sans version, sans nom d'hôte ni message d'erreur. La cause est écrite
 dans les journaux du serveur (type d'exception seulement, jamais l'URL qui contient le mot de
 passe).
+
+Exposition : l'endpoint reste joignable depuis Internet (sonde de disponibilité externe, dont
+les adresses ne sont pas connues à l'avance). Pour qu'il ne serve pas à charger la base ou
+Redis, le résultat est **mis en cache 5 secondes par processus** (mémoire locale, jamais
+Redis, qui fait partie de ce qui est contrôlé) : au plus un contrôle par processus gunicorn
+toutes les 5 secondes, quel que soit le nombre de requêtes.
 """
 
 import logging
+import threading
+import time
 
 import redis
 from django.conf import settings
@@ -22,6 +30,10 @@ logger = logging.getLogger("mafoa.sante")
 
 CHEMIN = "/sante/"
 DELAI_REDIS = 2  # secondes
+DUREE_CACHE = 5.0  # secondes
+
+_verrou = threading.Lock()
+_cache: dict[str, float | bool] = {}  # {"instant": monotonic, "ok": bool}
 
 
 def verifier_base() -> bool:
@@ -55,11 +67,27 @@ def verifier_redis() -> bool:
     return True
 
 
+def etat_sante() -> bool:
+    """Base et Redis disponibles ; résultat réutilisé pendant DUREE_CACHE secondes."""
+    with _verrou:
+        maintenant = time.monotonic()
+        if _cache and maintenant - _cache["instant"] < DUREE_CACHE:
+            return bool(_cache["ok"])
+        ok = verifier_base() and verifier_redis()
+        _cache.update(instant=time.monotonic(), ok=ok)
+        return ok
+
+
+def vider_cache() -> None:
+    with _verrou:
+        _cache.clear()
+
+
 def reponse_sante(method: str) -> HttpResponse:
     if method not in ("GET", "HEAD"):
         response = HttpResponse(status=405, content_type="text/plain; charset=utf-8")
         response["Allow"] = "GET, HEAD"
-    elif verifier_base() and verifier_redis():
+    elif etat_sante():
         response = HttpResponse("ok", content_type="text/plain; charset=utf-8")
     else:
         response = HttpResponse(

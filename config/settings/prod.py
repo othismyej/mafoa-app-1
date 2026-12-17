@@ -99,6 +99,9 @@ if not MFA_ENCRYPTION_KEY:
 # --- Celery -----------------------------------------------------------------
 # Le worker garde la configuration LOGGING ci-dessous (JSON) au lieu de la sienne.
 CELERY_WORKER_HIJACK_ROOT_LOGGER = False
+# Les résultats de tâche (stockés dans Redis) ne sont jamais relus par l'application et peuvent
+# contenir des données du dossier : conservation courte (1 h par défaut).
+CELERY_RESULT_EXPIRES = env.int("CELERY_RESULT_EXPIRES", default=3600)
 
 # --- Journaux ---------------------------------------------------------------
 # JSON sur la sortie standard (collectés par Docker, taille limitée dans
@@ -112,10 +115,15 @@ LOGGING = {
         "json": {"()": "config.journalisation.JsonFormatter"},
         "texte": {"format": "%(asctime)s %(levelname)s %(name)s %(message)s"},
     },
+    "filters": {
+        "donnees_personnelles": {"()": "config.journalisation.FiltreDonneesPersonnelles"},
+    },
     "handlers": {
         "console": {
             "class": "logging.StreamHandler",
             "formatter": "texte" if env("LOG_FORMAT", default="json") == "texte" else "json",
+            # Texte des exceptions retiré des messages celery.* et django.db.*.
+            "filters": ["donnees_personnelles"],
         }
     },
     "root": {"handlers": ["console"], "level": LOG_LEVEL},
@@ -123,5 +131,7 @@ LOGGING = {
         # « Task … succeeded in …: <résultat> » : le résultat d'une tâche peut contenir des
         # données du dossier. Seuls les échecs (WARNING et plus) sont écrits.
         "celery.app.trace": {"level": "WARNING"},
+        # Requêtes SQL et paramètres : jamais écrits, même avec LOG_LEVEL=DEBUG.
+        "django.db.backends": {"level": "INFO"},
     },
 }
