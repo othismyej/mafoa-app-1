@@ -455,8 +455,8 @@ des actions.
 
 ## Prérequis de production
 
-Le fichier `docs/deploiement.md` n'existe pas encore sur `main` : cette liste en tient lieu et
-devra y être reprise.
+Reprise dans la checklist « avant données réelles » de `docs/deploiement.md` (§11), qui fait
+référence :
 
 - [ ] **Journal d'audit, variante cible (KAN-31)** : la fonction d'anonymisation en
   `SECURITY DEFINER`, appartenant à un **rôle dédié** (propriétaire de la table du journal),

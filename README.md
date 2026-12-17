@@ -12,7 +12,8 @@ Le brief complet du projet est dans [`CLAUDE.md`](CLAUDE.md).
 | Élément | État |
 |---|---|
 | Projet Django 5.2, settings `dev` / `test` / `prod`, ruff, pytest | ✅ |
-| Docker compose : app, PostgreSQL 16 (+ pgvector), Redis, worker Celery | ✅ |
+| Docker compose : app, PostgreSQL 16 (+ pgvector), Redis, worker et beat Celery | ✅ |
+| Déploiement préparé (image `prod`, Caddy HTTPS, sauvegardes chiffrées, workflow GHCR + SSH inactif par défaut) — [`docs/deploiement.md`](docs/deploiement.md) (KAN-23) | ✅ (rien de déployé) |
 | Comptes : pas d'inscription publique, invitation par un admin, TOTP obligatoire, rôles `admin` et `direction` | ✅ |
 | Modèles du §4 (concours, postes, offres, candidats, candidatures, pièces, extractions, grilles, scores, anomalies, décisions, audit) + admin | ✅ |
 | `SiteSource` + `FixtureSource` (2 concours, 10 postes, 2 offres, 52 candidats, 200 pièces PDF fictives) | ✅ |
@@ -89,6 +90,12 @@ Dans un second terminal, le worker Celery :
 
 ```bash
 uv run celery -A config worker --loglevel=info
+```
+
+Et, pour les tâches planifiées, Celery beat (une seule instance) :
+
+```bash
+uv run celery -A config beat --loglevel=info
 ```
 
 ## Première connexion
@@ -417,7 +424,16 @@ uv run pytest
 ```
 
 La CI GitHub Actions (`.github/workflows/ci.yml`) exécute ruff, la vérification des migrations
-manquantes et pytest sur PostgreSQL 16.
+manquantes, `check --deploy` avec les réglages de production, pytest sur PostgreSQL 16, et
+construit l'image de production (sans la publier).
+
+## Déploiement (KAN-23)
+
+Production : image Docker cible `prod`, `docker-compose.prod.yml` (Caddy, web, worker, beat,
+Redis, PostgreSQL facultatif), sauvegardes chiffrées et déploiement automatisé depuis `main`
+(inactif tant que `DEPLOY_ENABLED` n'est pas défini). Tout est décrit dans
+[`docs/deploiement.md`](docs/deploiement.md), y compris la checklist « avant données
+réelles ». Endpoint de santé non authentifié : `/sante/` (`ok` ou 503 `indisponible`).
 
 ## Règles
 

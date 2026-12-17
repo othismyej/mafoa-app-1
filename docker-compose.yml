@@ -2,6 +2,7 @@
 x-app: &app
   build:
     context: .
+    target: dev                  # image de production : docker-compose.prod.yml (KAN-23)
     args:
       UV_SYNC_ARGS: "--frozen"   # inclut les dépendances de dev (pytest, ruff)
   env_file: .env
@@ -54,7 +55,8 @@ services:
     <<: *app
     command: celery -A config worker --loglevel=info
 
-  # Tâches périodiques (KAN-22 / KAN-31 : purge quotidienne et anonymisation du journal).
+  # Tâches périodiques (KAN-22 / KAN-31 : purge quotidienne et anonymisation du
+  # journal). Une seule instance.
   beat:
     <<: *app
     command: celery -A config beat --loglevel=info --schedule /tmp/celerybeat-schedule
