@@ -51,8 +51,10 @@ class Command(BaseCommand):
         )
         prefixe = "[SIMULATION] " if simulation else ""
         self.stdout.write(f"{prefixe}Purge des données des candidats :")
+        self.stdout.write(f"  lots : {rapport.lots}")
         for cle, valeur in rapport.compteurs.items():
             self.stdout.write(f"  {cle} : {valeur}")
+        self.stdout.write(f"  appels_ia_orphelins : {rapport.appels_ia_orphelins}")
         for cle, valeur in rapport.ignorees.items():
             self.stdout.write(f"  non purgées ({cle}) : {valeur}")
         if not sans_journal:

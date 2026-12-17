@@ -13,4 +13,11 @@ def purge_quotidienne() -> dict:
     contexte = {"origine": "tache_planifiee"}
     purge = purger_donnees_personnelles(contexte=contexte)
     journal = anonymiser_journal(contexte=contexte)
-    return {"purge": purge.compteurs, "journal": journal.metadata()}
+    return {
+        "purge": {
+            **purge.compteurs,
+            "lots": purge.lots,
+            "appels_ia_orphelins": purge.appels_ia_orphelins,
+        },
+        "journal": journal.metadata(),
+    }

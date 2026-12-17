@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-16 23:34+0000\n"
+"POT-Creation-Date: 2026-12-16 23:52+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -242,7 +242,7 @@ msgid "Pièce"
 msgstr ""
 
 #: apps/audit/filters.py:35 apps/recruitment/spontanee_views.py:27
-#: apps/recruitment/views.py:153 templates/conformite/droits_recherche.html:31
+#: apps/recruitment/views.py:153 templates/conformite/droits_recherche.html:32
 msgid "Candidat"
 msgstr ""
 
@@ -411,11 +411,11 @@ msgstr ""
 msgid "Le forçage exige un motif renforcé de %(n)s caractères minimum."
 msgstr ""
 
-#: apps/conformite/views.py:101
+#: apps/conformite/views.py:104
 msgid "Cochez la confirmation pour exporter les données."
 msgstr ""
 
-#: apps/conformite/views.py:137
+#: apps/conformite/views.py:140
 #, python-format
 msgid ""
 "Candidat n° %(id)s supprimé : %(n)s candidature(s) et toutes les données "
@@ -1318,7 +1318,7 @@ msgid "Email"
 msgstr ""
 
 #: apps/exports/candidatures.py:89 templates/conformite/droits_candidat.html:27
-#: templates/conformite/droits_recherche.html:33
+#: templates/conformite/droits_recherche.html:34
 #: templates/recruitment/candidature_detail.html:197
 msgid "Téléphone"
 msgstr ""
@@ -2031,7 +2031,7 @@ msgid "CV retiré du site"
 msgstr ""
 
 #: apps/recruitment/models.py:1020
-#: templates/conformite/droits_recherche.html:25
+#: templates/conformite/droits_recherche.html:26
 msgid "Résultats"
 msgstr ""
 
@@ -2872,12 +2872,12 @@ msgid "Identité"
 msgstr ""
 
 #: templates/conformite/droits_candidat.html:25
-#: templates/conformite/droits_recherche.html:34
+#: templates/conformite/droits_recherche.html:35
 msgid "Numéro"
 msgstr ""
 
 #: templates/conformite/droits_candidat.html:26
-#: templates/conformite/droits_recherche.html:32
+#: templates/conformite/droits_recherche.html:33
 #: templates/recruitment/candidature_detail.html:196
 msgid "Email"
 msgstr ""
@@ -2950,26 +2950,26 @@ msgid ""
 "sans le terme recherché."
 msgstr ""
 
-#: templates/conformite/droits_recherche.html:16
+#: templates/conformite/droits_recherche.html:17
 msgid "Nom, email, téléphone, CIN ou numéro de candidat"
 msgstr ""
 
-#: templates/conformite/droits_recherche.html:19
+#: templates/conformite/droits_recherche.html:20
 msgid "Rechercher"
 msgstr ""
 
-#: templates/conformite/droits_recherche.html:48
+#: templates/conformite/droits_recherche.html:49
 #, python-format
 msgid ""
 "Seuls les %(n)s premiers résultats sont affichés : précisez la recherche."
 msgstr ""
 
-#: templates/conformite/droits_recherche.html:50
+#: templates/conformite/droits_recherche.html:51
 #, python-format
 msgid "Saisissez au moins %(n)s caractères."
 msgstr ""
 
-#: templates/conformite/droits_recherche.html:50
+#: templates/conformite/droits_recherche.html:51
 msgid "Aucun candidat ne correspond à cette recherche."
 msgstr ""
 

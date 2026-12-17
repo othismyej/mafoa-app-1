@@ -284,8 +284,9 @@ CONSERVATION_CANDIDATS_JOURS = env.int("CONSERVATION_CANDIDATS_JOURS", default=7
 CONSERVATION_AUDIT_PII_JOURS = env.int("CONSERVATION_AUDIT_PII_JOURS", default=730)
 DELAI_RECOURS_JOURS = env.int("DELAI_RECOURS_JOURS", default=60)
 # Clé HMAC de la liste d'exclusion de la synchronisation (identifiants purgés, jamais en
-# clair). Vide : clé dérivée de DJANGO_SECRET_KEY. Ne pas la changer sans recalcul : les objets
-# déjà exclus seraient réimportés.
+# clair). Obligatoire en production (32 octets minimum, voir prod.py). Vide (développement et
+# tests) : clé dérivée de DJANGO_SECRET_KEY. Ne jamais la changer : les objets déjà exclus
+# seraient réimportés ; la synchronisation refuse de tourner si elle ne correspond plus.
 CONSERVATION_EXCLUSION_CLE = env("CONSERVATION_EXCLUSION_CLE", default="")
 
 # Détection des anomalies (KAN-42) : seuils et périmètre, voir docs/specs/KAN-42-anomalies.md.

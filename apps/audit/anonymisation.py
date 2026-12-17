@@ -14,19 +14,23 @@ toutefois des données personnelles, inventoriées dans ``docs/specs/KAN-22-31-c
 - libellé d'objet (``object_repr``) nominatif des anciennes entrées ou de l'administration ;
 - adresse IP des utilisateurs (``ip_address`` et filtre ``ip`` du journal).
 
-Cette procédure remplace ces valeurs par « [anonymisé] », tronque les adresses IP (/24 en IPv4,
-/48 en IPv6) et remplace le libellé d'un objet de dossier par un libellé neutre
-(« Candidature #42 »). Elle garde l'action, l'objet visé, l'horodatage et l'acteur ; elle ne
-supprime jamais d'entrée. Elle est la seule à pouvoir modifier une entrée : elle positionne la
-variable de session PostgreSQL ``mafoa.audit_anonymisation`` (locale à la transaction) que le
-trigger exige, puis la remet à ``off``. Chaque passage est lui-même journalisé
+Cette procédure remplace ces valeurs par « [anonymisé] » (chaque feuille, la structure JSON
+reste identique), tronque la colonne ``ip_address`` (/24 en IPv4, /48 en IPv6) et remplace le
+libellé d'un objet de dossier par le gabarit neutre ``<modèle> #<identifiant>``
+(« candidature #42 »). Elle garde l'action, l'objet visé, l'horodatage et l'acteur ; elle ne
+supprime jamais d'entrée. Elle positionne la variable de session PostgreSQL
+``mafoa.audit_anonymisation`` (locale à la transaction) que le trigger exige ; le trigger
+(migration 0008) n'accepte en outre qu'un **effacement monotone** : une session qui poserait
+la variable ne peut ni réécrire une valeur, ni ajouter ou retirer une clé, ni choisir une IP,
+un libellé ou une date d'anonymisation. Chaque passage est lui-même journalisé
 (``audit_anonymisation``) avec des compteurs, sans aucune donnée personnelle.
 """
 
 from __future__ import annotations
 
 import ipaddress
-from collections.abc import Iterable
+import json
+from collections.abc import Callable, Iterable
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -35,9 +39,10 @@ from typing import Any
 from django.conf import settings
 from django.contrib.contenttypes.models import ContentType
 from django.db import connection, transaction
-from django.db.models import Q, QuerySet
+from django.db.models import BooleanField, F, Q, QuerySet
+from django.db.models.expressions import RawSQL
+from django.db.models.functions import Coalesce, Now
 from django.utils import timezone
-from django.utils.text import capfirst
 
 from .models import AuditAction, JournalAudit
 
@@ -87,12 +92,33 @@ CLES_PERSONNELLES = frozenset(
         "nom_normalise",
         "cle_identite",
         "cin_normalise",
+        # Rapports de synchronisation : listes d'identifiants du site en clair (KAN-22, point 6).
+        "souhaits_ignores_detail",
+        "pieces_trop_volumineuses_detail",
     }
 )
-#: Clés portant une adresse IP : tronquées, jamais effacées (traçabilité du réseau).
+#: Clés ``*_detail`` des rapports de synchronisation (``SyncReport.audit_metadata``) qui ne
+#: sont pas effacées en bloc : leurs identifiants du site sont sous une clé ``source_id``
+#: (effacée) ou elles ne contiennent que des identifiants internes et des compteurs.
+#: ``tests/test_kan22_31_conservation.py`` échoue si une nouvelle clé ``*_detail`` de
+#: ``integrations/site_source/sync.py`` n'est classée ni ici ni dans ``CLES_PERSONNELLES``.
+DETAILS_SYNC_SOURCE_ID_SOUS_CLE = frozenset(
+    {"refusees_detail", "conflits_type_detail", "objets_refuses_detail", "absences_detail"}
+)
+DETAILS_SYNC_SANS_IDENTIFIANT_SITE = frozenset(
+    {
+        "empreintes_differentes_detail",  # identifiants internes de pièces
+        "cv_remplaces_detail",  # identifiants internes de pièces
+        "dossiers_modifies_source_detail",  # identifiants internes de candidatures
+        "disparitions_detail",  # compteurs par type d'objet
+    }
+)
+#: Clés portant une adresse IP dans les données JSON : effacées comme les autres (le trigger
+#: n'admet dans le JSON que l'effacement). La colonne ``ip_address`` est, elle, tronquée.
 CLES_IP = frozenset({"ip", "ip_address", "adresse_ip"})
 
-#: Types d'objets d'un dossier de candidat : leur libellé est remplacé par « <Type> #<id> ».
+#: Types d'objets d'un dossier de candidat : leur libellé est remplacé par le gabarit
+#: « <modèle> #<id> » (``django_content_type.model``), le seul que le trigger accepte.
 MODELES_DOSSIER = (
     ("recruitment", "candidat"),
     ("recruitment", "candidature"),
@@ -124,37 +150,51 @@ def _vide(valeur: Any) -> bool:
     return valeur is None or valeur == "" or valeur == [] or valeur == {}
 
 
-def masquer(valeur: Any, compteur: list[int] | None = None) -> Any:
-    """Copie de ``valeur`` où chaque clé personnelle non vide vaut « [anonymisé] » et chaque
-    clé d'IP est tronquée. ``compteur[0]`` compte les valeurs remplacées."""
+def _effacer(valeur: Any, compteur: list[int]) -> Any:
+    """Efface chaque feuille non vide d'une valeur personnelle en gardant sa structure (mêmes
+    clés, mêmes longueurs de listes) : seule forme admise par le trigger (migration 0008)."""
     if isinstance(valeur, dict):
-        resultat = {}
-        for cle, v in valeur.items():
-            if cle in CLES_PERSONNELLES and not _vide(v) and v != ANONYMISE:
-                resultat[cle] = ANONYMISE
-                if compteur is not None:
-                    compteur[0] += 1
-            elif cle in CLES_IP and isinstance(v, str) and v:
-                tronquee = tronquer_ip(v)
-                if tronquee != v and compteur is not None:
-                    compteur[0] += 1
-                resultat[cle] = tronquee if tronquee is not None else ANONYMISE
-            else:
-                resultat[cle] = masquer(v, compteur)
-        return resultat
+        return {cle: _effacer(v, compteur) for cle, v in valeur.items()}
+    if isinstance(valeur, list):
+        return [_effacer(v, compteur) for v in valeur]
+    if valeur is None or valeur == "" or valeur == ANONYMISE:
+        return valeur
+    compteur[0] += 1
+    return ANONYMISE
+
+
+def masquer(valeur: Any, compteur: list[int] | None = None) -> Any:
+    """Copie de ``valeur`` où chaque feuille non vide sous une clé personnelle ou d'adresse IP
+    vaut « [anonymisé] ». ``compteur[0]`` compte les valeurs remplacées."""
+    compteur = compteur if compteur is not None else [0]
+    if isinstance(valeur, dict):
+        return {
+            cle: (
+                _effacer(v, compteur)
+                if cle in CLES_PERSONNELLES or cle in CLES_IP
+                else masquer(v, compteur)
+            )
+            for cle, v in valeur.items()
+        }
     if isinstance(valeur, list):
         return [masquer(v, compteur) for v in valeur]
     return valeur
 
 
 def _types_dossier() -> dict[int, str]:
-    """Identifiant de type de contenu → libellé du modèle, pour les objets d'un dossier."""
+    """Identifiant de type de contenu → nom du modèle (``django_content_type.model``), pour les
+    objets d'un dossier."""
     resultat = {}
     for app_label, model in MODELES_DOSSIER:
         ct = ContentType.objects.filter(app_label=app_label, model=model).first()
-        if ct is not None and ct.model_class() is not None:
-            resultat[ct.pk] = capfirst(str(ct.model_class()._meta.verbose_name))
+        if ct is not None:
+            resultat[ct.pk] = ct.model
     return resultat
+
+
+def libelle_neutre(modele: str, object_id: str) -> str:
+    """Gabarit déterministe d'un libellé anonymisé, identique à celui du trigger (0008)."""
+    return f"{modele} #{object_id}"[:255]
 
 
 def valeurs_anonymisees(entree: JournalAudit, types_dossier: dict[int, str]) -> tuple[dict, int]:
@@ -172,23 +212,51 @@ def valeurs_anonymisees(entree: JournalAudit, types_dossier: dict[int, str]) -> 
     valeurs["ip_address"] = ip
     libelle = types_dossier.get(entree.content_type_id)
     if libelle is not None and entree.object_id:
-        neutre = f"{libelle} #{entree.object_id}"
+        neutre = libelle_neutre(libelle, entree.object_id)
         if entree.object_repr != neutre:
             compteur[0] += 1
-        valeurs["object_repr"] = neutre[:255]
+        valeurs["object_repr"] = neutre
     return valeurs, compteur[0]
 
 
 @contextmanager
 def _procedure_autorisee():
     """Ouvre la procédure : variable de session vérifiée par le trigger, locale à la
-    transaction, remise à ``off`` à la sortie (même en cas d'erreur)."""
+    transaction (ou au point de sauvegarde), remise à ``off`` à la sortie normale.
+
+    En cas d'erreur, aucune requête n'est envoyée (une transaction en échec la refuserait et
+    masquerait l'erreur d'origine) : l'annulation de la transaction ou du point de sauvegarde
+    rétablit d'elle-même la valeur précédente de la variable."""
     with transaction.atomic(), connection.cursor() as cursor:
         cursor.execute("SELECT set_config(%s, 'on', true)", [VARIABLE_SESSION])
-        try:
-            yield
-        finally:
-            cursor.execute("SELECT set_config(%s, 'off', true)", [VARIABLE_SESSION])
+        yield
+        cursor.execute("SELECT set_config(%s, 'off', true)", [VARIABLE_SESSION])
+
+
+def sources_variable_active(cursor) -> list[str]:
+    """Endroits où ``mafoa.audit_anonymisation`` est imposée hors de la procédure : session
+    (valeur ``on`` hors transaction : ``postgresql.conf``, ``PGOPTIONS``, rôle ou base),
+    paramètres de rôle ou de base (``ALTER ROLE / DATABASE ... SET``, quelle que soit la
+    valeur). Une liste vide est le seul état admis."""
+    sources = []
+    cursor.execute("SELECT current_setting(%s, true)", [VARIABLE_SESSION])
+    if (cursor.fetchone()[0] or "").strip().lower() == "on":
+        sources.append("session")
+    cursor.execute(
+        """
+        SELECT coalesce(r.rolname, '*'), coalesce(d.datname, '*')
+        FROM pg_db_role_setting s
+        LEFT JOIN pg_roles r ON r.oid = s.setrole
+        LEFT JOIN pg_database d ON d.oid = s.setdatabase
+        WHERE EXISTS (
+            SELECT 1 FROM unnest(s.setconfig) c WHERE lower(c) LIKE %s
+        )
+        ORDER BY 1, 2
+        """,
+        [f"{VARIABLE_SESSION}=%"],
+    )
+    sources += [f"rôle {role}, base {base}" for role, base in cursor.fetchall()]
+    return sources
 
 
 @dataclass
@@ -212,7 +280,7 @@ class RapportAnonymisation:
         }
 
 
-def _traiter(qs: QuerySet[JournalAudit], rapport: RapportAnonymisation, maintenant) -> None:
+def _traiter(qs: QuerySet[JournalAudit], rapport: RapportAnonymisation) -> None:
     types_dossier = _types_dossier()
     dernier = 0
     while True:
@@ -226,26 +294,27 @@ def _traiter(qs: QuerySet[JournalAudit], rapport: RapportAnonymisation, maintena
             rapport.valeurs_remplacees += remplacees
             rapport.anonymisees += 1
             if not rapport.simulation:
+                # Date fixée par la base (instant de la transaction), seule admise par le
+                # trigger ; une date déjà posée ne change plus.
                 JournalAudit.objects.filter(pk=entree.pk)._anonymiser(
-                    **valeurs, anonymise_le=maintenant
+                    **valeurs, anonymise_le=Coalesce(F("anonymise_le"), Now())
                 )
 
 
 def anonymiser_entrees(
-    qs: QuerySet[JournalAudit], *, simulation: bool = False, maintenant=None
+    qs: QuerySet[JournalAudit], *, simulation: bool = False
 ) -> RapportAnonymisation:
     """Anonymise les entrées de ``qs`` (procédure interne, sans entrée de journal propre).
 
     Utilisée par :func:`anonymiser_journal` et par la purge / le droit de suppression pour les
     entrées liées à un dossier supprimé ; l'appelant journalise le passage.
     """
-    maintenant = maintenant or timezone.now()
     rapport = RapportAnonymisation(simulation=simulation)
     if simulation:
-        _traiter(qs, rapport, maintenant)
+        _traiter(qs, rapport)
     else:
         with _procedure_autorisee():
-            _traiter(qs, rapport, maintenant)
+            _traiter(qs, rapport)
     return rapport
 
 
@@ -276,6 +345,39 @@ def entrees_du_dossier(
     return JournalAudit.objects.filter(filtre)
 
 
+def entrees_sync_citant(source_ids: Iterable[str]) -> QuerySet[JournalAudit]:
+    """Rapports de synchronisation dont une valeur, à toute profondeur, est l'un des
+    identifiants du site donnés (``*_detail`` : refus, conflits, souhaits ignorés, pièces trop
+    volumineuses, absences…). L'anonymisation efface alors tous les identifiants du site du
+    rapport (clés ``source_id`` et listes ``*_detail`` d'identifiants)."""
+    ids = sorted({str(s) for s in source_ids if s})
+    if not ids:
+        return JournalAudit.objects.none()
+    cite = RawSQL(
+        "jsonb_path_exists(metadata, '$.** ? (@ == $ids[*])', jsonb_build_object('ids', %s::jsonb))",
+        [json.dumps(ids)],
+        output_field=BooleanField(),
+    )
+    return JournalAudit.objects.filter(cite, action=AuditAction.SYNC)
+
+
+def entrees_recherche(predicat: Callable[[str], bool]) -> list[int]:
+    """Entrées dont le terme de recherche saisi (``metadata.recherche``), pas encore effacé,
+    satisfait ``predicat`` (correspondance avec l'identité d'un candidat supprimé)."""
+    qs = (
+        JournalAudit.objects.filter(metadata__has_key="recherche")
+        .exclude(metadata__recherche="")
+        .exclude(metadata__recherche=ANONYMISE)
+        .order_by()
+        .values_list("pk", "metadata__recherche")
+    )
+    return [
+        pk
+        for pk, terme in qs.iterator(chunk_size=2000)
+        if isinstance(terme, str) and predicat(terme)
+    ]
+
+
 def _modeles_recruitment():
     from apps.recruitment.models import Candidat, Candidature, Piece
 
@@ -297,11 +399,10 @@ def anonymiser_journal(
     """Anonymise les entrées plus anciennes que ``CONSERVATION_AUDIT_PII_JOURS`` et pas encore
     anonymisées, puis écrit une entrée ``audit_anonymisation`` (sauf en simulation : aucune
     écriture)."""
-    maintenant = timezone.now()
     limite = limite_conservation(reference)
     qs = JournalAudit.objects.filter(timestamp__lt=limite, anonymise_le__isnull=True)
     deja = JournalAudit.objects.filter(timestamp__lt=limite, anonymise_le__isnull=False).count()
-    rapport = anonymiser_entrees(qs, simulation=simulation, maintenant=maintenant)
+    rapport = anonymiser_entrees(qs, simulation=simulation)
     rapport.limite = limite
     rapport.deja_anonymisees = deja
     if not simulation:

@@ -14,7 +14,7 @@ Calculs déterministes, sans écriture :
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta
 
 from django.conf import settings
@@ -123,24 +123,19 @@ class Selection:
     candidatures: list[int]
     candidats: list[int]
     ignorees: dict[str, int]
+    candidat_par_candidature: dict[int, int] = field(default_factory=dict)
+    candidats_sans_candidature: list[int] = field(default_factory=list)
 
 
-def selection_a_purger(reference: datetime | None = None) -> Selection:
-    """Candidatures purgeables et candidats sans plus aucune candidature (règles 1 à 8).
-
-    Un candidat est supprimé quand toutes ses candidatures sont purgées ; un candidat sans
-    aucune candidature l'est quand son import date de plus que la durée de conservation."""
+def _evaluer(candidatures, reference: datetime) -> tuple[list[Candidature], dict[str, int]]:
+    """Candidatures purgeables parmi ``candidatures`` (requête) et compteurs des ignorées."""
     from apps.evaluation.models import Decision
-    from apps.recruitment.models import Candidat
 
-    reference = reference or timezone.now()
     duree = duree_conservation()
-    limite = reference - duree
-    # Condition nécessaire : la fin d'activité n'est jamais antérieure au dépôt.
     anciennes = list(
-        Candidature.objects.filter(date_candidature__lt=limite)
-        .select_related("poste_concours__concours", "offre", "details_spontanee")
-        .order_by("pk")
+        candidatures.select_related(
+            "poste_concours__concours", "offre", "details_spontanee"
+        ).order_by("pk")
     )
     decisions = dict(
         Decision.objects.filter(candidature__in=anciennes)
@@ -162,6 +157,33 @@ def selection_a_purger(reference: datetime | None = None) -> Selection:
             ignorees[EN_TRAITEMENT] += 1
             continue
         retenues.append(c)
+    return retenues, ignorees
+
+
+def purgeables(candidature_ids, reference: datetime) -> set[int]:
+    """Revalidation, dans la transaction de suppression et après verrouillage des lignes, des
+    candidatures sélectionnées : seules celles encore purgeables sont supprimées (une décision,
+    une clôture ou un traitement survenus depuis la sélection les retirent)."""
+    limite = reference - duree_conservation()
+    qs = Candidature.objects.filter(pk__in=list(candidature_ids), date_candidature__lt=limite)
+    retenues, _ = _evaluer(qs, reference)
+    return {c.pk for c in retenues}
+
+
+def selection_a_purger(reference: datetime | None = None) -> Selection:
+    """Candidatures purgeables et candidats sans plus aucune candidature (règles 1 à 8).
+
+    Un candidat est supprimé quand toutes ses candidatures sont purgées ; un candidat sans
+    aucune candidature l'est quand son import date de plus que la durée de conservation.
+    Sélection indicative : la suppression la revalide sous verrou (:func:`purgeables`)."""
+    from apps.recruitment.models import Candidat
+
+    reference = reference or timezone.now()
+    limite = reference - duree_conservation()
+    # Condition nécessaire : la fin d'activité n'est jamais antérieure au dépôt.
+    retenues, ignorees = _evaluer(
+        Candidature.objects.filter(date_candidature__lt=limite), reference
+    )
     ids = {c.pk for c in retenues}
     candidats_touches = {c.candidat_id for c in retenues}
     restantes = set(
@@ -171,9 +193,15 @@ def selection_a_purger(reference: datetime | None = None) -> Selection:
     )
     candidats = candidats_touches - restantes
     # Candidats sans aucune candidature (comptes importés du site sans dépôt).
-    candidats |= set(
+    orphelins = set(
         Candidat.objects.filter(candidatures__isnull=True, created_at__lt=limite).values_list(
             "pk", flat=True
         )
     )
-    return Selection(candidatures=sorted(ids), candidats=sorted(candidats), ignorees=ignorees)
+    return Selection(
+        candidatures=sorted(ids),
+        candidats=sorted(candidats | orphelins),
+        ignorees=ignorees,
+        candidat_par_candidature={c.pk: c.candidat_id for c in retenues},
+        candidats_sans_candidature=sorted(orphelins),
+    )

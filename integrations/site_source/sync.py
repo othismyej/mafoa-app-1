@@ -18,7 +18,13 @@ from django.utils import timezone
 
 from apps.audit.models import AuditAction
 from apps.audit.services import log
-from apps.conformite.exclusions import Exclusions, TypeObjet
+from apps.conformite.exclusions import (
+    CleExclusionIncoherente,
+    Exclusions,
+    TypeObjet,
+    verifier_cle,
+)
+from apps.conformite.verrous import verrouiller_sync_suppression
 from apps.evaluation.eligibility import referentiels
 from apps.recruitment.models import (
     Candidat,
@@ -133,13 +139,20 @@ class SyncReport:
     #: Identifiants (``source_id``) des candidatures marquées absentes ou réapparues.
     absences_detail: list[dict] = field(default_factory=list)
     #: KAN-22 : objets purgés ou supprimés (liste d'exclusion), jamais réimportés ; une
-    #: exclusion de candidat n'est levée que par une nouvelle candidature déposée après elle.
+    #: exclusion de candidat n'est levée que par une nouvelle candidature déposée après elle,
+    #: une fois cette candidature effectivement créée (sinon le candidat n'est pas gardé).
+    #: ``nouvelles_candidatures_en_attente`` : synchronisation incrémentale, nouvelle
+    #: candidature d'un candidat exclu dont le profil n'est pas dans le lot (rien n'est
+    #: importé ; la prochaine synchronisation complète la traitera).
     exclusions: dict[str, int] = field(
         default_factory=lambda: {
             "candidats": 0,
             "candidatures": 0,
             "candidatures_candidat_exclu": 0,
+            "nouvelles_candidatures_en_attente": 0,
             "levees": 0,
+            "levees_annulees": 0,
+            "detectees_a_la_reverification": 0,
         }
     )
     #: Identifiants bruts refusés (jamais journalisés : un identifiant invalide peut contenir
@@ -502,6 +515,13 @@ def sync_from_source(
             f"{herites} identifiant{pluriel} hérité{pluriel} non migré{pluriel} : appliquer les "
             "migrations avant de synchroniser."
         )
+    # KAN-22 : jamais en même temps qu'une purge ou un droit de suppression (verrou commun,
+    # libéré à la fin de la transaction), et jamais avec une clé d'exclusion changée.
+    verrouiller_sync_suppression()
+    try:
+        verifier_cle()
+    except CleExclusionIncoherente as exc:
+        raise SyncError(str(exc)) from exc
     seuil = disparitions_max_pourcent()
     now = timezone.now()
     report = SyncReport(
@@ -571,7 +591,9 @@ def sync_from_source(
     for c in _lister(source.list_candidats, since):
         if not _valide(report, identifiants.CANDIDAT, c):
             continue
-        if exclus.candidats.contient(c.source_id):
+        if exclus.candidats.contient(c.source_id) or exclus.reverifier(
+            report, exclus.candidats, c.source_id
+        ):
             # KAN-22 : candidat purgé ou supprimé, jamais réimporté (sauf nouvelle candidature).
             report.exclusions["candidats"] += 1
             exclus.dtos_candidats[c.source_id] = c
@@ -828,32 +850,63 @@ class _ExclusionsSync:
     candidats: Exclusions
     candidatures: Exclusions
     dtos_candidats: dict = field(default_factory=dict)
+    #: Candidats réimportés pour une nouvelle candidature : exclusion levée seulement si une
+    #: candidature est effectivement créée (:meth:`finaliser`).
+    levees_en_attente: dict = field(default_factory=dict)
+
+    def reverifier(self, report, exclusions: Exclusions, source_id) -> bool:
+        """Revérification en base juste avant l'import (exclusion ajoutée après le
+        chargement de l'index : impossible sous le verrou commun, contrôlé quand même)."""
+        if exclusions.en_base(source_id):
+            report.exclusions["detectees_a_la_reverification"] += 1
+            return True
+        return False
 
     def candidat_exclu(self, report, now, candidats, a, existantes) -> bool:
         """Vrai si la candidature ``a`` vise un candidat exclu et doit être ignorée.
 
-        Une **nouvelle** candidature déposée après l'exclusion lève celle du candidat (nouvelle
-        démarche de la personne) : le candidat est alors réimporté depuis la source."""
+        Une **nouvelle** candidature déposée après l'exclusion (nouvelle démarche de la
+        personne) fait réimporter le candidat depuis la source ; l'exclusion n'est levée
+        qu'une fois la candidature créée."""
         date_exclusion = self.candidats.date(a.candidat_source_id)
         if date_exclusion is None:
             return False
-        dto = self.dtos_candidats.get(a.candidat_source_id)
         nouvelle = (
             a.source_id not in existantes
             and a.date_candidature is not None
             and a.date_candidature > date_exclusion
         )
-        if not nouvelle or dto is None:
+        if not nouvelle:
             report.exclusions["candidatures_candidat_exclu"] += 1
             return True
-        self.candidats.lever(a.candidat_source_id)
+        if a.candidat_source_id in self.levees_en_attente:
+            return False
+        dto = self.dtos_candidats.get(a.candidat_source_id)
+        if dto is None:
+            # Synchronisation incrémentale : le profil du candidat exclu n'est pas dans le
+            # lot. Signalé ; la prochaine synchronisation complète importera la candidature.
+            report.exclusions["nouvelles_candidatures_en_attente"] += 1
+            return True
         data = asdict(dto)
         data.pop("source_id")
         candidats[a.candidat_source_id] = _upsert(
             Candidat, report, dto.source_id, now, **data, sexe="", region=""
         )
-        report.exclusions["levees"] += 1
+        self.levees_en_attente[a.candidat_source_id] = candidats[a.candidat_source_id]
         return False
+
+    def finaliser(self, report, candidats) -> None:
+        """Lève l'exclusion des candidats qui ont reçu une candidature ; retire ceux qui n'en
+        ont finalement aucune (candidature refusée) : ils restent exclus."""
+        for source_id, candidat in self.levees_en_attente.items():
+            if Candidature.objects.filter(candidat=candidat).exists():
+                self.candidats.lever(source_id)
+                report.exclusions["levees"] += 1
+            else:
+                Candidat.objects.filter(pk=candidat.pk, candidatures__isnull=True).delete()
+                candidats.pop(source_id, None)
+                report.exclusions["levees_annulees"] += 1
+        self.levees_en_attente.clear()
 
 
 def _sync_candidatures(
@@ -998,6 +1051,14 @@ def _sync_candidatures(
             and obj.empreinte_source != empreinte
         )
         avant_donnees = obj.donnees_declarees if modifiee else None
+        if (
+            created
+            and exclus is not None
+            and exclus.reverifier(report, exclus.candidatures, a.source_id)
+        ):
+            # KAN-22 : revérification en base juste avant la création.
+            report.exclusions["candidatures"] += 1
+            continue
         if created:
             obj = Candidature(source_id=a.source_id, type=type_, poste_concours=poste, offre=offre)
         elif (obj.type, obj.poste_concours_id, obj.offre_id) != (
@@ -1066,6 +1127,8 @@ def _sync_candidatures(
             # Règle 12 : souhaits ignorés pour une candidature qui n'est pas spontanée.
             report.souhaits_ignores.append(a.source_id)
         result[a.source_id] = obj
+    if exclus is not None:
+        exclus.finaliser(report, candidats)
     return result
 
 

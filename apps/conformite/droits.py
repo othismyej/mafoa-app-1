@@ -11,12 +11,12 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from django.core.serializers.json import DjangoJSONEncoder
+from django.db import transaction
 from django.db.models import Q
 from django.forms.models import model_to_dict
 from django.utils import timezone
 
 from ai.models import AppelIA
-from ai.pseudonymize import Pseudonymizer
 from apps.adequation.models import AnalyseAdequation
 from apps.audit.models import AuditAction
 from apps.audit.services import log
@@ -38,8 +38,10 @@ from apps.recruitment.normalization import (
 )
 
 from . import conservation
+from .masquage import masquer_motif
 from .models import ExclusionSynchronisation
 from .purge import supprimer_dossiers
+from .verrous import verrouiller_sync_suppression
 
 #: Taille minimale d'une recherche et nombre maximal de résultats.
 RECHERCHE_MIN = 2
@@ -312,17 +314,6 @@ def blocages_suppression(candidat: Candidat, reference: datetime | None = None) 
     return blocages
 
 
-def masquer_motif(motif: str, candidat: Candidat) -> str:
-    """Motif sans nom, email, téléphone ni CIN du candidat (ni d'autre email, téléphone ou CIN
-    reconnus) : ``[NOM_1]``, ``[EMAIL_1]``… (règle 28)."""
-    valeurs = {
-        "CIN": [candidat.cin] if candidat.cin else [],
-        "TEL": [candidat.telephone] if candidat.telephone else [],
-        "EMAIL": [candidat.email] if candidat.email else [],
-    }
-    return Pseudonymizer().pseudonymize(motif, candidat.mots_du_nom, valeurs)
-
-
 @dataclass
 class ResultatDroitSuppression:
     candidat_id: int
@@ -348,55 +339,64 @@ def supprimer_candidat(
         raise SuppressionRefusee(f"Le motif est obligatoire ({MOTIF_MIN} caractères minimum).")
     if len(motif) > MOTIF_MAX or len(motif_forcage) > MOTIF_MAX:
         raise SuppressionRefusee(f"Le motif ne doit pas dépasser {MOTIF_MAX} caractères.")
-    blocages = blocages_suppression(candidat, reference)
-    codes = sorted({b.code for b in blocages})
-    if blocages:
-        if not forcer:
-            raise SuppressionRefusee(
-                "Suppression refusée : "
-                + " ; ".join(LIBELLES_BLOCAGES[c] for c in codes)
-                + ". Un administrateur peut la forcer avec un motif renforcé.",
-                codes,
-            )
-        non_forcables = [c for c in codes if c not in BLOCAGES_FORCABLES]
-        if non_forcables:
-            raise SuppressionRefusee(
-                "Suppression impossible pour l’instant : "
-                + " ; ".join(LIBELLES_BLOCAGES[c] for c in non_forcables)
-                + ". Réessayez quand le traitement sera terminé.",
-                codes,
-            )
-        if len(motif_forcage) < MOTIF_FORCAGE_MIN:
-            raise SuppressionRefusee(
-                "Le forçage exige un motif renforcé "
-                f"({MOTIF_FORCAGE_MIN} caractères minimum) : base légale, demande reçue, "
-                "accord du client concerné…",
-                codes,
-            )
-    force = bool(blocages) and forcer
-    candidat_id = candidat.pk
-    motif_journal = masquer_motif(motif, candidat)
-    forcage_journal = masquer_motif(motif_forcage, candidat) if force else ""
-    resultat = supprimer_dossiers(
-        [], [candidat_id], motif_exclusion=ExclusionSynchronisation.Motif.SUPPRESSION
-    )
-    metadata = {
-        "operation": "droit_suppression",
-        "candidat_id": candidat_id,
-        "motif": motif_journal,
-        "force": force,
-        "blocages": codes,
-        **resultat.metadata(),
-    }
-    if force:
-        metadata["motif_forcage"] = forcage_journal
-    log(
-        AuditAction.DROIT_SUPPRESSION,
-        actor=acteur,
-        request=request,
-        object_repr=f"Candidat #{candidat_id}",
-        metadata=metadata,
-    )
+    with transaction.atomic():
+        # Verrou commun avec la synchronisation et verrou de la ligne : les blocages sont
+        # évalués sur les candidatures telles qu'elles seront supprimées (aucun import ne
+        # peut s'intercaler entre le contrôle et la suppression).
+        verrouiller_sync_suppression()
+        candidat = Candidat.objects.select_for_update().get(pk=candidat.pk)
+        blocages = blocages_suppression(candidat, reference)
+        codes = sorted({b.code for b in blocages})
+        if blocages:
+            if not forcer:
+                raise SuppressionRefusee(
+                    "Suppression refusée : "
+                    + " ; ".join(LIBELLES_BLOCAGES[c] for c in codes)
+                    + ". Un administrateur peut la forcer avec un motif renforcé.",
+                    codes,
+                )
+            non_forcables = [c for c in codes if c not in BLOCAGES_FORCABLES]
+            if non_forcables:
+                raise SuppressionRefusee(
+                    "Suppression impossible pour l’instant : "
+                    + " ; ".join(LIBELLES_BLOCAGES[c] for c in non_forcables)
+                    + ". Réessayez quand le traitement sera terminé.",
+                    codes,
+                )
+            if len(motif_forcage) < MOTIF_FORCAGE_MIN:
+                raise SuppressionRefusee(
+                    "Le forçage exige un motif renforcé "
+                    f"({MOTIF_FORCAGE_MIN} caractères minimum) : base légale, demande reçue, "
+                    "accord du client concerné…",
+                    codes,
+                )
+        force = bool(blocages) and forcer
+        candidat_id = candidat.pk
+        motif_journal = masquer_motif(motif, candidat)
+        forcage_journal = masquer_motif(motif_forcage, candidat) if force else ""
+        resultat = supprimer_dossiers(
+            [],
+            [candidat_id],
+            motif_exclusion=ExclusionSynchronisation.Motif.SUPPRESSION,
+            toutes_candidatures=True,
+        )
+        metadata = {
+            "operation": "droit_suppression",
+            "candidat_id": candidat_id,
+            "motif": motif_journal,
+            "force": force,
+            "blocages": codes,
+            **resultat.metadata(),
+        }
+        if force:
+            metadata["motif_forcage"] = forcage_journal
+        log(
+            AuditAction.DROIT_SUPPRESSION,
+            actor=acteur,
+            request=request,
+            object_repr=f"Candidat #{candidat_id}",
+            metadata=metadata,
+        )
     return ResultatDroitSuppression(
         candidat_id=candidat_id, compteurs=resultat.metadata(), force=force, blocages=codes
     )

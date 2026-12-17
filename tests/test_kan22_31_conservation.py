@@ -32,7 +32,7 @@ from apps.audit.models import AppendOnlyError, AuditAction, JournalAudit
 from apps.audit.services import log
 from apps.conformite import checks as conformite_checks
 from apps.conformite import droits, exclusions, purge
-from apps.conformite.models import ExclusionSynchronisation
+from apps.conformite.models import ExclusionSynchronisation, VersionCleExclusion
 from apps.conformite.tasks import purge_quotidienne
 from apps.documents.models import Extraction
 from apps.evaluation.models import (
@@ -502,11 +502,17 @@ def test_ca9_commande_exige_un_admin_actif(org, dir1):
     assert not JournalAudit.objects.filter(action=AuditAction.PURGE).exists()
 
 
+def recapitulatif_purge():
+    return JournalAudit.objects.filter(
+        action=AuditAction.PURGE, metadata__operation="purge_conservation"
+    ).latest("pk")
+
+
 def test_ca9_commande_journalise_des_compteurs(org, admin1):
     _, poste = creer_concours(org, cloture=date.today() - timedelta(days=1000))
     candidature_concours(creer_candidat(), poste, depot=maintenant() - timedelta(days=1100))
     call_command("purger_donnees_personnelles", "--acteur", admin1.email, stdout=StringIO())
-    entree = JournalAudit.objects.get(action=AuditAction.PURGE)
+    entree = recapitulatif_purge()
     assert entree.actor == admin1
     assert entree.metadata["candidatures"] == 1 and entree.metadata["candidats"] == 1
     assert entree.metadata["simulation"] is False
@@ -523,7 +529,7 @@ def test_ca10_tache_quotidienne_planifiee(org):
     candidature_concours(creer_candidat(), poste, depot=maintenant() - timedelta(days=1100))
     resultat = purge_quotidienne.delay().get()
     assert resultat["purge"]["candidatures"] == 1
-    entree = JournalAudit.objects.get(action=AuditAction.PURGE)
+    entree = recapitulatif_purge()
     assert entree.actor is None and entree.actor_repr == "purge automatique"
     assert json.dumps(resultat)  # sérialisable, compteurs seulement
 
@@ -538,11 +544,17 @@ def test_ca11_exclusion_par_hmac_seulement(settings):
     e = ExclusionSynchronisation.objects.get()
     assert "CA-identifiant-fictif" not in e.empreinte and len(e.empreinte) == 64
     assert e.empreinte == exclusions.empreinte("candidature", "CA-identifiant-fictif")
-    settings.CONSERVATION_EXCLUSION_CLE = "cle-dediee-de-test"
-    assert e.empreinte != exclusions.empreinte("candidature", "CA-identifiant-fictif")
     # Idempotent.
-    settings.CONSERVATION_EXCLUSION_CLE = ""
     assert exclusions.exclure("candidature", ["CA-identifiant-fictif", ""], "purge") == 0
+    # Version de la clé enregistrée avec la première exclusion (HMAC d'une constante).
+    version = VersionCleExclusion.objects.get()
+    assert version.empreinte_version == exclusions.version_cle()
+    assert dj_settings.CONSERVATION_EXCLUSION_CLE not in version.empreinte_version
+    # Une autre clé donne d'autres empreintes : refusée tant que la liste existe.
+    settings.CONSERVATION_EXCLUSION_CLE = "une-autre-cle-dediee-de-test-000000000000"
+    assert e.empreinte != exclusions.empreinte("candidature", "CA-identifiant-fictif")
+    with pytest.raises(exclusions.CleExclusionIncoherente, match="Rétablir la clé"):
+        exclusions.exclure("candidature", ["CA-autre"], "purge")
 
 
 @pytest.fixture
@@ -567,7 +579,9 @@ def test_ca12_synchronisation_ne_reimporte_pas_un_dossier_supprime(synchronise, 
     sources = list(candidat.candidatures.values_list("source_id", flat=True))
     candidat_source = candidat.source_id
     nb_candidatures = Candidature.objects.count()
-    purge.supprimer_dossiers([], [candidat.pk], motif_exclusion="suppression")
+    purge.supprimer_dossiers(
+        [], [candidat.pk], motif_exclusion="suppression", toutes_candidatures=True
+    )
     assert Candidature.objects.count() == nb_candidatures - len(sources)
     rapport = sync_from_source(synchronise, compute_hashes=False)
     assert not Candidat.objects.filter(source_id=candidat_source).exists()
@@ -620,7 +634,9 @@ def test_ca13_nouvelle_candidature_posterieure_leve_l_exclusion_du_candidat(sync
     anciennes = list(candidat.candidatures.values_list("source_id", flat=True))
     postes_pris = set(candidat.candidatures.values_list("poste_concours__source_id", flat=True))
     poste = PosteConcours.objects.exclude(source_id__in=postes_pris).exclude(source_id="").first()
-    purge.supprimer_dossiers([], [candidat.pk], motif_exclusion="suppression")
+    purge.supprimer_dossiers(
+        [], [candidat.pk], motif_exclusion="suppression", toutes_candidatures=True
+    )
     source = SourceAvecNouvelleCandidature(
         seed=1234, candidat_source_id=candidat_source, poste_source_id=poste.source_id
     )
@@ -658,7 +674,7 @@ def test_ca14_recherche_sans_journaliser_le_terme(client, admin1, dossier_sponta
     candidat, _ = dossier_spontane
     client.force_login(admin1)
     for q in ("testkan", EMAIL.upper(), CIN.lower(), "06 12 34 56 78"):
-        response = client.get(reverse("conformite:droits_recherche"), {"q": q})
+        response = client.post(reverse("conformite:droits_recherche"), {"q": q})
         assert response.status_code == 200
         assert reverse("conformite:droits_candidat", args=[candidat.pk]).encode() in (
             response.content
@@ -667,6 +683,25 @@ def test_ca14_recherche_sans_journaliser_le_terme(client, admin1, dossier_sponta
     assert entrees.count() == 4
     assert all(e.metadata["nb_resultats"] == 1 for e in entrees)
     assert_sans_donnee_personnelle(entrees)
+
+
+def test_ca14_recherche_en_post_avec_csrf_terme_jamais_dans_l_url(admin1, dossier_spontane):
+    """Relecture, point 9 : formulaire POST avec jeton CSRF ; un ``?q=`` en GET est ignoré."""
+    from django.test import Client
+
+    candidat, _ = dossier_spontane
+    client = Client(enforce_csrf_checks=True)
+    client.force_login(admin1)
+    url = reverse("conformite:droits_recherche")
+    page = client.get(url, {"q": "testkan"})
+    assert page.status_code == 200
+    assert b'method="post"' in page.content and b"csrfmiddlewaretoken" in page.content
+    lien = reverse("conformite:droits_candidat", args=[candidat.pk]).encode()
+    assert lien not in page.content  # le terme passé dans l'URL n'est pas recherché
+    assert client.post(url, {"q": "testkan"}).status_code == 403  # sans jeton CSRF
+    jeton = page.cookies["csrftoken"].value
+    reponse = client.post(url, {"q": "testkan", "csrfmiddlewaretoken": jeton})
+    assert reponse.status_code == 200 and lien in reponse.content
 
 
 def test_ca14_fiche_journalisee(client, admin1, dossier_spontane):
@@ -719,6 +754,7 @@ def test_ca14_export_json_complet_et_journalise(client, admin1, dossier_spontane
 
 URLS_DROITS = [
     ("get", "conformite:droits_recherche", False),
+    ("post", "conformite:droits_recherche", False),
     ("get", "conformite:droits_candidat", True),
     ("post", "conformite:droits_export", True),
     ("post", "conformite:droits_suppression", True),
@@ -1024,13 +1060,15 @@ def test_ca19_anonymisation_par_anciennete(admin1):
     assert e2.before == {"email": "[anonymisé]", "telephone": "[anonymisé]"}
     assert e2.after == {"email": "[anonymisé]", "telephone": ""}
     assert e2.ip_address == "2001:db8:abcd::"
-    assert e2.object_repr == f"Candidat #{candidat.pk}" and e2.content_type == ct
+    assert e2.object_repr == f"candidat #{candidat.pk}" and e2.content_type == ct
     assert e2.object_id == str(candidat.pk)
     e3.refresh_from_db()
     assert e3.metadata == {"identifiant": "[anonymisé]"}
     e4.refresh_from_db()
     assert e4.metadata["refusees_detail"] == [{"source_id": "[anonymisé]", "motif": "[anonymisé]"}]
-    assert e4.metadata["filtres"] == {"ip": "203.0.113.0"}
+    # Dans le JSON, une IP est effacée (seul effacement admis par le trigger) ; la colonne
+    # ip_address est, elle, tronquée.
+    assert e4.metadata["filtres"] == {"ip": "[anonymisé]"}
     assert e4.metadata["motif_forcage"] == "[anonymisé]"
     passage = JournalAudit.objects.get(action=AuditAction.AUDIT_ANONYMISATION)
     assert passage.metadata["anonymisees"] == 4 and passage.anonymise_le is None
@@ -1096,7 +1134,7 @@ def test_ca20_entrees_du_dossier_anonymisees_a_la_purge(org, admin1):
     purge.supprimer_dossiers([c.pk], [c.candidat_id], motif_exclusion="purge")
     entree = JournalAudit.objects.get(action=AuditAction.DECISION, metadata__candidature_id=c.pk)
     assert entree.metadata["motif"] == "[anonymisé]"
-    assert entree.object_repr == f"Candidature #{c.pk}" and entree.action == AuditAction.DECISION
+    assert entree.object_repr == f"candidature #{c.pk}" and entree.action == AuditAction.DECISION
     temoin.refresh_from_db()
     assert temoin.metadata["motif"] == "Motif de l'autre dossier" and temoin.anonymise_le is None
 
@@ -1107,7 +1145,7 @@ def test_ca21_aucune_donnee_personnelle_dans_les_entrees_creees(client, admin1, 
     dossier_complet(c, admin1, poste)
     debut = JournalAudit.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
     client.force_login(admin1)
-    client.get(reverse("conformite:droits_recherche"), {"q": "Testkan"})
+    client.post(reverse("conformite:droits_recherche"), {"q": "Testkan"})
     client.get(reverse("conformite:droits_candidat", args=[c.candidat_id]))
     call_command("purger_donnees_personnelles", "--acteur", admin1.email, stdout=StringIO())
     nouvelles = JournalAudit.objects.filter(pk__gt=debut)
@@ -1166,9 +1204,37 @@ def test_ca22_migrations_aller_retour():
         cursor.execute("SELECT set_config('mafoa.audit_anonymisation', 'on', true)")
         cursor.execute("UPDATE audit_journalaudit SET metadata = '{}'::jsonb")
     executor = MigrationExecutor(connection)
-    executor.migrate([("audit", "0007_kan31_anonymisation"), ("conformite", "0001_initial")])
+    executor.migrate(executor.loader.graph.leaf_nodes())
     assert "mafoa.audit_anonymisation" in _fonction_trigger()
+    assert "audit_jsonb_effacement_valide" in _fonction_trigger()
     assert "conformite_exclusionsynchronisation" in _tables()
+    assert "conformite_versioncleexclusion" in _tables()
+
+
+def _existe(sql: str) -> bool:
+    with connection.cursor() as cursor:
+        cursor.execute(sql)
+        return cursor.fetchone()[0]
+
+
+SQL_TRIGGER_TRUNCATE = (
+    "SELECT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'audit_journalaudit_no_truncate')"
+)
+SQL_FONCTION_JSON = (
+    "SELECT EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'audit_jsonb_effacement_valide')"
+)
+
+
+def test_ca22_migration_0008_aller_retour():
+    assert _existe(SQL_TRIGGER_TRUNCATE) and _existe(SQL_FONCTION_JSON)
+    executor = MigrationExecutor(connection)
+    executor.migrate([("audit", "0007_kan31_anonymisation"), ("conformite", "0001_initial")])
+    assert not _existe(SQL_TRIGGER_TRUNCATE) and not _existe(SQL_FONCTION_JSON)
+    assert "audit_jsonb_effacement_valide" not in _fonction_trigger()
+    assert "conformite_versioncleexclusion" not in _tables()
+    executor = MigrationExecutor(connection)
+    executor.migrate(executor.loader.graph.leaf_nodes())
+    assert _existe(SQL_TRIGGER_TRUNCATE) and _existe(SQL_FONCTION_JSON)
 
 
 # --------------------------------------------------------------------------------------
@@ -1180,3 +1246,566 @@ def test_ca23_dossier_de_transfert_present():
     texte = (Path(dj_settings.BASE_DIR) / "docs/conformite/transfert-hors-maroc.md").read_text()
     for attendu in ("Francfort", "API Claude", "pseudonymisation", "à confirmer", "CNDP"):
         assert attendu.casefold() in texte.casefold(), attendu
+
+
+# --------------------------------------------------------------------------------------
+# Relecture conformité — trigger d'effacement monotone (CA18, points 1, 10 et 15)
+# --------------------------------------------------------------------------------------
+
+
+def _entree_a_effacer(admin1):
+    candidat = creer_candidat()
+    return log(
+        AuditAction.UPDATE,
+        actor=admin1,
+        obj=candidat,
+        request=_Requete(IP4),
+        object_repr=f"Fiche de {NOM}",
+        before={"email": EMAIL, "liste": [TEL, "garde"]},
+        after={"email": "nouveau@exemple.test"},
+        metadata={"motif": f"Motif sur {NOM}", "page": 2, "deja": "[anonymisé]"},
+    )
+
+
+def _update_avec_variable(sql: str, params=None) -> None:
+    with transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute("SELECT set_config('mafoa.audit_anonymisation', 'on', true)")
+        cursor.execute(sql, params)
+
+
+REECRITURES_REFUSEES = [
+    # Réécriture d'une valeur (au lieu d'un effacement).
+    """UPDATE audit_journalaudit SET metadata = '{"motif": "autre", "page": 2,
+       "deja": "[anonymisé]"}'::jsonb""",
+    """UPDATE audit_journalaudit SET metadata = '{"motif":"autre"}'::jsonb""",
+    'UPDATE audit_journalaudit SET after = \'{"email": "autre@exemple.test"}\'::jsonb',
+    # Valeur non personnelle changée en autre chose que « [anonymisé] ».
+    "UPDATE audit_journalaudit SET metadata = jsonb_set(metadata, '{page}', '3')",
+    # Clé ajoutée ou retirée ; longueur de liste changée.
+    'UPDATE audit_journalaudit SET metadata = metadata || \'{"ajout": "[anonymisé]"}\'',
+    "UPDATE audit_journalaudit SET metadata = metadata - 'page'",
+    'UPDATE audit_journalaudit SET before = \'{"email": "[anonymisé]", "liste": []}\'::jsonb',
+    # Conteneur remplacé par une feuille.
+    "UPDATE audit_journalaudit SET before = jsonb_set(before, '{liste}', '\"[anonymisé]\"')",
+    # Ré-anonymisation d'une valeur déjà effacée.
+    "UPDATE audit_journalaudit SET metadata = jsonb_set(metadata, '{deja}', '\"autre\"')",
+    "UPDATE audit_journalaudit SET metadata = jsonb_set(metadata, '{deja}', '\"\"')",
+    # IP arbitraire, IP d'un autre réseau, troncature au mauvais préfixe.
+    "UPDATE audit_journalaudit SET ip_address = '198.51.100.7'",
+    "UPDATE audit_journalaudit SET ip_address = '203.0.113.58'",
+    "UPDATE audit_journalaudit SET ip_address = '203.0.0.0'",
+    # Libellé arbitraire.
+    "UPDATE audit_journalaudit SET object_repr = 'Autre personne'",
+    "UPDATE audit_journalaudit SET object_repr = 'Candidat #1'",
+    # Date d'anonymisation ancienne ou future.
+    "UPDATE audit_journalaudit SET anonymise_le = '2020-01-01T00:00:00Z'",
+    "UPDATE audit_journalaudit SET anonymise_le = now() + interval '1 day'",
+]
+
+
+@pytest.mark.parametrize("sql", REECRITURES_REFUSEES)
+def test_ca18_reecriture_arbitraire_refusee_meme_avec_la_variable(admin1, sql):
+    entree = _entree_a_effacer(admin1)
+    avant = JournalAudit.objects.filter(pk=entree.pk).values().get()
+    with pytest.raises(DatabaseError, match="effacement"):
+        _update_avec_variable(sql.replace("\n", " ") + f" WHERE id = {entree.pk}")
+    assert JournalAudit.objects.filter(pk=entree.pk).values().get() == avant
+
+
+def test_ca18_effacement_monotone_accepte_puis_fige(admin1):
+    entree = _entree_a_effacer(admin1)
+    _update_avec_variable(
+        """
+        UPDATE audit_journalaudit SET
+            metadata = jsonb_set(metadata, '{motif}', '"[anonymisé]"'),
+            before = '{"email": "[anonymisé]", "liste": ["[anonymisé]", "garde"]}'::jsonb,
+            ip_address = '203.0.113.0',
+            object_repr = 'candidat #' || object_id,
+            anonymise_le = now()
+        WHERE id = %s
+        """,
+        [entree.pk],
+    )
+    entree.refresh_from_db()
+    assert entree.metadata["motif"] == "[anonymisé]" and entree.metadata["page"] == 2
+    assert entree.ip_address == "203.0.113.0" and entree.anonymise_le is not None
+    assert entree.object_repr == f"candidat #{entree.object_id}"
+    # Une fois posée, la date ne change plus ; l'IP peut encore être vidée (effacement).
+    with pytest.raises(DatabaseError, match="effacement"):
+        _update_avec_variable(
+            "UPDATE audit_journalaudit SET anonymise_le = anonymise_le + interval '1 second' "
+            "WHERE id = %s",
+            [entree.pk],
+        )
+    _update_avec_variable(
+        "UPDATE audit_journalaudit SET ip_address = NULL, "
+        'after = \'{"email": "[anonymisé]"}\'::jsonb WHERE id = %s',
+        [entree.pk],
+    )
+    entree.refresh_from_db()
+    assert entree.ip_address is None and entree.after == {"email": "[anonymisé]"}
+
+
+def test_ca18_procedure_python_conforme_au_trigger(admin1):
+    """La procédure applicative ne produit que des effacements admis (IPv4 et IPv6, listes,
+    dictionnaires imbriqués, libellé neutre)."""
+    entree = _entree_a_effacer(admin1)
+    autre = log(
+        AuditAction.SYNC,
+        request=_Requete(IP6),
+        metadata={
+            "souhaits_ignores_detail": ["CA-1", "CA-2"],
+            "refusees_detail": [{"source_id": "CA-3", "motif": "doublon_poste"}],
+            "donnees_declarees": {"diplome": {"intitule": "Master", "annee": 2015}},
+            "compte": 3,
+        },
+    )
+    rapport = anonymisation.anonymiser_entrees(JournalAudit.objects.all())
+    assert rapport.anonymisees == 2
+    autre.refresh_from_db()
+    assert autre.metadata == {
+        "souhaits_ignores_detail": ["[anonymisé]", "[anonymisé]"],
+        "refusees_detail": [{"source_id": "[anonymisé]", "motif": "[anonymisé]"}],
+        "donnees_declarees": {"diplome": {"intitule": "[anonymisé]", "annee": "[anonymisé]"}},
+        "compte": 3,
+    }
+    assert autre.ip_address == "2001:db8:abcd::"
+    entree.refresh_from_db()
+    # « liste » n'est pas une clé personnelle : inchangée.
+    assert entree.before == {"email": "[anonymisé]", "liste": [TEL, "garde"]}
+    # Second passage : rien ne change (date d'anonymisation figée).
+    date_avant = entree.anonymise_le
+    anonymisation.anonymiser_entrees(JournalAudit.objects.all())
+    entree.refresh_from_db()
+    assert entree.anonymise_le == date_avant
+
+
+def test_ca18_truncate_refuse_hors_base_de_test():
+    assert _existe(SQL_TRIGGER_TRUNCATE)
+    source = _fonction_trigger()
+    assert "TRUNCATE interdit" in source and "test\\_%" in source
+
+
+def test_ca18_procedure_en_echec_ne_masque_pas_l_erreur():
+    """Point 10 : en cas d'erreur, aucune requête « off » n'est envoyée dans une transaction
+    en échec ; l'annulation rétablit la variable."""
+    from django.db import DataError
+
+    with (
+        pytest.raises(DataError, match="division by zero"),
+        anonymisation._procedure_autorisee(),
+        connection.cursor() as cursor,
+    ):
+        cursor.execute("SELECT 1 / 0")
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT current_setting('mafoa.audit_anonymisation', true)")
+        assert cursor.fetchone()[0] in (None, "", "off")
+
+
+def test_ca18_controle_systeme_refuse_la_variable_hors_procedure():
+    from django.core.exceptions import ImproperlyConfigured
+
+    assert conformite_checks.check_variable_anonymisation(databases=["default"]) == []
+    with transaction.atomic():
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT set_config('mafoa.audit_anonymisation', 'on', false)")
+        erreurs = conformite_checks.check_variable_anonymisation(databases=["default"])
+        assert [e.id for e in erreurs] == ["conformite.E010"] and "session" in erreurs[0].msg
+        with pytest.raises(ImproperlyConfigured, match="hors de la procédure"):
+            conformite_checks.refuser_variable_a_la_connexion(None, connection)
+        transaction.set_rollback(True)
+    assert conformite_checks.check_variable_anonymisation(databases=["default"]) == []
+
+
+# --------------------------------------------------------------------------------------
+# Relecture conformité — purge revalidée sous verrou, lots, orphelins (points 2, 7, 8, 11)
+# --------------------------------------------------------------------------------------
+
+
+def _dossier_purgeable(org, nom=NOM, email=EMAIL, cin=CIN, tel=TEL):
+    _, poste = creer_concours(org, cloture=date.today() - timedelta(days=1000))
+    candidat = creer_candidat(nom=nom, email=email, cin=cin, tel=tel)
+    return candidature_concours(candidat, poste, depot=maintenant() - timedelta(days=1100))
+
+
+def test_point2_candidature_importee_entre_selection_et_suppression_conservee(
+    org, admin1, monkeypatch
+):
+    ancienne = _dossier_purgeable(org)
+    ancienne.source_id = "CA-ancienne"
+    ancienne.save(update_fields=["source_id"])
+    candidat = ancienne.candidat
+    candidat.source_id = "U-1"
+    candidat.save(update_fields=["source_id"])
+    _, poste = creer_concours(org, statut=Concours.Statut.EN_EVALUATION)
+    originale = purge.conservation.selection_a_purger
+    inseree = {}
+
+    def selection_puis_import(reference=None):
+        selection = originale(reference)
+        assert ancienne.pk in selection.candidatures and candidat.pk in selection.candidats
+        # Une synchronisation importe une nouvelle candidature du même candidat.
+        inseree["c"] = candidature_concours(candidat, poste, source_id="CA-nouvelle")
+        return selection
+
+    monkeypatch.setattr(purge.conservation, "selection_a_purger", selection_puis_import)
+    rapport = purge.purger_donnees_personnelles()
+    assert not Candidature.objects.filter(pk=ancienne.pk).exists()
+    assert Candidature.objects.filter(pk=inseree["c"].pk).exists()
+    assert Candidat.objects.filter(pk=candidat.pk).exists()
+    assert rapport.compteurs["candidatures"] == 1 and rapport.compteurs["candidats"] == 0
+    # Ni la nouvelle candidature ni le candidat ne sont exclus de la synchronisation.
+    assert ExclusionSynchronisation.objects.count() == 1
+    assert exclusions.Exclusions("candidature").contient("CA-ancienne")
+    assert not exclusions.Exclusions("candidature").contient("CA-nouvelle")
+    assert not exclusions.Exclusions("candidat").contient("U-1")
+
+
+def test_point2_revalidation_sous_verrou(org, admin1, monkeypatch):
+    c = _dossier_purgeable(org)
+    originale = purge.conservation.selection_a_purger
+
+    def selection_puis_activite(reference=None):
+        selection = originale(reference)
+        # Activité survenue depuis la sélection : nouvelle date de dépôt (réimport).
+        Candidature.objects.filter(pk=c.pk).update(date_candidature=maintenant())
+        return selection
+
+    monkeypatch.setattr(purge.conservation, "selection_a_purger", selection_puis_activite)
+    rapport = purge.purger_donnees_personnelles()
+    assert Candidature.objects.filter(pk=c.pk).exists()
+    assert rapport.ignorees["plus_purgeables_sous_verrou"] == 1
+    assert rapport.compteurs["candidatures"] == 0
+
+
+def test_point8_purge_par_lots_journalises_et_recapitulatif(org, admin1):
+    dossiers = [
+        _dossier_purgeable(org, nom=f"Fictif{i} Lot", email=f"lot{i}@exemple.test", cin="", tel="")
+        for i in range(3)
+    ]
+    simulation = purge.purger_donnees_personnelles(simulation=True, taille_lot=1)
+    assert simulation.lots == 3 and simulation.compteurs["candidatures"] == 3
+    assert not JournalAudit.objects.filter(action=AuditAction.PURGE).exists()
+    assert Candidature.objects.count() == 3
+    rapport = purge.purger_donnees_personnelles(acteur=admin1, taille_lot=1)
+    assert rapport.lots == 3 and rapport.compteurs["candidatures"] == 3
+    lots = JournalAudit.objects.filter(
+        action=AuditAction.PURGE, metadata__operation="purge_conservation_lot"
+    ).order_by("pk")
+    assert [e.metadata["lot"] for e in lots] == [1, 2, 3]
+    assert all(e.metadata["lots"] == 3 and e.metadata["candidatures"] == 1 for e in lots)
+    recap = recapitulatif_purge()
+    assert recap.pk > lots.last().pk and recap.metadata["candidatures"] == 3
+    assert recap.metadata["lots"] == 3
+    assert not Candidature.objects.filter(pk__in=[d.pk for d in dossiers]).exists()
+
+
+def test_point8_un_candidat_n_est_jamais_coupe_entre_deux_lots():
+    selection = purge.conservation.Selection(
+        candidatures=[1, 2, 3, 4, 5],
+        candidats=[10, 11, 12, 13],
+        ignorees={},
+        candidat_par_candidature={1: 10, 2: 10, 3: 11, 4: 11, 5: 12},
+        candidats_sans_candidature=[13],
+    )
+    lots = purge.decouper_en_lots(selection, taille=2)
+    assert lots == [([1, 2], [10]), ([3, 4], [11]), ([5], [12]), ([], [13])]
+    vide = purge.conservation.Selection(candidatures=[], candidats=[], ignorees={})
+    assert purge.decouper_en_lots(vide) == [([], [])]
+
+
+def _appel_orphelin():
+    return AppelIA.objects.create(
+        tache="lecture_piece",
+        modele="modele-test",
+        prompt_nom="lecture",
+        prompt_version="1",
+        entree={"user": "[NOM_1] texte pseudonymisé"},
+        statut=AppelIA.Statut.SUCCES,
+    )
+
+
+def test_point7_appels_ia_orphelins_purges_apres_la_duree(admin1):
+    ancien = _appel_orphelin()
+    rapport = purge.purger_donnees_personnelles(reference=plus_tard(729))
+    assert rapport.appels_ia_orphelins == 0 and AppelIA.objects.filter(pk=ancien.pk).exists()
+    rapport = purge.purger_donnees_personnelles(reference=plus_tard(731), acteur=admin1)
+    assert rapport.appels_ia_orphelins == 1 and not AppelIA.objects.exists()
+    assert recapitulatif_purge().metadata["appels_ia_orphelins"] == 1
+
+
+def test_point11_identifiants_herites_purges(org, admin1):
+    from apps.recruitment.models import IdentifiantHerite
+
+    c = _dossier_purgeable(org)
+    piece = dossier_complet(c, admin1)
+    IdentifiantHerite.objects.create(
+        modele="Candidat", objet_id=c.candidat_id, ancien="a", nouveau="U-9"
+    )
+    IdentifiantHerite.objects.create(
+        modele="Candidature", objet_id=c.pk, ancien="b", nouveau="CA-9"
+    )
+    IdentifiantHerite.objects.create(modele="Piece", objet_id=piece.pk, ancien="c", nouveau="PI-9")
+    temoin = IdentifiantHerite.objects.create(
+        modele="Candidature", objet_id=c.pk + 1000, ancien="d", nouveau="CA-10"
+    )
+    rapport = purge.purger_donnees_personnelles(reference=plus_tard(800))
+    assert list(IdentifiantHerite.objects.all()) == [temoin]
+    assert rapport.compteurs["identifiants_herites"] == 3
+
+
+def test_point12_motif_d_anomalie_liee_d_un_autre_dossier_masque(org, admin1):
+    c = _dossier_purgeable(org)
+    _, poste = creer_concours(org, statut=Concours.Statut.EN_EVALUATION)
+    autre = candidature_concours(
+        creer_candidat(nom="Autre Personne", email="autre@exemple.test", cin="", tel=""), poste
+    )
+    liee = Anomalie.objects.create(
+        candidature=autre,
+        candidature_liee=c,
+        type=Anomalie.Type.AUTRE,
+        gravite=Anomalie.Gravite.INFO,
+        description="Un autre compte candidat a une candidature.",
+        resolue=True,
+        motif_resolution=f"Ce n'est pas {NOM} ({EMAIL}) : personnes différentes.",
+    )
+    rapport = purge.purger_donnees_personnelles()
+    liee.refresh_from_db()
+    assert liee.candidature_liee_id is None
+    assert NOM not in liee.motif_resolution and EMAIL not in liee.motif_resolution
+    assert "personnes différentes" in liee.motif_resolution
+    assert rapport.compteurs["motifs_anomalies_liees_masques"] == 1
+
+
+# --------------------------------------------------------------------------------------
+# Relecture conformité — synchronisation (points 3, 4 et 13)
+# --------------------------------------------------------------------------------------
+
+
+def test_point3_synchronisation_et_suppression_prennent_le_verrou_commun(synchronise, monkeypatch):
+    from apps.conformite import verrous
+
+    constats = []
+
+    class SourceTemoin(FixtureSource):
+        def list_candidats(self, since=None):
+            constats.append(("sync", verrous.verrou_detenu()))
+            return super().list_candidats(since)
+
+    sync_from_source(SourceTemoin(seed=1234), compute_hashes=False)
+    originale = exclusions.exclure
+
+    def exclure_temoin(*args, **kwargs):
+        constats.append(("suppression", verrous.verrou_detenu()))
+        return originale(*args, **kwargs)
+
+    monkeypatch.setattr(purge.exclusions, "exclure", exclure_temoin)
+    candidat = _candidat_du_site()
+    purge.supprimer_dossiers(
+        [], [candidat.pk], motif_exclusion="suppression", toutes_candidatures=True
+    )
+    assert constats and all(detenu for _, detenu in constats)
+    assert {nom for nom, _ in constats} == {"sync", "suppression"}
+    assert not verrous.verrou_detenu() or connection.in_atomic_block
+
+
+def test_point3_exclusions_reverifiees_juste_avant_l_import(synchronise):
+    candidat = Candidat.objects.exclude(source_id="").order_by("pk").first()
+    poste = PosteConcours.objects.exclude(source_id="").order_by("pk").last()
+
+    class SourceExclusionTardive(SourceAvecNouvelleCandidature):
+        def list_candidatures(self, since=None):
+            # Exclusion enregistrée après le chargement de l'index de la synchronisation.
+            exclusions.exclure("candidature", ["JA-987654"], "suppression")
+            return super().list_candidatures(since)
+
+    source = SourceExclusionTardive(
+        seed=1234, candidat_source_id=candidat.source_id, poste_source_id=poste.source_id
+    )
+    rapport = sync_from_source(source, compute_hashes=False)
+    assert not Candidature.objects.filter(source_id="JA-987654").exists()
+    assert rapport.exclusions["detectees_a_la_reverification"] == 1
+    assert rapport.exclusions["candidatures"] == 1
+
+
+def test_point4_synchronisation_refusee_si_la_cle_a_change(synchronise, settings):
+    from integrations.site_source.sync import SyncError
+
+    exclusions.exclure("candidature", ["CA-fictif"], "purge")
+    settings.CONSERVATION_EXCLUSION_CLE = "une-autre-cle-dediee-de-test-000000000000"
+    with pytest.raises(SyncError, match="ne correspond plus"):
+        sync_from_source(synchronise, compute_hashes=False)
+    # Liste existante sans version enregistrée : refus aussi.
+    settings.CONSERVATION_EXCLUSION_CLE = dj_settings.CONSERVATION_EXCLUSION_CLE
+    VersionCleExclusion.objects.all().delete()
+    with pytest.raises(exclusions.CleExclusionIncoherente):
+        exclusions.verifier_cle()
+
+
+def test_point4_cle_dediee_obligatoire_en_production(monkeypatch):
+    import importlib
+
+    from django.core.exceptions import ImproperlyConfigured
+
+    base = importlib.import_module("config.settings.base")
+    prod = importlib.import_module("config.settings.prod")
+    try:
+        for valeur in ("", "trop-courte-31-octets-0000000000"[:31]):
+            monkeypatch.setenv("CONSERVATION_EXCLUSION_CLE", valeur)
+            importlib.reload(base)
+            with pytest.raises(ImproperlyConfigured, match="CONSERVATION_EXCLUSION_CLE"):
+                importlib.reload(prod)
+        monkeypatch.setenv("CONSERVATION_EXCLUSION_CLE", "x" * 32)
+        importlib.reload(base)
+        importlib.reload(prod)
+    finally:
+        monkeypatch.undo()
+        importlib.reload(base)
+        importlib.reload(prod)
+
+
+def test_point13_incrementale_signale_le_candidat_exclu_sans_rien_importer(synchronise):
+    candidat = _candidat_du_site()
+    candidat_source = candidat.source_id
+    postes_pris = set(candidat.candidatures.values_list("poste_concours__source_id", flat=True))
+    poste = PosteConcours.objects.exclude(source_id__in=postes_pris).exclude(source_id="").first()
+    purge.supprimer_dossiers(
+        [], [candidat.pk], motif_exclusion="suppression", toutes_candidatures=True
+    )
+    source = SourceAvecNouvelleCandidature(
+        seed=1234, candidat_source_id=candidat_source, poste_source_id=poste.source_id
+    )
+    # Incrémentale : le profil du candidat (non modifié) n'est pas dans le lot.
+    source.list_candidats = lambda since=None: []
+    rapport = sync_from_source(source, compute_hashes=False, since=timezone.now())
+    assert rapport.exclusions["nouvelles_candidatures_en_attente"] == 1
+    assert rapport.exclusions["levees"] == 0
+    assert not Candidat.objects.filter(source_id=candidat_source).exists()
+    assert exclusions.Exclusions("candidat").contient(candidat_source)
+
+
+def test_point13_exclusion_levee_seulement_apres_creation():
+    from integrations.site_source.sync import SyncReport, _ExclusionsSync
+
+    exclusions.exclure("candidat", ["U-77"], "purge")
+    reimporte = creer_candidat(source_id="U-77")
+    exclus = _ExclusionsSync(
+        exclusions.Exclusions("candidat"), exclusions.Exclusions("candidature")
+    )
+    exclus.levees_en_attente["U-77"] = reimporte
+    rapport = SyncReport()
+    candidats = {"U-77": reimporte}
+    exclus.finaliser(rapport, candidats)  # aucune candidature créée : rien n'est levé
+    assert rapport.exclusions["levees_annulees"] == 1 and rapport.exclusions["levees"] == 0
+    assert not Candidat.objects.filter(pk=reimporte.pk).exists() and not candidats
+    assert exclusions.Exclusions("candidat").contient("U-77")
+
+
+# --------------------------------------------------------------------------------------
+# Relecture conformité — traces citant un candidat supprimé (points 5 et 6)
+# --------------------------------------------------------------------------------------
+
+
+def test_point5_suppression_anonymise_recherches_et_rapports_de_synchronisation(
+    client, admin1, dossier_spontane
+):
+    candidat, c = dossier_spontane
+    Candidat.objects.filter(pk=candidat.pk).update(source_id="U-4242")
+    Candidature.objects.filter(pk=c.pk).update(source_id="CA-4242")
+    visees = [
+        log(AuditAction.VIEW, actor=admin1, metadata={"vue": "liste", "recherche": terme})
+        for terme in ("Testkan", "testkan zineb", EMAIL.upper(), "06 12 34 56 78", CIN.lower())
+    ]
+    temoins = [
+        log(AuditAction.VIEW, actor=admin1, metadata={"vue": "liste", "recherche": terme})
+        for terme in ("ingénieur", "Autre Nom", "0699999999")
+    ]
+    sync_visee = log(
+        AuditAction.SYNC,
+        metadata={
+            "souhaits_ignores_detail": ["CA-4242", "CA-AUTRE"],
+            "refusees_detail": [{"source_id": "CA-AUTRE-2", "motif": "doublon_poste"}],
+        },
+    )
+    sync_absence = log(
+        AuditAction.SYNC, metadata={"absences_detail": [{"source_id": "U-4242", "motif": "x"}]}
+    )
+    sync_temoin = log(AuditAction.SYNC, metadata={"souhaits_ignores_detail": ["CA-AUTRE"]})
+    reauthentifier(client, admin1)
+    response = client.post(
+        reverse("conformite:droits_suppression", args=[candidat.pk]),
+        {"motif": "Demande écrite de la personne reçue le 1er du mois", "confirmation": "on"},
+    )
+    assert response.status_code == 302
+    for e in visees:
+        e.refresh_from_db()
+        assert e.metadata["recherche"] == "[anonymisé]" and e.anonymise_le is not None
+    for e in temoins:
+        e.refresh_from_db()
+        assert e.metadata["recherche"] != "[anonymisé]" and e.anonymise_le is None
+    sync_visee.refresh_from_db()
+    assert sync_visee.metadata["souhaits_ignores_detail"] == ["[anonymisé]", "[anonymisé]"]
+    sync_absence.refresh_from_db()
+    assert sync_absence.metadata["absences_detail"][0]["source_id"] == "[anonymisé]"
+    sync_temoin.refresh_from_db()
+    assert sync_temoin.anonymise_le is None
+    assert "U-4242" not in texte_journal() and "CA-4242" not in texte_journal()
+
+
+def test_point6_inventaire_des_cles_detail_de_la_synchronisation():
+    import re
+
+    from integrations.site_source import sync
+
+    source = Path(sync.__file__).read_text()
+    cles = set(re.findall(r'"(\w+_detail)"', source))
+    assert cles, "inventaire vide : motif de recherche à revoir"
+    couvertes = (
+        anonymisation.CLES_PERSONNELLES
+        | anonymisation.DETAILS_SYNC_SOURCE_ID_SOUS_CLE
+        | anonymisation.DETAILS_SYNC_SANS_IDENTIFIANT_SITE
+    )
+    assert cles <= couvertes, f"clés *_detail non classées : {sorted(cles - couvertes)}"
+    for cle in anonymisation.DETAILS_SYNC_SOURCE_ID_SOUS_CLE:
+        assert cle in cles
+
+
+def test_point6_rapport_de_synchronisation_sans_identifiant_du_site_apres_anonymisation():
+    from integrations.site_source.sync import SyncReport
+
+    rapport = SyncReport()
+    ids = [f"SITE-{i}" for i in range(8)]
+    rapport.refusees.append({"source_id": ids[0], "motif": "x"})
+    rapport.conflits_type.append({"candidature_id": 1, "source_id": ids[1]})
+    rapport.souhaits_ignores.append(ids[2])
+    rapport.pieces_trop_volumineuses.append(ids[3])
+    rapport.objets_refuses.append({"objet": "poste", "source_id": ids[4], "motif": "x"})
+    rapport.absences_detail.append({"source_id": ids[5], "motif": "absente"})
+    rapport.empreintes_differentes.append(7)
+    rapport.cv_remplaces_detail.append(8)
+    rapport.dossiers_modifies_source.append(9)
+    masque = json.dumps(anonymisation.masquer(rapport.audit_metadata()))
+    for i in ids[:6]:
+        assert i not in masque, i
+
+
+def test_ca18_controle_systeme_detecte_un_parametre_de_role_ou_de_base():
+    """Paramètre ``ALTER ROLE / DATABASE ... SET`` (exige un superutilisateur : simulé)."""
+
+    class CurseurFactice:
+        def __init__(self):
+            self.resultats = [[("off",)], [("mafoa", "*"), ("*", "mafoa")]]
+
+        def execute(self, sql, params=None):
+            self.courant = self.resultats.pop(0)
+            if params and "%" in str(params[-1]):
+                assert params == ["mafoa.audit_anonymisation=%"]
+
+        def fetchone(self):
+            return self.courant[0]
+
+        def fetchall(self):
+            return self.courant
+
+    sources = anonymisation.sources_variable_active(CurseurFactice())
+    assert sources == ["rôle mafoa, base *", "rôle *, base mafoa"]

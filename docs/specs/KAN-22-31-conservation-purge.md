@@ -4,7 +4,10 @@
   et https://othmane-smyej.atlassian.net/browse/KAN-31 (journal d'audit : anonymisation contrôlée)
 - **Epic** : E8 — Sécurité, conformité et exploitation (à confirmer)
 - **Statut** : validée — choix par défaut retenus par le PO (consigne : « prends les réponses
-  recommandées par défaut, on avise après » ; voir « Questions ouvertes »)
+  recommandées par défaut, on avise après » ; voir « Questions ouvertes ») ; révisée après la
+  relecture conformité défavorable (trigger d'effacement monotone, purge revalidée sous verrou
+  et par lots, verrou commun avec la synchronisation, version de la clé HMAC, recherches et
+  rapports de synchronisation anonymisés, appels IA orphelins, recherche en POST)
 
 ## Contexte
 
@@ -82,10 +85,24 @@ des actions.
    IA (entrée pseudonymisée et sortie), analyses d'adéquation, anomalies, vérifications
    d'éligibilité, extractions (texte et données structurées), pièces, souhaits d'une spontanée
    (dont le message libre), candidatures, candidats.
+   - Il prend d'abord le **verrou consultatif commun** avec la synchronisation
+     (`pg_advisory_xact_lock`, constante `VERROU_SYNC_SUPPRESSION` de
+     `apps/conformite/verrous.py`), puis verrouille (`select_for_update`) les candidatures et
+     les candidats visés.
+   - Purge : il ne supprime **que** les candidatures sélectionnées (jamais une autre candidature
+     du même candidat, même importée entre la sélection et la suppression) et **revalide** leur
+     éligibilité à la purge sous ce verrou, dans la transaction (`conservation.purgeables`) ;
+     une candidature devenue non purgeable est comptée `plus_purgeables_sous_verrou`.
+   - Un candidat n'est supprimé que s'il ne lui reste aucune candidature après verrouillage.
+   - Droit de suppression : toutes les candidatures du candidat, lues sous le verrou.
 10. Les fichiers restent dans Spaces (lecture seule) : la purge ne lit ni ne supprime jamais un
     fichier ; l'application ne supprime que ses références.
 11. L'historique de l'administration Django (`LogEntry`, libellé nominatif) des candidats,
-    candidatures et pièces supprimés est supprimé.
+    candidatures et pièces supprimés est supprimé, ainsi que leurs correspondances
+    d'identifiants hérités (`IdentifiantHerite`, KAN-46). Le motif de résolution saisi sur
+    l'anomalie d'un **autre** dossier liée à une candidature supprimée (doublon,
+    `candidature_liee`) est masqué comme un motif de suppression (règle 28). Les autres textes
+    libres d'autres dossiers ne sont pas parcourus (limite, CA16).
 12. Les décisions humaines d'un candidat purgé sont supprimées avec lui ; le journal d'audit en
     garde la trace anonymisée (règle 28).
 13. Commande `manage.py purger_donnees_personnelles` : `--simulation` (aucune écriture),
@@ -93,11 +110,22 @@ des actions.
     Elle enchaîne la purge puis l'anonymisation du journal (règle 26).
 14. Tâche Celery Beat quotidienne `conformite.purge_quotidienne` (02:47, heure du Maroc) : purge
     puis anonymisation ; acteur « purge automatique » ; résultat Celery limité aux compteurs.
-15. Simulation : même code, transaction **annulée** ; compteurs exacts ; aucune écriture
-    conservée, aucune entrée de journal.
-16. Chaque purge réelle écrit une entrée `purge_donnees` : compteurs par type d'objet, objets
-    ignorés par motif, durées appliquées, date de référence, contexte d'exécution (utilisateur
-    système, machine) ; aucune donnée personnelle, aucun identifiant du site.
+    **Le service Celery Beat est obligatoire en production** (sans lui, aucune purge ni
+    anonymisation automatique : la durée de conservation ne serait pas respectée). Il est
+    déclaré dans `docker-compose.yml` (développement) ; la configuration de production
+    (`docker-compose.prod.yml`, KAN-23) doit le reprendre.
+15. Lots : 200 candidatures au plus par transaction (`TAILLE_LOT_PURGE` ; un candidat n'est
+    jamais coupé entre deux lots), puis les candidats sans candidature par lots de 200. Chaque
+    lot écrit une entrée `purge_donnees` (`operation = purge_conservation_lot`, numéro du lot,
+    nombre de lots, compteurs). Le dernier lot purge les traces d'appels IA **orphelines** (sans
+    pièce ni candidature) plus anciennes que `CONSERVATION_CANDIDATS_JOURS` et écrit l'entrée
+    récapitulative (`operation = purge_conservation`). Simulation : même code, **tous** les
+    lots dans une seule transaction **annulée** ; compteurs exacts ; aucune écriture conservée,
+    aucune entrée de journal.
+16. L'entrée récapitulative `purge_donnees` contient : compteurs par type d'objet, appels IA
+    orphelins, nombre de lots, objets ignorés par motif (dont `plus_purgeables_sous_verrou`),
+    durées appliquées, date de référence, contexte d'exécution (utilisateur système, machine) ;
+    aucune donnée personnelle, aucun identifiant du site.
 
 ### C. Liste d'exclusion de la synchronisation (KAN-22)
 
@@ -105,20 +133,44 @@ des actions.
     synchronisation, quelle que soit la source (`FixtureSource`, `DatabaseSource`, `ApiSource`) :
     le contrôle est dans `sync_from_source`, commun à toutes.
 18. La liste (`ExclusionSynchronisation`) ne contient qu'un HMAC-SHA256 de `type:identifiant
-    site`, clé `CONSERVATION_EXCLUSION_CLE` ou, à défaut, clé dérivée de `SECRET_KEY` (domaine
-    séparé). Jamais d'identifiant en clair.
+    site`. Jamais d'identifiant en clair.
+    - **Clé** : `CONSERVATION_EXCLUSION_CLE`, **obligatoire en production** (32 octets minimum,
+      refus au démarrage sinon, comme `MFA_ENCRYPTION_KEY`) ; en développement et en test
+      seulement, clé dérivée de `SECRET_KEY` (domaine séparé) si elle est vide.
+    - **Version de clé** : la première exclusion enregistre `VersionCleExclusion` (HMAC, par la
+      clé, d'une constante : identifie la clé sans la révéler). Si la clé en service ne lui
+      correspond plus, `exclure` et la synchronisation refusent de tourner avec un message
+      clair (« Rétablir la clé d'origine »). La migration enregistre la version si des
+      exclusions existent déjà.
+    - **Rotation** : changer la clé (ou `SECRET_KEY` en développement, quand la clé dédiée est
+      vide) rend toutes les empreintes inopérantes ; sans le contrôle de version, les dossiers
+      purgés seraient réimportés. Il n'y a pas de rotation possible sans recalcul : les
+      identifiants en clair n'étant pas conservés, la liste ne peut pas être recalculée. La clé
+      se sauvegarde donc comme un secret permanent.
 19. La synchronisation ignore les objets exclus et les compte (`exclusions` du rapport et de
-    l'entrée `sync` : `candidats`, `candidatures`, `candidatures_candidat_exclu`, `levees`) ; les
-    pièces d'une candidature exclue sont ignorées (`pieces_ignorees`).
+    l'entrée `sync` : `candidats`, `candidatures`, `candidatures_candidat_exclu`,
+    `nouvelles_candidatures_en_attente`, `levees`, `levees_annulees`,
+    `detectees_a_la_reverification`) ; les pièces d'une candidature exclue sont ignorées
+    (`pieces_ignorees`).
 20. Une **nouvelle** candidature (identifiant jamais importé) déposée **après** l'exclusion d'un
-    candidat lève l'exclusion du candidat (nouvelle démarche de la personne) : le candidat est
-    réimporté avec cette seule candidature. Les candidatures exclues le restent.
+    candidat (nouvelle démarche de la personne) fait réimporter le candidat avec cette seule
+    candidature ; l'exclusion du candidat n'est levée **qu'une fois la candidature
+    effectivement créée** (sinon le candidat réimporté est retiré, `levees_annulees`). En
+    synchronisation incrémentale, si le profil du candidat exclu n'est pas dans le lot, rien
+    n'est importé et le cas est signalé (`nouvelles_candidatures_en_attente`) : la prochaine
+    synchronisation complète le traite. Les candidatures exclues le restent.
+20 bis. La synchronisation prend le verrou consultatif commun (règle 9) au début de sa
+    transaction : elle ne s'entrelace jamais avec une purge ou une suppression. Les exclusions
+    sont en outre **revérifiées en base** juste avant l'import de chaque candidat et de chaque
+    nouvelle candidature (`detectees_a_la_reverification`).
 
 ### D. Droit d'accès (KAN-22)
 
 21. Écran « Droits des personnes » (`/conformite/droits/`, admin) : recherche par nom (sans
     accents ni casse), email, téléphone, CIN ou numéro de candidat, 2 caractères minimum, 50
-    résultats au plus. La consultation est journalisée (`view`, `vue = droits_recherche`) avec le
+    résultats au plus. Formulaire en **POST** avec jeton CSRF : le terme n'apparaît jamais
+    dans l'URL (historique, journaux du serveur et du mandataire, en-tête Referer) ; un `?q=`
+    en GET est ignoré. La consultation est journalisée (`view`, `vue = droits_recherche`) avec le
     nombre de résultats, **sans le terme recherché**.
 22. Fiche du candidat (`vue = droits_candidat`, `candidat_id`) : identité, candidatures, raisons
     de refus d'une suppression immédiate, formulaires d'export et de suppression.
@@ -137,7 +189,9 @@ des actions.
     synchronisation (règle 17, motif `suppression`), anonymisation des entrées du journal liées
     (règle 28). `POST`, motif obligatoire (10 à 1 000 caractères), case de confirmation,
     ré-authentification récente.
-26. Refus avec un message clair tant que : un poste de concours concerné n'est pas clos ou est
+26. Les blocages sont évalués **dans la transaction de suppression, sous le verrou commun**
+    (aucune candidature ne peut être importée entre le contrôle et la suppression). Refus
+    avec un message clair tant que : un poste de concours concerné n'est pas clos ou est
     dans son délai de recours (`delai_recours`) ; un concours concerné n'est pas « Terminé »
     (`concours_en_cours`, décisions en cours) ; une offre concernée est ouverte
     (`offre_en_cours`) ; une lecture, notation ou analyse IA est en cours (`traitement_en_cours`).
@@ -151,26 +205,56 @@ des actions.
 
 ### F. Journal d'audit (KAN-31)
 
-29. Le journal n'est **jamais** supprimé. Le trigger refuse toujours `DELETE`, et refuse tout
+29. Le journal n'est **jamais** supprimé. Le trigger refuse toujours `DELETE` et `TRUNCATE`
+    (trigger `BEFORE TRUNCATE`, migration `audit/0008` ; seule exception : une base de test
+    Django, nommée `test_…`, que le lanceur de tests vide par `TRUNCATE`), et refuse tout
     `UPDATE` hors de la procédure d'anonymisation.
 30. Procédure (`apps.audit.anonymisation`) : variable de session PostgreSQL
-    `mafoa.audit_anonymisation = 'on'` posée par `set_config(..., true)` (locale à la transaction)
-    et remise à `off` à la sortie ; le trigger n'accepte l'`UPDATE` que si cette variable est
-    posée, `anonymise_le` renseignée, et l'identifiant, l'horodatage, l'acteur (`actor_id`,
-    `actor_repr`), l'action, l'objet visé (`content_type`, `object_id`) et le navigateur sont
-    inchangés. Seuls `metadata`, `before`, `after`, `object_repr`, `ip_address` et `anonymise_le`
-    peuvent changer. Côté Django, `QuerySet.update/delete` et `save` restent refusés ; seule la
-    méthode privée `_anonymiser` est utilisée par la procédure.
-31. Anonymisation : toute valeur non vide d'une clé de l'inventaire (section suivante), à toute
-    profondeur de `metadata`, `before` et `after`, devient « [anonymisé] » ; les adresses IP
-    (colonne et clés `ip`) sont tronquées (/24 en IPv4, /48 en IPv6 ; illisible → vide ou
-    « [anonymisé] ») ; le libellé d'un objet de dossier (candidat, candidature, pièce, souhaits,
-    décision, anomalie, notation, vérification, extraction, analyse) devient « <Type> #<id> ».
+    `mafoa.audit_anonymisation = 'on'` posée par `set_config(..., true)` (locale à la
+    transaction), remise à `off` à la sortie normale ; en cas d'erreur, aucune requête n'est
+    envoyée (l'annulation rétablit la variable). Cette variable peut être posée par n'importe
+    quelle session SQL : le trigger (migration `audit/0008`) n'admet donc, même variable posée,
+    qu'un **effacement monotone** :
+    - `metadata`, `before`, `after` : même structure (mêmes clés, mêmes longueurs de listes,
+      mêmes types de conteneurs) ; chaque feuille modifiée vaut exactement `"[anonymisé]"` ;
+      une feuille déjà effacée ne change plus (fonction `audit_jsonb_effacement_valide`) ;
+    - `ip_address` : inchangée, vidée, ou réseau /24 (IPv4) ou /48 (IPv6) de l'ancienne
+      adresse, calculé par le trigger depuis l'ancienne valeur ;
+    - `object_repr` : inchangé, ou **gabarit déterministe** `<modèle> #<identifiant>` :
+      `django_content_type.model` du type visé (ancienne valeur), une espace, `#`, l'ancien
+      `object_id`, tronqué à 255 caractères (exemple : `candidature #42`) ;
+    - `anonymise_le` : si elle était vide, l'instant de la transaction (fenêtre d'une minute
+      autour de `now()`) ; sinon inchangée ;
+    - identifiant, horodatage, acteur (`actor_id`, `actor_repr`), action, objet visé
+      (`content_type`, `object_id`), navigateur : immuables.
+    Côté Django, `QuerySet.update/delete` et `save` restent refusés ; seule la méthode privée
+    `_anonymiser` est utilisée par la procédure. **Contrôle** : à chaque nouvelle connexion,
+    l'application refuse de fonctionner si la variable arrive déjà à `on` (rôle, base,
+    `postgresql.conf`, `PGOPTIONS`) ; le contrôle système `conformite.E010`
+    (`manage.py check --database default`, `migrate`) refuse aussi tout réglage de la variable
+    au niveau d'un rôle ou d'une base (`ALTER ROLE / DATABASE ... SET`). La cible de
+    production est décrite dans « Prérequis de production ».
+31. Anonymisation : toute feuille non vide sous une clé de l'inventaire (section suivante), à
+    toute profondeur de `metadata`, `before` et `after`, devient « [anonymisé] » (structure
+    conservée) ; dans le JSON, les clés d'adresse IP (`ip`, `ip_address`, `adresse_ip`) sont
+    effacées de même ; la colonne `ip_address` est tronquée (/24 en IPv4, /48 en IPv6 ;
+    illisible → vide) ; le libellé d'un objet de dossier (candidat, candidature, pièce,
+    souhaits, décision, anomalie, notation, vérification, extraction, analyse) prend le
+    gabarit de la règle 30.
 32. Par ancienneté : entrées de plus de `CONSERVATION_AUDIT_PII_JOURS` non encore anonymisées,
     une fois par passage (tâche quotidienne, commande). Les entrées récentes sont intactes.
-33. Par dossier : à la purge et à la suppression, les entrées liées au dossier (`candidat_id`,
-    `candidature_id`, `piece_id` dans les métadonnées, ou objet visé) sont anonymisées
-    immédiatement, quel que soit leur âge.
+33. Par dossier : à la purge et à la suppression, sont anonymisées immédiatement, quel que soit
+    leur âge :
+    - les entrées liées au dossier (`candidat_id`, `candidature_id`, `piece_id` dans les
+      métadonnées, ou objet visé) ;
+    - les rapports de synchronisation (`sync`) dont une valeur est un identifiant du site du
+      candidat, de ses candidatures ou de ses pièces (listes `*_detail`) ;
+    - pour un candidat supprimé, les entrées dont le terme de recherche
+      (`metadata.recherche`) correspond à son identité : tous les mots saisis présents dans son
+      nom normalisé (ou tout son nom dans le terme), son email (complet, ou partiel s'il
+      contient `@`), son téléphone (6 chiffres au moins) ou sa CIN (4 caractères au moins).
+      Correspondance large, au bénéfice de la personne : la recherche d'un homonyme est aussi
+      effacée.
 34. Chaque passage par ancienneté écrit une entrée `audit_anonymisation` (compteurs : examinées,
     anonymisées, valeurs remplacées, déjà anonymisées, limite) ; la purge et la suppression
     comptent les entrées anonymisées dans leur propre entrée. Simulation : aucune écriture.
@@ -183,11 +267,14 @@ des actions.
 | `metadata.recherche` (et `filtres`) | terme de recherche (nom, CIN…) | listes KAN-10, spontanées KAN-39, administration Django | « [anonymisé] » |
 | `metadata.motif`, `motif_forcage`, `motif_resolution`, `after.motif` | texte libre | décisions (KAN-13/15), corrections de note (KAN-47), résolutions d'anomalie (KAN-42), acceptation d'empreinte (KAN-48), réinitialisation TOTP (KAN-18), forçage des disparitions (KAN-46), droit de suppression | « [anonymisé] » (y compris les motifs codés : perte acceptée) |
 | `metadata.identifiant` | identifiant saisi à un échec de connexion | KAN-19 | « [anonymisé] » |
-| `metadata.*.source_id` | identifiants du site (réidentifiables avec sa base) | synchronisation (`refusees_detail`, `absences_detail`, `dossier_modifie_source`…) | « [anonymisé] » |
+| `metadata.*.source_id` | identifiants du site (réidentifiables avec sa base) | synchronisation (`refusees_detail`, `conflits_type_detail`, `objets_refuses_detail`, `absences_detail`, `dossier_modifie_source`…) | « [anonymisé] » |
+| `metadata.souhaits_ignores_detail`, `metadata.pieces_trop_volumineuses_detail` | listes d'identifiants du site en clair | synchronisation (KAN-39, KAN-36) | chaque élément « [anonymisé] » |
+| autres `*_detail` de la synchronisation (`empreintes_differentes_detail`, `cv_remplaces_detail`, `dossiers_modifies_source_detail`, `disparitions_detail`) | identifiants internes ou compteurs | synchronisation | conservés ; un test d'inventaire échoue si une nouvelle clé `*_detail` n'est pas classée |
 | `before/after.donnees_declarees` | formation et expériences déclarées | KAN-46, règle 46 | « [anonymisé] » |
 | `before/after` de l'administration | nom, prénom, email, téléphone, CIN, date de naissance, ville, région, sexe, clés normalisées, message et souhaits, nom et clé de fichier | KAN-40, règle 3 | « [anonymisé] » par clé |
-| `object_repr` | libellé `str(objet)` nominatif (administration, anciennes entrées) | `log()` par défaut | « <Type> #<id> » pour un objet de dossier |
-| `ip_address`, `metadata.filtres.ip` | adresse IP des salariés | toutes les requêtes | tronquée /24 ou /48 |
+| `object_repr` | libellé `str(objet)` nominatif (administration, anciennes entrées) | `log()` par défaut | gabarit `<modèle> #<id>` pour un objet de dossier |
+| `ip_address` | adresse IP des salariés | toutes les requêtes | tronquée /24 ou /48 |
+| `metadata.filtres.ip` (et toute clé `ip`) | adresse IP saisie comme filtre | journal (KAN-14) | « [anonymisé] » |
 | `actor_repr`, `actor` | email du salarié auteur | toutes | **conservé** (traçabilité) |
 | `user_agent` | navigateur | requêtes | **conservé** (Q6) |
 | `metadata.utilisateur_systeme`, `machine` | compte système et machine d'une commande | commandes KAN-18, purge | conservé |
@@ -215,38 +302,57 @@ des actions.
 - **CA8** — `--simulation` (service et commande) donne les mêmes compteurs que la purge réelle,
   sans aucune écriture ni entrée de journal.
 - **CA9** — Hors simulation, la commande exige `--acteur` d'un administrateur actif (refus pour
-  la direction) ; elle journalise `purge_donnees` (compteurs) et `audit_anonymisation`.
+  la direction) ; elle journalise `purge_donnees` (une entrée par lot et une entrée
+  récapitulative, compteurs) et `audit_anonymisation`.
 - **CA10** — La tâche `conformite.purge_quotidienne` est planifiée chaque jour dans
   `CELERY_BEAT_SCHEDULE`, s'exécute sous l'acteur « purge automatique » et ne renvoie que des
   compteurs.
-- **CA11** — La liste d'exclusion ne contient que des HMAC (64 caractères hexadécimaux) ; la clé
-  dédiée change l'empreinte ; l'ajout est idempotent.
+- **CA11** — La liste d'exclusion ne contient que des HMAC (64 caractères hexadécimaux) ; l'ajout
+  est idempotent ; la version de la clé est enregistrée à la première exclusion ; une autre clé
+  donne d'autres empreintes et est refusée tant que la liste existe.
 - **CA12** — Après suppression ou purge d'un candidat importé, une synchronisation complète ou
   incrémentale ne réimporte ni le candidat ni ses candidatures ; le rapport et l'entrée `sync`
   comptent les objets ignorés, sans identifiant ni empreinte.
 - **CA13** — Une nouvelle candidature déposée après l'exclusion lève l'exclusion du candidat ;
   ses anciennes candidatures restent exclues.
-- **CA14** — Un admin trouve un candidat par nom, email, CIN ou téléphone ; la recherche est
-  journalisée sans le terme ; la fiche est journalisée ; l'export exige confirmation et
+- **CA14** — Un admin trouve un candidat par nom, email, CIN ou téléphone ; la recherche passe en
+  POST avec jeton CSRF (jamais le terme dans l'URL) et est journalisée sans le terme ; la fiche est journalisée ; l'export exige confirmation et
   ré-authentification, contient toutes les données (dont le message libre, les extraits, les
   décisions, les appels IA et les consultations) et est journalisé `droit_acces` sans donnée
   personnelle ; les auteurs sont désignés par leur rôle.
-- **CA15** — Direction : 403 journalisée sur les quatre URL, sans effet ; anonyme : redirection
+- **CA15** — Direction : 403 journalisée sur les URL (dont la recherche en GET et en POST), sans
+  effet ; anonyme : redirection
   vers la connexion ; le lien de navigation n'apparaît qu'aux admins.
 - **CA16** — La suppression (motif, confirmation, ré-authentification) supprime tout, ajoute les
   exclusions (motif `suppression`), journalise `droit_suppression` avec un motif masqué ;
-  ensuite, le journal ne contient plus aucune donnée personnelle du candidat. Sans motif ou sans
-  confirmation : 400, rien n'est supprimé.
+  ensuite, les entrées du journal liées au dossier, les rapports de synchronisation citant ses
+  identifiants du site et les recherches dont le terme correspond à son identité (règle 33)
+  sont anonymisés. Sans motif ou sans confirmation : 400, rien n'est supprimé.
+  **Limite exacte** : restent en clair jusqu'à l'anonymisation par ancienneté
+  (`CONSERVATION_AUDIT_PII_JOURS`) les termes de recherche partiels ou mal orthographiés
+  (fragment de nom, moins de 6 chiffres d'un téléphone, moins de 4 caractères d'une CIN), les
+  recherches saisies ailleurs que dans `metadata.recherche`, et les **textes libres d'autres
+  entrées** qui nommeraient la personne (motif d'une décision ou d'une correction sur le
+  dossier d'un autre candidat, par exemple) : ils ne sont pas rattachables de façon fiable au
+  candidat supprimé.
 - **CA17** — Pendant le délai de recours, ou si un concours n'est pas terminé ou une offre
   ouverte, la suppression est refusée avec un message clair ; le forçage sans motif renforcé est
   refusé ; avec, il est accepté et journalisé (`force`, `blocages`, motif masqué). Un traitement
   IA en cours n'est pas forçable.
-- **CA18** — Le trigger refuse `UPDATE` et `DELETE` hors procédure (SQL direct) ; dans la
-  procédure, `DELETE` et toute modification de l'action, de l'acteur, de l'objet, de
-  l'horodatage ou du navigateur restent refusés, ainsi qu'un `UPDATE` sans `anonymise_le` ; la
-  variable est remise à `off` après la procédure ; les protections Django sont inchangées.
+- **CA18** — Le trigger refuse `UPDATE`, `DELETE` et `TRUNCATE` hors procédure (SQL direct) ;
+  **même variable posée**, il refuse `DELETE`, toute modification de l'action, de l'acteur, de
+  l'objet, de l'horodatage ou du navigateur, et toute réécriture qui n'est pas un effacement
+  monotone : `metadata = '{"motif":"autre"}'`, `after` modifié, valeur non personnelle
+  changée, clé ajoutée ou retirée, liste raccourcie, conteneur remplacé, ré-anonymisation
+  d'une valeur déjà effacée, IP arbitraire ou mal tronquée, libellé arbitraire,
+  `anonymise_le` ancienne, future ou modifiée une fois posée. L'effacement conforme est
+  accepté ; la procédure applicative n'en produit pas d'autre. La variable est remise à `off`
+  après la procédure ; en cas d'erreur, l'erreur d'origine n'est pas masquée. Le contrôle à la
+  connexion et le contrôle système refusent la variable posée hors procédure. Les protections
+  Django sont inchangées.
 - **CA19** — Une entrée plus ancienne que `CONSERVATION_AUDIT_PII_JOURS` voit ses valeurs
-  personnelles remplacées, son IP tronquée et son libellé neutralisé, en gardant action, objet,
+  personnelles remplacées, la colonne IP tronquée (les IP du JSON effacées) et son libellé
+  neutralisé, en gardant action, objet,
   horodatage, acteur et navigateur ; une entrée récente est intacte ; une entrée
   `audit_anonymisation` est écrite ; un second passage ne reprend pas les entrées déjà traitées ;
   la simulation n'écrit rien ; la durée est configurable.
@@ -254,11 +360,30 @@ des actions.
   immédiatement ; celles d'un autre dossier ne changent pas.
 - **CA21** — Les entrées créées par la recherche, la fiche, la purge et l'anonymisation ne
   contiennent aucune donnée personnelle (nom, email, CIN, téléphone, message).
-- **CA22** — Les migrations `audit/0007` et `conformite/0001` sont réversibles : au retour, la
-  colonne et la table disparaissent et le trigger refuse inconditionnellement ; à l'aller, la
-  procédure est rétablie.
+- **CA22** — Les migrations `audit/0007`, `audit/0008`, `conformite/0001` et `conformite/0002`
+  sont réversibles : au retour, la colonne, les tables, la fonction d'effacement et le trigger
+  `TRUNCATE` disparaissent et le trigger refuse inconditionnellement ; à l'aller, tout est
+  rétabli.
 - **CA23** — Le dossier `docs/conformite/transfert-hors-maroc.md` existe et liste les points à
   faire valider par la CNDP ou le DPO, marqués « à confirmer ».
+
+- **CA24** (relecture, point 2) — Une candidature du même candidat importée entre la sélection
+  et la suppression n'est ni supprimée ni exclue, et le candidat est conservé ; une candidature
+  devenue non purgeable depuis la sélection est conservée et comptée.
+- **CA25** (points 3 et 13) — La synchronisation et la suppression détiennent le verrou commun ;
+  une exclusion enregistrée après le chargement de l'index est détectée juste avant l'import ;
+  en incrémentale, la nouvelle candidature d'un candidat exclu dont le profil manque est
+  signalée et rien n'est importé ; une exclusion n'est levée qu'après la création effective.
+- **CA26** (point 4) — La synchronisation refuse de tourner si la clé ne correspond plus à la
+  liste ; en production, une clé absente ou de moins de 32 octets est refusée au démarrage.
+- **CA27** (points 5 et 6) — Après une suppression, les recherches visant la personne (nom,
+  email, téléphone, CIN) et les rapports de synchronisation citant ses identifiants du site
+  sont anonymisés ; les autres sont intacts. Toute clé `*_detail` de `sync.py` est classée
+  (test d'inventaire), et un rapport anonymisé ne contient plus aucun identifiant du site.
+- **CA28** (points 7, 8, 11 et 12) — Les appels IA orphelins de plus de la durée sont purgés ;
+  la purge procède par lots journalisés suivis d'un récapitulatif (simulation globale) ; les
+  `IdentifiantHerite` des objets purgés sont supprimés ; le motif de résolution d'une anomalie
+  liée d'un autre dossier est masqué.
 
 ## Cas limites et erreurs
 
@@ -266,12 +391,12 @@ des actions.
   le droit de suppression reste possible (forçage si le concours n'est pas terminé).
 - Doublon dont l'autre dossier est purgé : `Anomalie.candidature_liee` devient nulle (KAN-42).
 - Purge interrompue (erreur) : transaction annulée, rien n'est supprimé, aucune entrée.
-- Deux purges simultanées : verrou `select_for_update` sur les candidatures concernées.
-- Clé `CONSERVATION_EXCLUSION_CLE` changée : les objets exclus seraient réimportés (documenté dans
-  `.env.example`).
-- Variable de session posée à la main en SQL : la procédure reste limitée aux colonnes
-  anonymisables (règle 30) et l'`UPDATE` n'est pas journalisé ; c'est un accès d'administrateur
-  de base de données, hors du périmètre applicatif (Q5).
+- Deux purges simultanées, ou purge et synchronisation : verrou consultatif commun, puis
+  `select_for_update` sur les lignes concernées.
+- Clé `CONSERVATION_EXCLUSION_CLE` changée : synchronisation refusée (règle 18).
+- Variable de session posée à la main en SQL : seul un effacement monotone est accepté (règle
+  30) ; l'`UPDATE` n'est pas journalisé (c'est un accès direct à la base, à fermer par la cible
+  de production ci-dessous).
 - Recherche d'un candidat : un terme de moins de 2 caractères ne renvoie rien ; 50 résultats au
   plus.
 
@@ -285,6 +410,24 @@ des actions.
 - IA : aucune. La pseudonymisation de `ai/` sert au masquage des motifs.
 - Biais : aucun critère fondé sur le sexe, l'âge, la région, la photo ou la situation familiale.
 - Transfert hors du Maroc : `docs/conformite/transfert-hors-maroc.md`.
+
+## Prérequis de production
+
+Le fichier `docs/deploiement.md` n'existe pas encore sur `main` : cette liste en tient lieu et
+devra y être reprise.
+
+- [ ] **Journal d'audit, variante cible (KAN-31)** : la fonction d'anonymisation en
+  `SECURITY DEFINER`, appartenant à un **rôle dédié** (propriétaire de la table du journal),
+  est le seul chemin d'`UPDATE` ; `REVOKE UPDATE, DELETE, TRUNCATE ON audit_journalaudit FROM`
+  le rôle applicatif ; la variable de session n'est plus alors qu'une défense en profondeur.
+  À mettre en place avec l'hébergement (droits de création de rôle nécessaires) ; d'ici là,
+  le trigger d'effacement monotone et le contrôle `conformite.E010` s'appliquent.
+- [ ] `mafoa.audit_anonymisation` ne figure ni dans `postgresql.conf`, ni dans `PGOPTIONS`, ni
+  dans un `ALTER ROLE / DATABASE ... SET` (`manage.py check --database default` sans erreur).
+- [ ] `CONSERVATION_EXCLUSION_CLE` (32 octets minimum) générée, sauvegardée comme un secret
+  permanent, jamais changée.
+- [ ] Service Celery Beat déployé (règle 14) et surveillé : une entrée `purge_donnees`
+  récapitulative par jour.
 
 ## Hors périmètre
 
@@ -307,9 +450,10 @@ Toutes tranchées par défaut sur consigne du PO ; à confirmer.
 - [x] **Q4 — Exclusion d'un candidat** : *Défaut retenu* : levée par une nouvelle candidature
   postérieure ; les candidatures exclues (y compris un profil spontané `CP-…`) ne reviennent
   jamais, même si le profil est mis à jour sur le site.
-- [x] **Q5 — Contournement du trigger** : *Défaut retenu* : variable de session `SET LOCAL`
-  vérifiée par le trigger, limitée aux colonnes anonymisables. *Alternative* : fonction
-  `SECURITY DEFINER` et rôle applicatif sans droit `UPDATE` (à prévoir avec l'hébergement).
+- [x] **Q5 — Contournement du trigger** : *Défaut retenu (révisé après relecture)* : variable
+  de session `SET LOCAL` vérifiée par le trigger, qui n'admet qu'un effacement monotone, et
+  contrôles de la variable ; cible de production : fonction `SECURITY DEFINER` d'un rôle
+  dédié et `REVOKE UPDATE` au rôle applicatif (« Prérequis de production »).
 - [x] **Q6 — Navigateur (`user_agent`)** : *Défaut retenu* : conservé. *Alternative* : effacé avec
   l'IP au-delà du délai.
 - [x] **Q7 — Motifs codés** : *Défaut retenu* : toute clé `motif` est anonymisée, même un code
@@ -317,8 +461,14 @@ Toutes tranchées par défaut sur consigne du PO ; à confirmer.
 - [x] **Q8 — Consultations dans l'export** : *Défaut retenu* : date, nature et rôle de l'auteur,
   jamais son nom.
 - [x] **Q9 — Appels IA orphelins** (sans pièce ni candidature, antérieurs à KAN-41) : *Défaut
-  retenu* : non traités par cette story (aucun lien au candidat) ; à purger par ancienneté si le
-  PO le demande.
+  retenu (révisé après relecture)* : purgés par ancienneté (`created_at` plus ancien que
+  `CONSERVATION_CANDIDATS_JOURS`), au dernier lot de la purge.
 - [x] **Q10 — Indicateur des spontanées (KAN-39)** : *Défaut retenu* :
   `RETENTION_CANDIDATURE_SPONTANEE_MOIS` reste un indicateur d'affichage ; à aligner sur
   `CONSERVATION_CANDIDATS_JOURS` si le PO le souhaite.
+- [ ] **Q11 — Durée de conservation des empreintes HMAC** : *Défaut retenu* : illimitée (une
+  empreinte ne doit jamais expirer, sinon le dossier serait réimporté tant qu'il existe sur le
+  site). *À confirmer* avec le DPO / la CNDP : une empreinte à clé secrète est une donnée
+  pseudonymisée, pas anonyme.
+- [ ] **Q12 — Correspondance des recherches** (règle 33) : *Défaut retenu* : large (homonymes
+  effacés aussi). *Alternative* : correspondance exacte seulement.

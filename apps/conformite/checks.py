@@ -29,3 +29,53 @@ def check_durees_conservation(app_configs=None, **kwargs) -> list[checks.CheckMe
                 )
             )
     return erreurs
+
+
+MESSAGE_VARIABLE = (
+    "La variable PostgreSQL mafoa.audit_anonymisation est imposée hors de la procédure "
+    "d'anonymisation ({sources}) : elle ne doit être posée que localement, dans la transaction "
+    "de apps.audit.anonymisation."
+)
+
+
+@checks.register(checks.Tags.database)
+def check_variable_anonymisation(app_configs=None, databases=None, **kwargs):
+    """KAN-31 : refuse ``mafoa.audit_anonymisation`` posée au niveau session, rôle ou base
+    (``manage.py check --database default``, ``migrate``)."""
+    from django.db import connections
+
+    from apps.audit.anonymisation import sources_variable_active
+
+    erreurs = []
+    for alias in databases or []:
+        connexion = connections[alias]
+        if connexion.vendor != "postgresql" or alias != "default":
+            continue
+        with connexion.cursor() as cursor:
+            sources = sources_variable_active(cursor)
+        if sources:
+            erreurs.append(
+                checks.Error(
+                    MESSAGE_VARIABLE.format(sources=", ".join(sources)),
+                    hint="ALTER ROLE / ALTER DATABASE ... RESET mafoa.audit_anonymisation ; "
+                    "retirer la variable de postgresql.conf et de PGOPTIONS.",
+                    id="conformite.E010",
+                )
+            )
+    return erreurs
+
+
+def refuser_variable_a_la_connexion(sender, connection, **kwargs) -> None:
+    """KAN-31 : à chaque nouvelle connexion, refus si la variable arrive déjà à ``on`` (rôle,
+    base, ``postgresql.conf``, ``PGOPTIONS``) : l'application ne démarre pas ainsi."""
+    if getattr(connection, "vendor", None) != "postgresql" or connection.alias != "default":
+        return
+    from django.core.exceptions import ImproperlyConfigured
+
+    from apps.audit.anonymisation import VARIABLE_SESSION
+
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT current_setting(%s, true)", [VARIABLE_SESSION])
+        valeur = (cursor.fetchone()[0] or "").strip().lower()
+    if valeur == "on":
+        raise ImproperlyConfigured(MESSAGE_VARIABLE.format(sources="session à la connexion"))

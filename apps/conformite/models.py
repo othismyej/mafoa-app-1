@@ -38,3 +38,30 @@ class ExclusionSynchronisation(models.Model):
 
     def __str__(self) -> str:
         return f"{self.get_type_objet_display()} exclu ({self.get_motif_display()})"
+
+
+class VersionCleExclusion(models.Model):
+    """Empreinte de la clé HMAC de la liste d'exclusion (KAN-22, relecture : point 4).
+
+    Une seule ligne : HMAC-SHA256, par la clé en service, d'une constante. Si la clé change
+    (``CONSERVATION_EXCLUSION_CLE`` modifiée, ou ``SECRET_KEY`` changée quand la clé dédiée est
+    vide), les empreintes existantes ne reconnaissent plus aucun identifiant : la
+    synchronisation refuse alors de tourner plutôt que de réimporter des dossiers purgés.
+    """
+
+    empreinte_version = models.CharField("empreinte de la version de clé", max_length=64)
+    created_at = models.DateTimeField("enregistrée le", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "version de la clé d'exclusion"
+        verbose_name_plural = "versions de la clé d'exclusion"
+        constraints = [
+            models.CheckConstraint(condition=models.Q(pk=1), name="version_cle_exclusion_unique"),
+            models.CheckConstraint(
+                condition=models.Q(empreinte_version__regex=r"^[0-9a-f]{64}$"),
+                name="version_cle_exclusion_hex",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return "Version de la clé d'exclusion"

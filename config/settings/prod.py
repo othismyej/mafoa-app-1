@@ -3,7 +3,7 @@
 from django.core.exceptions import ImproperlyConfigured
 
 from .base import *  # noqa: F403
-from .base import MFA_ENCRYPTION_KEY, env
+from .base import CONSERVATION_EXCLUSION_CLE, MFA_ENCRYPTION_KEY, env
 
 DEBUG = False
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
@@ -24,4 +24,13 @@ MFA_REQUIRED = True
 if not MFA_ENCRYPTION_KEY:
     raise ImproperlyConfigured(
         "MFA_ENCRYPTION_KEY est obligatoire en production (voir .env.example)."
+    )
+
+# Clé HMAC de la liste d'exclusion de la synchronisation (KAN-22) : dédiée et d'au moins
+# 32 octets en production, jamais dérivée de SECRET_KEY (une rotation de SECRET_KEY rendrait
+# sinon la liste inopérante et les dossiers purgés seraient réimportés).
+if len(CONSERVATION_EXCLUSION_CLE.encode()) < 32:
+    raise ImproperlyConfigured(
+        "CONSERVATION_EXCLUSION_CLE est obligatoire en production (32 octets minimum, voir "
+        ".env.example)."
     )

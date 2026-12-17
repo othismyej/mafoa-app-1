@@ -15,7 +15,7 @@ from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.translation import gettext as _
 from django.views.decorators.cache import never_cache
-from django.views.decorators.http import require_POST, require_safe
+from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
 from apps.accounts.permissions import ADMIN_ROLES
 from apps.audit.services import log_consultation, role_required_logged
@@ -37,10 +37,13 @@ def _exiger_reauthentification(request) -> None:
 
 
 @never_cache
-@require_safe
+@require_http_methods(["GET", "HEAD", "POST"])
 @_admin_only()
 def droits_recherche(request):
-    q = (request.GET.get("q") or "").strip()[:150]
+    # Recherche en POST (jeton CSRF) : le terme (nom, CIN, email…) n'apparaît jamais dans
+    # l'URL, donc ni dans l'historique du navigateur, ni dans les journaux du serveur ou du
+    # mandataire, ni dans l'en-tête Referer. Un ``?q=`` en GET est ignoré.
+    q = (request.POST.get("q") or "").strip()[:150] if request.method == "POST" else ""
     resultats = droits.rechercher_candidats(q)
     log_consultation(
         request,

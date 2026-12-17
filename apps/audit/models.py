@@ -60,10 +60,12 @@ class JournalAudit(models.Model):
     """Entrée du journal d'audit.
 
     En ajout seul, protégé à trois niveaux : ``save``/``delete`` du modèle, admin en
-    lecture seule et trigger PostgreSQL qui refuse tout UPDATE ou DELETE
-    (migration 0002). Seule exception (KAN-31, migration 0007) : l'anonymisation contrôlée des
-    données personnelles (``apps.audit.anonymisation``), qui ne touche ni l'action, ni l'objet,
-    ni l'horodatage, ni l'acteur, et qui est elle-même journalisée. Aucune suppression.
+    lecture seule et trigger PostgreSQL qui refuse tout UPDATE, DELETE ou TRUNCATE
+    (migrations 0002 et 0008). Seule exception (KAN-31, migrations 0007 et 0008) :
+    l'anonymisation contrôlée des données personnelles (``apps.audit.anonymisation``), limitée
+    par le trigger à un **effacement monotone** (valeurs remplacées par « [anonymisé] », IP
+    tronquée, libellé neutre) ; elle ne touche ni l'action, ni l'objet, ni l'horodatage, ni
+    l'acteur, et elle est elle-même journalisée. Aucune suppression.
     """
 
     timestamp = models.DateTimeField("horodatage", auto_now_add=True, db_index=True)

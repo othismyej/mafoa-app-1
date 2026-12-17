@@ -306,8 +306,8 @@ Maroc : `docs/conformite/transfert-hors-maroc.md`.
 
 - Durées (jours) : `CONSERVATION_CANDIDATS_JOURS` (730, après la dernière activité du dossier),
   `CONSERVATION_AUDIT_PII_JOURS` (730, anonymisation du journal), `DELAI_RECOURS_JOURS` (60).
-- Purge : tâche Celery Beat quotidienne `conformite.purge_quotidienne` (lancer `celery -A config
-  beat` en production) ou commande :
+- Purge : tâche Celery Beat quotidienne `conformite.purge_quotidienne` (service `beat`
+  **obligatoire en production** : `celery -A config beat`) ou commande :
 
   ```bash
   uv run python manage.py purger_donnees_personnelles --simulation
@@ -316,17 +316,25 @@ Maroc : `docs/conformite/transfert-hors-maroc.md`.
 
   Ordre : notations (`purger_notations`), décisions, traces IA, analyses, anomalies,
   vérifications, extractions, pièces (références seulement : les fichiers restent dans Spaces),
-  souhaits, candidatures, candidats. Puis anonymisation du journal.
+  souhaits, candidatures, candidats. Lots de 200 candidatures (une transaction et une entrée de
+  journal par lot, puis un récapitulatif), chaque candidature revalidée sous verrou ; traces IA
+  orphelines purgées après la même durée. Puis anonymisation du journal.
 - Synchronisation : les objets purgés ou supprimés sont dans une liste d'exclusion (HMAC-SHA256
-  de l'identifiant du site, clé `CONSERVATION_EXCLUSION_CLE` ou dérivée de `DJANGO_SECRET_KEY`) et
-  ne sont jamais réimportés ; une nouvelle candidature postérieure lève l'exclusion du candidat.
+  de l'identifiant du site) et ne sont jamais réimportés ; une nouvelle candidature postérieure
+  lève l'exclusion du candidat une fois créée. Synchronisation et suppression partagent un verrou
+  PostgreSQL (`apps/conformite/verrous.py`). Clé `CONSERVATION_EXCLUSION_CLE` **obligatoire en
+  production** (32 octets minimum) et à ne jamais changer : la synchronisation refuse de tourner
+  si elle ne correspond plus à la liste (en développement seulement, clé dérivée de
+  `DJANGO_SECRET_KEY`, dont la rotation aurait le même effet).
 - Écran « Droits des personnes » (admin, `/conformite/droits/`) : recherche, export JSON (droit
   d'accès) et suppression immédiate (droit de suppression, refusée pendant le délai de recours ou
   une décision en cours sauf forçage motivé) ; ré-authentification exigée ; tout est journalisé.
-- Journal d'audit : toujours en ajout seul ; seule la procédure `apps.audit.anonymisation`
-  (variable de session `mafoa.audit_anonymisation` vérifiée par le trigger) peut remplacer les
-  données personnelles par « [anonymisé] » et tronquer les IP, sans toucher à l'action, l'objet,
-  l'horodatage ni l'acteur.
+- Journal d'audit : toujours en ajout seul (ni `DELETE` ni `TRUNCATE`) ; seule la procédure
+  `apps.audit.anonymisation` (variable de session `mafoa.audit_anonymisation`) peut remplacer
+  les données personnelles par « [anonymisé] » et tronquer les IP, et le trigger n'admet qu'un
+  effacement monotone (aucune réécriture, aucune clé ajoutée ou retirée), sans toucher à
+  l'action, l'objet, l'horodatage ni l'acteur. Prérequis de production (fonction
+  `SECURITY DEFINER`, `REVOKE UPDATE`) : voir la spécification.
 
 ### IA
 

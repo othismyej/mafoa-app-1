@@ -11,7 +11,8 @@
 </header>
 
 
-<form method="get" action="{% url 'conformite:droits_recherche' %}" class="card mb-6 flex flex-wrap items-end gap-4 p-5 text-sm" role="search" data-droits-recherche>
+<form method="post" action="{% url 'conformite:droits_recherche' %}" class="card mb-6 flex flex-wrap items-end gap-4 p-5 text-sm" role="search" data-droits-recherche>
+  {% csrf_token %}
   <div class="min-w-0 flex-1">
     <label for="droits-q" class="field-label">{% translate "Nom, email, téléphone, CIN ou numéro de candidat" %}</label>
     <input type="search" id="droits-q" name="q" value="{{ q }}" minlength="{{ recherche_min }}" maxlength="150" autocomplete="off" spellcheck="false" class="field-input">

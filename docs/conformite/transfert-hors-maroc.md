@@ -44,8 +44,11 @@ Données jamais utilisées comme critère : sexe, âge, région, photo, situatio
 | Fichiers des candidats (stockage du site) | DigitalOcean Spaces, bucket `mafoamanagement.fra1.digitaloceanspaces.com`, région **Francfort (Allemagne)** | CV, diplômes, attestations (fichiers d'origine) | Hébergement choisi par le site, antérieur à l'application. L'application lit les fichiers **à la demande**, avec une clé en lecture seule, sans copie permanente. Localisation déduite du nom du bucket : **à confirmer** avec le développeur du site. |
 | Base du site | probablement PostgreSQL ou MySQL chez DigitalOcean | comptes, candidatures | Hébergement et région **à confirmer** (`CLAUDE.md` §10). L'application n'y écrit jamais. |
 | Base de l'application | PostgreSQL 16, hébergement **à confirmer** (même fournisseur, région Francfort envisagée) | toutes les données du §2 sauf les fichiers | Seule copie des données produites par l'application. |
-| API Claude (Anthropic) | serveurs d'Anthropic ; **pays de traitement à confirmer** (vraisemblablement États-Unis) | voir §4 | Appel HTTPS sortant, à chaque lecture de pièce, notation ou analyse d'adéquation. |
-| Navigateurs des utilisateurs | postes de Mafoa (Maroc) | pages consultées, exports | Pas de copie locale persistante (en-têtes `no-store`). |
+| API Claude (Anthropic) | serveurs d'Anthropic ; **pays de traitement à confirmer** | voir §4 | Appel HTTPS sortant, à chaque lecture de pièce, notation ou analyse d'adéquation. |
+| Redis (file Celery, résultats des tâches, cache) | même hébergement que l'application, **région à confirmer** | messages des tâches (identifiants internes de candidatures, de pièces ou de lots), résultats des tâches, cache (limitation des tentatives de connexion, sessions selon la configuration) | Données transitoires ; contenu exact du cache et durée de rétention des résultats Celery **à inventorier et à confirmer**. |
+| Journaux applicatifs (sortie standard des conteneurs) et journaux du mandataire HTTP (reverse proxy) | hébergement de l'application, **région et durée de conservation à confirmer** | URL demandées, adresses IP, messages d'erreur | Les URL ne contiennent plus de terme de recherche du droit d'accès (formulaire en POST) ; les autres listes filtrent encore par paramètres d'URL (`?q=`). Rotation et durée **à définir et à confirmer**. |
+| Export JSON du droit d'accès | téléchargé sur le poste de l'administrateur (Maroc) | **toutes** les données du candidat | Le fichier sort de l'application : sa conservation, sa transmission à la personne et sa destruction relèvent d'une procédure **à définir et à confirmer**. |
+| Navigateurs des utilisateurs | postes de Mafoa (Maroc) | pages consultées, exports | Pas de copie locale persistante des pages (en-têtes `no-store`) ; les fichiers exportés sont, eux, enregistrés par le navigateur. |
 
 ## 4. Données envoyées à l'IA
 
@@ -79,6 +82,8 @@ en production.
 | Concours dans le délai de recours | jamais purgé avant `clôture + DELAI_RECOURS_JOURS` (60 jours, **durée à confirmer** au regard des délais de recours des concours publics) | contrôle de la purge et du droit de suppression |
 | Données personnelles du journal d'audit | 2 ans (`CONSERVATION_AUDIT_PII_JOURS=730`) puis anonymisation (recherches, motifs, IP tronquées) ; le journal lui-même n'est jamais supprimé | même tâche |
 | Traces IA d'un dossier | supprimées avec le dossier | cascade et purge |
+| Traces IA orphelines (sans pièce ni candidature) | 2 ans (`CONSERVATION_CANDIDATS_JOURS`) après l'appel | purge quotidienne |
+| Liste d'exclusion de la synchronisation (empreintes HMAC des identifiants du site) | **illimitée** (une empreinte qui expirerait laisserait réimporter le dossier) | **durée à confirmer** (§8) |
 | Fichiers sur Spaces | hors de l'application : **politique du site à confirmer** | — |
 | Copies de sauvegarde de la base | **à définir et à confirmer** (durée, chiffrement, région) | — |
 
@@ -91,8 +96,10 @@ choix du PO (« réponses recommandées par défaut ») **à confirmer** par le 
   par l'application, après ré-authentification ; action journalisée.
 - **Suppression** : suppression immédiate du candidat et de toutes ses données, motif obligatoire,
   refusée pendant le délai de recours ou une décision en cours sauf forçage motivé et journalisé ;
-  le candidat n'est plus réimporté depuis le site (liste d'exclusion par HMAC). La suppression
-  côté site (compte, fichiers) relève du site : **procédure à confirmer** avec son développeur.
+  le candidat n'est plus réimporté depuis le site (liste d'exclusion par HMAC). Le journal
+  d'audit est anonymisé pour ce dossier, ainsi que les recherches qui visaient la personne et
+  les rapports de synchronisation qui citaient ses identifiants du site. La suppression côté
+  site (compte, fichiers) relève du site : **procédure à confirmer** avec son développeur.
 - **Information des candidats** (mention sur le site : finalité, destinataires, transfert,
   durées, droits) : **à rédiger et à confirmer**.
 - **Délai de réponse** à une demande : **à confirmer**.
@@ -101,8 +108,12 @@ choix du PO (« réponses recommandées par défaut ») **à confirmer** par le 
 
 - Accès réservé aux comptes créés sur invitation ; double authentification TOTP obligatoire ;
   sessions courtes ; limitation des tentatives de connexion ; rôles vérifiés côté serveur.
-- Journal d'audit en ajout seul (trigger PostgreSQL) : connexions, consultations de dossier,
-  décisions, exports, purges, droits des personnes ; anonymisation contrôlée et elle-même tracée.
+- Journal d'audit en ajout seul (trigger PostgreSQL : ni suppression, ni vidage, et seule une
+  anonymisation par effacement est admise) : connexions, consultations de dossier, décisions,
+  exports, purges, droits des personnes ; anonymisation contrôlée et elle-même tracée. Cible de
+  production : fonction dédiée (`SECURITY DEFINER`) et retrait du droit de modification au
+  compte applicatif (**à mettre en place avec l'hébergeur**).
+- Clé HMAC de la liste d'exclusion dédiée et obligatoire en production.
 - Secrets uniquement en variables d'environnement ; secrets TOTP chiffrés en base.
 - Lecture seule sur la base et le stockage du site ; aucune écriture côté site.
 - Minimisation : noms de fichiers génériques (la CIN parfois présente dans le nom d'origine n'est
@@ -110,7 +121,23 @@ choix du PO (« réponses recommandées par défaut ») **à confirmer** par le 
 - Chiffrement des flux (HTTPS) ; chiffrement au repos de la base et des sauvegardes : **à
   confirmer** avec l'hébergeur.
 
-## 8. Points à faire valider par la CNDP ou le DPO
+## 8. Limites connues
+
+- **Vision** : documents numérisés transmis en clair à l'IA (§4).
+- **Pseudonymisation des textes** : réidentification indirecte possible (§4).
+- **Journal d'audit après une suppression** : les recherches partielles ou mal orthographiées,
+  et les textes libres d'autres dossiers qui nommeraient la personne, ne sont anonymisés qu'à
+  l'échéance de `CONSERVATION_AUDIT_PII_JOURS` (spécification KAN-22/31, CA16).
+- **Protection du journal** : tant que la variante cible (§7) n'est pas en place, un accès
+  direct à la base avec le compte applicatif peut encore **effacer** des valeurs du journal
+  (jamais les réécrire, ni supprimer une entrée) sans que cet effacement soit journalisé.
+- **Fichiers sur Spaces et base du site** : hors de l'application ; ni purgés ni supprimés par
+  elle.
+- **Journaux techniques, Redis, sauvegardes** (§3, §5) : non couverts par la purge de
+  l'application.
+- **Export du droit d'accès** : fichier hors de l'application une fois téléchargé (§3).
+
+## 9. Points à faire valider par la CNDP ou le DPO
 
 1. Qualification du transfert vers l'Allemagne (Spaces, base de l'application) et vers le pays de
    traitement de l'API Claude ; régime applicable (déclaration, autorisation préalable) — **à
@@ -129,9 +156,14 @@ choix du PO (« réponses recommandées par défaut ») **à confirmer** par le 
    salariés — **à confirmer**.
 8. Rôle de Mafoa vis-à-vis des clients publics (responsable de traitement ou sous-traitant) et
    conséquences sur les droits des personnes et les durées — **à confirmer**.
-9. Procédure de réponse aux demandes (vérification d'identité, délai, canal) — **à confirmer**.
+9. Procédure de réponse aux demandes (vérification d'identité, délai, canal), y compris la
+   transmission et la destruction de l'export JSON — **à confirmer**.
+10. Durée de conservation des **empreintes HMAC** de la liste d'exclusion (illimitée par
+    défaut ; une empreinte à clé secrète reste une donnée pseudonymisée) — **à confirmer**.
+11. Durée de conservation et localisation des journaux techniques (application, mandataire),
+    des données Redis et des sauvegardes — **à confirmer**.
 
-## 9. Paramètres de configuration concernés
+## 10. Paramètres de configuration concernés
 
 | Variable | Défaut | Rôle |
 |---|---|---|
@@ -140,4 +172,4 @@ choix du PO (« réponses recommandées par défaut ») **à confirmer** par le 
 | `CONSERVATION_CANDIDATS_JOURS` | `730` | conservation des dossiers |
 | `CONSERVATION_AUDIT_PII_JOURS` | `730` | anonymisation du journal |
 | `DELAI_RECOURS_JOURS` | `60` | délai de recours des concours |
-| `CONSERVATION_EXCLUSION_CLE` | dérivée de `DJANGO_SECRET_KEY` | clé HMAC de la liste d'exclusion |
+| `CONSERVATION_EXCLUSION_CLE` | **obligatoire en production** (32 octets minimum) ; en développement, dérivée de `DJANGO_SECRET_KEY` | clé HMAC de la liste d'exclusion ; ne jamais la changer (la synchronisation refuse de tourner si elle ne correspond plus) |
