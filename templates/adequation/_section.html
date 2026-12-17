@@ -1,4 +1,4 @@
-{% load i18n %}
+{% load i18n bidi %}
 {% comment %}
 Adéquation avec l'offre (KAN-43, règle 32). Aide à la décision : aucun libellé de recommandation,
 aucune couleur rouge / verte associée au score. Pendant une analyse active, le fragment est
@@ -57,7 +57,7 @@ rafraîchi toutes les 3 s et n'affiche que l'état (aucune donnée du dossier).
   <div class="alert alert-warning" role="note" data-adequation-perimee>{% include "components/icon.html" with name="alert" size="alert-icon" %}<p>{% translate "L’offre ou le CV a changé depuis cette analyse : relancez-la pour un résultat à jour." %}</p></div>
   {% endif %}
   {% if adq_cv_remplace_le %}
-  <div class="alert alert-warning" role="note" data-adequation-cv-remplace>{% include "components/icon.html" with name="alert" size="alert-icon" %}<p>{% blocktranslate with d=adq_cv_remplace_le|date:"d/m/Y" %}Analyse faite sur une version du CV remplacée sur le site le {{ d }}.{% endblocktranslate %}</p></div>
+  <div class="alert alert-warning" role="note" data-adequation-cv-remplace>{% include "components/icon.html" with name="alert" size="alert-icon" %}<p>{% blocktranslate with d=adq_cv_remplace_le|date:"d/m/Y"|ltr %}Analyse faite sur une version du CV remplacée sur le site le {{ d }}.{% endblocktranslate %}</p></div>
   {% endif %}
   {% if adq_version_anterieure %}
   <div class="alert alert-warning" role="note" data-adequation-version-anterieure>{% include "components/icon.html" with name="alert" size="alert-icon" %}<p>{% translate "Analyse faite avec une version antérieure (prompt, pondérations ou lexiques) : relancez-la pour un résultat à jour." %}</p></div>
@@ -85,13 +85,13 @@ rafraîchi toutes les 3 s et n'affiche que l'état (aucune donnée du dossier).
         <span class="flex flex-wrap items-center gap-2">
           <span class="badge badge-plain {% if d.evaluation == 'deterministe' %}badge-neutre{% else %}badge-non_evaluee{% endif %}" data-origine="{{ d.evaluation }}">{{ d.origine_label }}</span>
           <span class="badge badge-plain {% if d.etat == 'a_verifier' %}badge-a_verifier{% elif d.etat == 'non_applicable' %}badge-non_evaluee{% else %}badge-neutre{% endif %}">{{ d.etat_label }}</span>
-          {% if d.etat == "evalue" %}<span class="font-semibold tabular-nums text-ink-900" data-note>{{ d.note|floatformat:"-1" }}</span><span class="meta">/ 100 · {% blocktranslate with c=d.contribution|floatformat:1 %}contribution {{ c }} pt{% endblocktranslate %}</span>{% endif %}
+          {% if d.etat == "evalue" %}<span class="inline-flex items-center gap-2" dir="ltr"><span class="font-semibold tabular-nums text-ink-900" data-note>{{ d.note|floatformat:"-1" }}</span>{% blocktranslate with c=d.contribution|floatformat:1 asvar contribution %}contribution {{ c }} pt{% endblocktranslate %}<span class="meta">/ 100 · {{ contribution|isole }}</span></span>{% endif %}
         </span>
       </div>
       {% if d.etat != "non_applicable" or d.constate %}
       <dl class="mt-3 grid gap-3 sm:grid-cols-2">
-        <div><dt class="meta font-medium uppercase tracking-wide">{% translate "Attendu" %}</dt><dd class="mt-0.5 text-ink-900">{{ d.attendu|default:"—" }}</dd></div>
-        <div><dt class="meta font-medium uppercase tracking-wide">{% translate "Constaté" %}</dt><dd class="mt-0.5 text-ink-900" data-constate>{{ d.constate|default:"—" }}</dd></div>
+        <div><dt class="meta font-medium uppercase tracking-wide">{% translate "Attendu" %}</dt><dd class="mt-0.5 text-ink-900">{{ d.attendu|isole|default:"—" }}</dd></div>
+        <div><dt class="meta font-medium uppercase tracking-wide">{% translate "Constaté" %}</dt><dd class="mt-0.5 text-ink-900" data-constate>{{ d.constate|isole|default:"—" }}</dd></div>
         {% if d.justification %}<div class="sm:col-span-2"><dt class="meta font-medium uppercase tracking-wide">{% translate "Justification" %}</dt><dd class="mt-0.5 text-ink-800">{{ d.justification }}</dd></div>{% endif %}
       </dl>
       {% endif %}
@@ -147,8 +147,8 @@ rafraîchi toutes les 3 s et n'affiche que l'état (aucune donnée du dossier).
   {% if a.nb_elements_ecartes %}<p class="text-xs text-ink-700" data-elements-ecartes>{% blocktranslate count n=a.nb_elements_ecartes %}{{ n }} élément écarté faute de source vérifiable.{% plural %}{{ n }} éléments écartés faute de source vérifiable.{% endblocktranslate %}</p>{% endif %}
 
   <p class="border-t border-ink-100 pt-3 text-xs text-ink-600" data-adequation-pied>
-    {% blocktranslate with date=a.terminee_le|date:"d/m/Y H:i" qui=a.lance_par modele=a.modele|default:"—" prompt=a.prompt_version pond=a.ponderations_version calc=a.adequation_version lex=a.lexiques_version|default:"—" %}Analyse du {{ date }}, lancée par {{ qui }} · modèle {{ modele }} · prompt v{{ prompt }} · pondérations v{{ pond }} · calcul v{{ calc }} · lexiques v{{ lex }}{% endblocktranslate %}
-    {% if a.cv_piece_id %} · {% blocktranslate with n=a.cv_piece_id %}CV pièce n° {{ n }}{% endblocktranslate %}{% if a.cv_pages %} p. {{ a.cv_pages }}{% endif %}{% if a.piece_sha256 %} ({{ a.piece_sha256|slice:":12" }}…){% endif %}{% endif %}
+    {% blocktranslate with date=a.terminee_le|date:"d/m/Y H:i"|ltr qui=a.lance_par modele=a.modele|default:"—" prompt=a.prompt_version pond=a.ponderations_version calc=a.adequation_version lex=a.lexiques_version|default:"—" %}Analyse du {{ date }}, lancée par {{ qui }} · modèle {{ modele }} · prompt v{{ prompt }} · pondérations v{{ pond }} · calcul v{{ calc }} · lexiques v{{ lex }}{% endblocktranslate %}
+    {% if a.cv_piece_id %} · {% blocktranslate with n=a.cv_piece_id %}CV pièce n° {{ n }}{% endblocktranslate %}{% if a.cv_pages %} {% translate "p." context "page" %} {{ a.cv_pages|ltr }}{% endif %}{% if a.piece_sha256 %} ({{ a.piece_sha256|slice:":12"|ltr }}…){% endif %}{% endif %}
     {% if a.source_experience == "donnees_declarees" %} · {% translate "dates d’expérience : données déclarées" %}{% endif %}
   </p>
   {% endwith %}{% endif %}
@@ -158,10 +158,10 @@ rafraîchi toutes les 3 s et n'affiche que l'état (aucune donnée du dossier).
     <summary class="link">{% blocktranslate count n=adq_precedentes|length %}{{ n }} analyse précédente{% plural %}{{ n }} analyses précédentes{% endblocktranslate %}</summary>
     <ul class="mt-3 space-y-2">
       {% for p in adq_precedentes %}
-      <li class="flex flex-wrap items-center gap-2" data-analyse-precedente="{{ p.pk }}"><span class="tabular-nums text-ink-700">{{ p.created_at|date:"d/m/Y H:i" }}</span>
+      <li class="flex flex-wrap items-center gap-2" data-analyse-precedente="{{ p.pk }}"><span class="tabular-nums text-ink-700">{{ p.created_at|date:"d/m/Y H:i"|ltr }}</span>
         <strong>{{ p.get_statut_display }}</strong>
-        {% if p.statut == "terminee" %}<span class="tabular-nums">{% if p.score_global is not None %}{{ p.score_global }} / 100{% else %}—{% endif %}</span>{% endif %}
-        <span class="meta">· prompt v{{ p.prompt_version|default:"—" }} · {% translate "pondérations" %} v{{ p.ponderations_version }} · {% translate "calcul" %} v{{ p.adequation_version }}</span></li>
+        {% if p.statut == "terminee" %}<span class="tabular-nums" dir="ltr">{% if p.score_global is not None %}{{ p.score_global }} / 100{% else %}—{% endif %}</span>{% endif %}
+        <span class="meta">· {% translate "prompt" %} v{{ p.prompt_version|default:"—" }} · {% translate "pondérations" %} v{{ p.ponderations_version }} · {% translate "calcul" %} v{{ p.adequation_version }}</span></li>
       {% endfor %}
     </ul>
     {% if adq_precedentes_masquees %}<p class="mt-2 text-xs text-ink-600">{% translate "Les analyses plus anciennes ne sont pas affichées." %}</p>{% endif %}

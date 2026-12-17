@@ -1,8 +1,9 @@
 {% extends "admin/base_site.html" %}
+{% load i18n %}
 {% comment %}Confirmation de la réinitialisation du TOTP d'un utilisateur (KAN-18, règles 12 à 15).{% endcomment %}
 {% block breadcrumbs %}
 <div class="breadcrumbs">
-  <a href="{% url 'admin:index' %}">Accueil</a>
+  <a href="{% url 'admin:index' %}">{% translate "Accueil" %}</a>
   › <a href="{% url 'admin:app_list' app_label=opts.app_label %}">{{ opts.app_config.verbose_name }}</a>
   › <a href="{% url 'admin:accounts_user_changelist' %}">{{ opts.verbose_name_plural|capfirst }}</a>
   › <a href="{{ fiche_url }}">{{ cible }}</a>
@@ -11,14 +12,14 @@
 {% endblock %}
 {% block content %}
 <div id="content-main">
-  <p>Vous allez réinitialiser la double authentification de <strong>{{ cible.email }}</strong>{% if cible.full_name %} ({{ cible.full_name }}){% endif %}.</p>
+  <p>{% if cible.full_name %}{% blocktranslate with email=cible.email nom=cible.full_name %}Vous allez réinitialiser la double authentification de <strong>{{ email }}</strong> ({{ nom }}).{% endblocktranslate %}{% else %}{% blocktranslate with email=cible.email %}Vous allez réinitialiser la double authentification de <strong>{{ email }}</strong>.{% endblocktranslate %}{% endif %}</p>
   <ul>
-    <li>son application d’authentification et ses codes de récupération ne fonctionneront plus ;</li>
-    <li>toutes ses sessions ouvertes sont fermées immédiatement ;</li>
-    <li>à sa prochaine connexion, il ou elle devra réactiver la double authentification avant d’accéder à l’application ;</li>
-    <li>l’action est inscrite au journal d’audit avec votre nom et le motif.</li>
+    <li>{% translate "son application d’authentification et ses codes de récupération ne fonctionneront plus ;" %}</li>
+    <li>{% translate "toutes ses sessions ouvertes sont fermées immédiatement ;" %}</li>
+    <li>{% translate "à sa prochaine connexion, il ou elle devra réactiver la double authentification avant d’accéder à l’application ;" %}</li>
+    <li>{% translate "l’action est inscrite au journal d’audit avec votre nom et le motif." %}</li>
   </ul>
-  <p>Vérifiez l’identité de la personne par un autre canal avant de confirmer.</p>
+  <p>{% translate "Vérifiez l’identité de la personne par un autre canal avant de confirmer." %}</p>
   <form method="post" novalidate>
     {% csrf_token %}
     {% if form.non_field_errors %}{{ form.non_field_errors }}{% endif %}
@@ -38,8 +39,8 @@
       {% endfor %}
     </fieldset>
     <div class="submit-row">
-      <input type="submit" class="default" value="Réinitialiser la double authentification">
-      <a href="{{ fiche_url }}" class="closelink">Annuler</a>
+      <input type="submit" class="default" value="{% translate 'Réinitialiser la double authentification' %}">
+      <a href="{{ fiche_url }}" class="closelink">{% translate "Annuler" %}</a>
     </div>
   </form>
 </div>

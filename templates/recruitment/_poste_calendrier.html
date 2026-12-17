@@ -1,4 +1,4 @@
-{% load i18n %}{% comment %}
+{% load i18n bidi %}{% comment %}
 Calendrier d'un poste (KAN-46, règles 22 à 29), lecture seule : clôture, étape courante,
 étapes datées et publications (titre et date seulement). Paramètre : poste (avec
 ``publications_visibles`` préchargées).
@@ -18,7 +18,7 @@ Calendrier d'un poste (KAN-46, règles 22 à 29), lecture seule : clôture, éta
     <ol class="mt-1 space-y-1" data-etapes>
       {% for e in etapes %}
       <li class="flex flex-wrap gap-x-2{% if e.courante %} font-semibold text-ink-900{% endif %}" data-etape="{{ e.rang }}"{% if e.courante %} data-etape-courante aria-current="step"{% endif %}>
-        <span class="tabular-nums text-ink-600">{{ e.date|date:"d/m/Y"|default:"—" }}</span>
+        <span class="tabular-nums text-ink-600">{{ e.date|date:"d/m/Y"|ltr|default:"—" }}</span>
         <span>{{ e.libelle }}</span>{% if e.courante %} <span class="text-xs font-normal text-ink-600">({% translate "étape en cours" %})</span>{% endif %}
       </li>
       {% endfor %}
@@ -32,7 +32,7 @@ Calendrier d'un poste (KAN-46, règles 22 à 29), lecture seule : clôture, éta
     {% if poste.publications_visibles %}
     <ul class="mt-1 space-y-1" data-publications>
       {% for pub in poste.publications_visibles %}
-      <li data-publication="{{ pub.pk }}"><span class="tabular-nums text-ink-600">{{ pub.date_publication|date:"d/m/Y"|default:"—" }}</span> {{ pub.titre }} <span class="text-xs text-ink-600">({{ pub.get_nature_display }})</span></li>
+      <li data-publication="{{ pub.pk }}"><span class="tabular-nums text-ink-600">{{ pub.date_publication|date:"d/m/Y"|ltr|default:"—" }}</span> {{ pub.titre }} <span class="text-xs text-ink-600">({{ pub.get_nature_display }})</span></li>
       {% endfor %}
     </ul>
     {% else %}

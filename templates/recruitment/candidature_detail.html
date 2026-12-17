@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% load i18n %}
-{% load static %}
+{% load static bidi %}
 {% block head_title %}{% blocktranslate with pk=c.pk %}Fiche candidature n° {{ pk }}{% endblocktranslate %}{% endblock %}
 {% block extra_head %}<script src="{% static 'js/visionneuse.js' %}" defer></script>{% endblock %}
 {% block content %}
@@ -37,18 +37,18 @@
     </div>
     <dl class="grid w-full gap-3 text-sm sm:w-auto sm:min-w-64">
       <div class="flex items-center justify-between gap-4"><dt class="text-ink-600">{% translate "Statut" %} :</dt> <dd class="font-semibold" data-statut><span id="statut-candidature" class="badge badge-{{ c.statut }}">{{ c.get_statut_display }}</span></dd></div>
-      <div class="flex items-center justify-between gap-4"><dt class="text-ink-600">{% translate "Candidature du" %} :</dt> <dd class="font-medium tabular-nums text-ink-900">{{ c.date_candidature|date:"d/m/Y H:i" }}</dd></div>
+      <div class="flex items-center justify-between gap-4"><dt class="text-ink-600">{% translate "Candidature du" %} :</dt> <dd class="font-medium tabular-nums text-ink-900">{{ c.date_candidature|date:"d/m/Y H:i"|ltr }}</dd></div>
       <div class="flex items-center justify-between gap-4"><dt class="text-ink-600">{% translate "Anomalies" %} :</dt>
         <dd class="{% if nb_anomalies_non_resolues %}font-semibold text-amber-800{% else %}font-medium text-ink-900{% endif %}" id="nb-anomalies" data-nb-anomalies>
           {% blocktranslate count n=nb_anomalies_non_resolues %}{{ n }} anomalie non résolue{% plural %}{{ n }} anomalies non résolues{% endblocktranslate %}
         </dd></div>
       {% if c.est_spontanee %}
       <div class="flex items-center justify-between gap-4"><dt class="text-ink-600">{% translate "Conservation" %} :</dt>
-        <dd class="font-medium tabular-nums text-ink-900" data-fin-conservation>{% blocktranslate with d=fin_conservation|date:"d/m/Y" %}Données conservées jusqu’au {{ d }}{% endblocktranslate %}</dd></div>
+        <dd class="font-medium tabular-nums text-ink-900" data-fin-conservation>{% blocktranslate with d=fin_conservation|date:"d/m/Y"|ltr %}Données conservées jusqu’au {{ d }}{% endblocktranslate %}</dd></div>
       {% endif %}
     </dl>
   </div>
-  {% if c.source_synced_at %}<p class="border-t border-ink-100 px-5 py-2.5 text-xs text-ink-600 sm:px-6">{% blocktranslate with d=c.source_synced_at|date:"d/m/Y H:i" %}Données du site synchronisées le {{ d }}{% endblocktranslate %}</p>{% endif %}
+  {% if c.source_synced_at %}<p class="border-t border-ink-100 px-5 py-2.5 text-xs text-ink-600 sm:px-6">{% blocktranslate with d=c.source_synced_at|date:"d/m/Y H:i"|ltr %}Données du site synchronisées le {{ d }}{% endblocktranslate %}</p>{% endif %}
 </header>
 
 {% include "recruitment/_cycle_de_vie.html" %}
@@ -56,7 +56,7 @@
 {% if ecart %}
 <div class="alert alert-info mb-6" role="note" data-ecart>
   {% include "components/icon.html" with name="info" size="alert-icon" %}
-  <p>{% with d=decisions.0 %}{% blocktranslate with verdict=derniere_verification.get_resultat_display date=d.created_at|date:"d/m/Y" statut=c.get_statut_display %}Le moteur d’éligibilité indique « {{ verdict }} » ; la décision humaine du {{ date }} reste en vigueur (statut « {{ statut }} »).{% endblocktranslate %}{% endwith %}</p>
+  <p>{% with d=decisions.0 %}{% blocktranslate with verdict=derniere_verification.get_resultat_display date=d.created_at|date:"d/m/Y"|ltr statut=c.get_statut_display %}Le moteur d’éligibilité indique « {{ verdict }} » ; la décision humaine du {{ date }} reste en vigueur (statut « {{ statut }} »).{% endblocktranslate %}{% endwith %}</p>
 </div>
 {% endif %}
 
@@ -131,7 +131,7 @@
   <div class="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-control bg-ink-50 px-4 py-3 text-sm">
     <span class="text-ink-700">{% translate "Verdict du moteur" %} :</span>
     <strong data-verdict-global>{% include "components/verdict.html" with code=v.resultat label=v.get_resultat_display %}</strong>
-    <span class="meta">{% blocktranslate with version=v.moteur_version date=v.created_at|date:"d/m/Y H:i" %}moteur {{ version }}, le {{ date }}{% endblocktranslate %}</span>
+    <span class="meta">{% blocktranslate with version=v.moteur_version date=v.created_at|date:"d/m/Y H:i"|ltr %}moteur {{ version }}, le {{ date }}{% endblocktranslate %}</span>
     {% if sources %}<span class="meta">· {% translate "Sources" %} : {{ sources|join:", " }}</span>{% endif %}
   </div>
   <ol class="space-y-3" data-criteres aria-label="{% translate 'Critères d’éligibilité' %}">
@@ -145,9 +145,9 @@
         <span>{% if d.verdict %}{% include "components/verdict.html" with code=d.verdict label=d.verdict %}{% else %}—{% endif %}</span>
       </div>
       <dl class="mt-3 grid gap-3 sm:grid-cols-2">
-        <div><dt class="meta font-medium uppercase tracking-wide">{% translate "Attendu" %}</dt><dd class="mt-0.5 text-ink-900">{{ d.attendu|default:"—" }}</dd></div>
-        <div><dt class="meta font-medium uppercase tracking-wide">{% translate "Constaté" %}</dt><dd class="mt-0.5 text-ink-900">{{ d.constate|default:"—" }}</dd></div>
-        <div class="sm:col-span-2"><dt class="meta font-medium uppercase tracking-wide">{% translate "Raison" %}</dt><dd class="mt-0.5 text-ink-800">{{ d.raison|default:"—" }}</dd></div>
+        <div><dt class="meta font-medium uppercase tracking-wide">{% translate "Attendu" %}</dt><dd class="mt-0.5 text-ink-900">{{ d.attendu|isole|default:"—" }}</dd></div>
+        <div><dt class="meta font-medium uppercase tracking-wide">{% translate "Constaté" %}</dt><dd class="mt-0.5 text-ink-900">{{ d.constate|isole|default:"—" }}</dd></div>
+        <div class="sm:col-span-2"><dt class="meta font-medium uppercase tracking-wide">{% translate "Raison" %}</dt><dd class="mt-0.5 text-ink-800">{{ d.raison|isole|default:"—" }}</dd></div>
       </dl>
     </li>
     {% empty %}
@@ -160,7 +160,7 @@
     <summary class="link">{% blocktranslate count n=verifications_precedentes|length %}{{ n }} vérification précédente{% plural %}{{ n }} vérifications précédentes{% endblocktranslate %}</summary>
     <ul class="mt-3 space-y-2">
       {% for v in verifications_precedentes %}
-      <li class="flex flex-wrap items-center gap-2"><span class="tabular-nums text-ink-700">{{ v.created_at|date:"d/m/Y H:i" }}</span> <span class="meta">· {% translate "moteur" %} {{ v.moteur_version }} ·</span> <strong>{{ v.get_resultat_display }}</strong></li>
+      <li class="flex flex-wrap items-center gap-2"><span class="tabular-nums text-ink-700">{{ v.created_at|date:"d/m/Y H:i"|ltr }}</span> <span class="meta">· {% translate "moteur" %} {{ v.moteur_version }} ·</span> <strong>{{ v.get_resultat_display }}</strong></li>
       {% endfor %}
     </ul>
     {% if verifications_masquees %}<p class="mt-2 text-xs text-ink-600" data-verifications-masquees>{% blocktranslate count n=verifications_masquees %}{{ n }} vérification plus ancienne n’est pas affichée.{% plural %}{{ n }} vérifications plus anciennes ne sont pas affichées.{% endblocktranslate %}</p>{% endif %}
@@ -191,10 +191,10 @@
   </div>
   <dl class="card-body dl-grid">
     <dt>{% translate "Nom et prénom" %}</dt><dd>{{ candidat.nom_affiche }}</dd>
-    <dt>{% translate "CIN" %}</dt><dd>{{ candidat.cin|default:_("Non renseigné") }}</dd>
-    <dt>{% translate "Date de naissance" %}</dt><dd class="tabular-nums">{{ candidat.date_naissance|date:"d/m/Y"|default:_("Non renseigné") }}</dd>
-    <dt>{% translate "Email" %}</dt><dd class="break-all">{{ candidat.email|default:_("Non renseigné") }}</dd>
-    <dt>{% translate "Téléphone" %}</dt><dd class="tabular-nums">{{ candidat.telephone|default:_("Non renseigné") }}</dd>
+    <dt>{% translate "CIN" %}</dt><dd>{{ candidat.cin|ltr|default:_("Non renseigné") }}</dd>
+    <dt>{% translate "Date de naissance" %}</dt><dd class="tabular-nums">{{ candidat.date_naissance|date:"d/m/Y"|ltr|default:_("Non renseigné") }}</dd>
+    <dt>{% translate "Email" %}</dt><dd class="break-all">{{ candidat.email|ltr|default:_("Non renseigné") }}</dd>
+    <dt>{% translate "Téléphone" %}</dt><dd class="tabular-nums">{{ candidat.telephone|ltr|default:_("Non renseigné") }}</dd>
     <dt>{% translate "Ville" %}</dt><dd>{{ candidat.ville|default:_("Non renseigné") }}</dd>
   </dl>
 </section>
@@ -217,7 +217,7 @@
         </div>
         <div class="truncate text-ink-700" title="{{ p.nom_fichier }}">— {{ p.nom_fichier }}</div>
         <div class="meta">
-          {{ p.content_type|default:"—" }} · {% if p.taille %}{{ p.taille|filesizeformat }}{% else %}—{% endif %} · {% translate "reçue le" %} {{ p.recue_le|date:"d/m/Y"|default:"—" }}
+          {{ p.content_type|default:"—" }} · {% if p.taille %}{{ p.taille|filesizeformat|isole }}{% else %}—{% endif %} · {% translate "reçue le" %} {{ p.recue_le|date:"d/m/Y"|ltr|default:"—" }}
         </div>
       </div>
       {# Sans JavaScript : la pièce s'ouvre dans un nouvel onglet (KAN-12, règle 19). #}
@@ -239,7 +239,7 @@
           <span class="font-medium text-ink-900">{{ p.get_type_display }}</span>
           <div class="truncate text-ink-700" title="{{ p.nom_fichier }}">— {{ p.nom_fichier }}</div>
           <div class="meta">
-            {% if p.remplacee_le %}{% blocktranslate with date=p.remplacee_le|date:"d/m/Y" %}Version remplacée sur le site le {{ date }}{% endblocktranslate %}{% else %}{% blocktranslate with date=p.absente_du_site_le|date:"d/m/Y" %}Pièce retirée du site le {{ date }}{% endblocktranslate %}{% endif %}
+            {% if p.remplacee_le %}{% blocktranslate with date=p.remplacee_le|date:"d/m/Y"|ltr %}Version remplacée sur le site le {{ date }}{% endblocktranslate %}{% else %}{% blocktranslate with date=p.absente_du_site_le|date:"d/m/Y"|ltr %}Pièce retirée du site le {{ date }}{% endblocktranslate %}{% endif %}
           </div>
         </div>
         <a href="{% url 'recruitment:piece_contenu' c.pk p.pk %}" target="_blank" rel="noopener" hx-get="{% url 'recruitment:piece_visionneuse' c.pk p.pk %}" hx-target="#visionneuse" class="btn-secondary btn-sm min-h-10 shrink-0" data-consulter="{{ p.pk }}">{% translate "Consulter" %}<span class="sr-only"> : {{ p.get_type_display }}</span></a>

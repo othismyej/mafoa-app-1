@@ -1,4 +1,4 @@
-{% load i18n %}
+{% load i18n bidi %}
 {# Tri courant, rattaché au formulaire de filtres : il est conservé quand un filtre change. #}
 <input type="hidden" name="tri" value="{{ flt.tri_param }}" form="filtres">
 {% if not total %}
@@ -37,7 +37,7 @@
     <tr role="row" data-candidature-id="{{ c.pk }}"{% if c.dernier_verdict == 'a_verifier' %} data-a-verifier{% endif %}>
       <td role="cell" class="cellule-selection w-12 !pe-0 !ps-2 {% if c.dernier_verdict == 'a_verifier' %}border-s-4 border-s-amber-400{% else %}border-s-4 border-s-transparent{% endif %}">{% if lot_actif %}<label class="lot-case"><input type="checkbox" class="lot-check" name="ids" value="{{ c.pk }}" form="lot" data-lot-case aria-label="{% blocktranslate with nom=c.candidat %}Sélectionner {{ nom }}{% endblocktranslate %}"></label>{% endif %}</td>
       <td role="cell" class="max-w-xs truncate font-medium" title="{{ c.candidat }}" data-col="candidat"><a href="{% url 'recruitment:candidature_detail' c.pk %}" class="link" hx-boost="false">{{ c.candidat }}</a></td>
-      <td role="cell" class="whitespace-nowrap tabular-nums text-ink-700" data-col="date" data-label="{% translate 'Date de candidature' %}">{{ c.date_candidature|date:"d/m/Y H:i" }}</td>
+      <td role="cell" class="whitespace-nowrap tabular-nums text-ink-700" data-col="date" data-label="{% translate 'Date de candidature' %}">{{ c.date_candidature|date:"d/m/Y H:i"|ltr }}</td>
       <td role="cell" data-col="statut" data-label="{% translate 'Statut' %}"><span class="flex flex-wrap items-center gap-1">{% include "components/badge_statut.html" with code=c.statut label=c.get_statut_display %}{% if c.absente_du_site_le %}{% include "components/badge_presence.html" with c=c %}{% endif %}</span></td>
       <td role="cell" data-col="verdict" data-label="{% translate 'Verdict d’éligibilité' %}">{% include "components/verdict.html" with code=c.dernier_verdict label="" %}</td>
       <td role="cell" data-col="anomalies" data-label="{% translate 'Anomalies' %}">{% if c.nb_anomalies %}<span class="inline-flex items-center gap-2"><span class="font-semibold tabular-nums text-ink-900">{{ c.nb_anomalies }}</span>

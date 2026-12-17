@@ -55,7 +55,7 @@ from integrations.site_source.identifiants import (
 )
 from integrations.site_source.sync import TYPES_OBJETS, SyncError, sync_from_source
 
-from .conftest import make_user
+from .conftest import make_user, sans_isolants
 
 N = NiveauEtudes
 NORD = identifiant_fixture("C-NORD-2026")
@@ -830,8 +830,8 @@ def test_ca22_ecran(client, synced):
     assert poste.heure_limite == time(17, 0)
     client.force_login(make_user("dir1@example.com", Role.DIRECTION))
     attendu = texte_cloture_attendu(poste.cloture_le, "17:00")
-    assert attendu in client.get(poste_url(poste)).content.decode()
-    assert attendu in client.get(concours_url(poste.concours)).content.decode()
+    assert attendu in sans_isolants(client.get(poste_url(poste)).content.decode())
+    assert attendu in sans_isolants(client.get(concours_url(poste.concours)).content.decode())
 
 
 def test_ca23_maroc_a_utc_0():
@@ -840,7 +840,9 @@ def test_ca23_maroc_a_utc_0():
         pytest.skip("Prérequis non rempli : Africa/Casablanca n'est pas à UTC+0 le 01/03/2026.")
     poste = poste_non_enregistre(date(2026, 3, 1), time(23, 59))
     assert poste.cloture_affichee == {"texte": "01/03/2026 à 22:59", "heure_site": "23:59"}
-    html = render_to_string("recruitment/_cloture.html", {"cl": poste.cloture_affichee})
+    html = sans_isolants(
+        render_to_string("recruitment/_cloture.html", {"cl": poste.cloture_affichee})
+    )
     assert re.sub(r"\s+", " ", html).strip() == (
         '01/03/2026 à 22:59 <span class="text-xs font-normal text-ink-600" data-heure-site>'
         "(23:59 selon le site, UTC+1)</span>"
@@ -1002,7 +1004,7 @@ def test_ca27_publications(client):
         {"content", "contenu", "media_file", "fichier"}
     )
     client.force_login(make_user("dir1@example.com", Role.DIRECTION))
-    html = client.get(poste_url(pub.poste)).content.decode()
+    html = sans_isolants(client.get(poste_url(pub.poste)).content.decode())
     assert (
         f'data-publication="{pub.pk}"' in html and "30/10/2026</span> Liste des candidats" in html
     )

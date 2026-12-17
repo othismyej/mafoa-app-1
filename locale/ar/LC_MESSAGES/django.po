@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-16 23:17+0000\n"
+"POT-Creation-Date: 2026-12-16 23:45+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -2148,12 +2148,38 @@ msgstr ""
 msgid "Sign In"
 msgstr ""
 
+#: templates/account/login.html:15
+msgid ""
+"Accès réservé à la direction de Mafoa Management. Les comptes sont créés sur "
+"invitation."
+msgstr ""
+
 #: templates/account/login.html:38
 msgid "Sign in with a passkey"
 msgstr ""
 
 #: templates/account/login.html:43
 msgid "Send me a sign-in code"
+msgstr ""
+
+#: templates/accounts/accept_invitation.html:3
+#: templates/accounts/accept_invitation.html:5
+msgid "Activer mon compte"
+msgstr ""
+
+#: templates/accounts/accept_invitation.html:6
+#, python-format
+msgid "Invitation pour <strong>%(email)s</strong> (%(role)s)."
+msgstr ""
+
+#: templates/accounts/accept_invitation.html:10
+msgid "Créer mon compte"
+msgstr ""
+
+#: templates/accounts/accept_invitation.html:12
+msgid ""
+"Après la première connexion, la double authentification (application TOTP) "
+"sera obligatoire."
 msgstr ""
 
 #: templates/adequation/_consulter.html:1
@@ -2206,6 +2232,7 @@ msgstr ""
 
 #: templates/adequation/_section.html:46
 #: templates/adequation/lot_confirmation.html:24
+#: templates/admin/accounts/user/reinitialiser_totp.html:44
 #: templates/evaluation/_note_grille.html:43
 #: templates/evaluation/grilles_initialiser.html:25
 #: templates/mfa/authenticate.html:20
@@ -2342,6 +2369,11 @@ msgstr ""
 msgid "CV pièce n° %(n)s"
 msgstr ""
 
+#: templates/adequation/_section.html:151
+msgctxt "page"
+msgid "p."
+msgstr ""
+
 #: templates/adequation/_section.html:152
 msgid "dates d’expérience : données déclarées"
 msgstr ""
@@ -2356,6 +2388,10 @@ msgstr[2] ""
 msgstr[3] ""
 msgstr[4] ""
 msgstr[5] ""
+
+#: templates/adequation/_section.html:164
+msgid "prompt"
+msgstr ""
 
 #: templates/adequation/_section.html:164
 msgid "pondérations"
@@ -2418,6 +2454,54 @@ msgstr ""
 
 #: templates/adequation/lot_confirmation.html:28
 msgid "Revenir à l’offre"
+msgstr ""
+
+#: templates/admin/accounts/user/change_form.html:7
+#: templates/admin/accounts/user/reinitialiser_totp.html:43
+msgid "Réinitialiser la double authentification"
+msgstr ""
+
+#: templates/admin/accounts/user/reinitialiser_totp.html:7
+msgid "Accueil"
+msgstr ""
+
+#: templates/admin/accounts/user/reinitialiser_totp.html:16
+#, python-format
+msgid ""
+"Vous allez réinitialiser la double authentification de <strong>%(email)s</"
+"strong> (%(nom)s)."
+msgstr ""
+
+#: templates/admin/accounts/user/reinitialiser_totp.html:16
+#, python-format
+msgid ""
+"Vous allez réinitialiser la double authentification de <strong>%(email)s</"
+"strong>."
+msgstr ""
+
+#: templates/admin/accounts/user/reinitialiser_totp.html:18
+msgid ""
+"son application d’authentification et ses codes de récupération ne "
+"fonctionneront plus ;"
+msgstr ""
+
+#: templates/admin/accounts/user/reinitialiser_totp.html:19
+msgid "toutes ses sessions ouvertes sont fermées immédiatement ;"
+msgstr ""
+
+#: templates/admin/accounts/user/reinitialiser_totp.html:20
+msgid ""
+"à sa prochaine connexion, il ou elle devra réactiver la double "
+"authentification avant d’accéder à l’application ;"
+msgstr ""
+
+#: templates/admin/accounts/user/reinitialiser_totp.html:21
+msgid "l’action est inscrite au journal d’audit avec votre nom et le motif."
+msgstr ""
+
+#: templates/admin/accounts/user/reinitialiser_totp.html:23
+msgid ""
+"Vérifiez l’identité de la personne par un autre canal avant de confirmer."
 msgstr ""
 
 #: templates/allauth/layouts/entrance.html:15 templates/dashboard/index.html:7
