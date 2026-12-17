@@ -1042,6 +1042,10 @@ def test_ca38_migration_sur_table_peuplee():
         cursor.execute("SET CONSTRAINTS ALL IMMEDIATE")
     executor = MigrationExecutor(connection)
     executor.migrate([("audit", "0003_kan14_access_denied_index")])
+    # Retour au dernier état (KAN-31 : colonne ``anonymise_le``) avant la lecture par l'ORM ; les
+    # migrations suivantes passent aussi sur la table peuplée.
+    executor = MigrationExecutor(connection)
+    executor.migrate(executor.loader.graph.leaf_nodes())
     e = JournalAudit.objects.get(pk=entry_id)
     assert e.object_repr == "Candidature #1" and e.metadata == {"candidature_id": 1}
 

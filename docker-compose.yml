@@ -55,7 +55,8 @@ services:
     <<: *app
     command: celery -A config worker --loglevel=info
 
-  # Tâches planifiées (purge de conservation, KAN-22). Une seule instance.
+  # Tâches périodiques (KAN-22 / KAN-31 : purge quotidienne et anonymisation du
+  # journal). Une seule instance.
   beat:
     <<: *app
     command: celery -A config beat --loglevel=info --schedule /tmp/celerybeat-schedule

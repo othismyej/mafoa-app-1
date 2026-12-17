@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% load i18n bidi %}
+{% block head_title %}{% translate "Droits des personnes" %}{% endblock %}
+{% block content %}
+<nav class="breadcrumb" aria-label="{% translate 'Fil d’Ariane' %}">
+  <a href="{% url 'dashboard' %}">{% translate "Tableau de bord" %}</a>
+  <span class="breadcrumb-sep" aria-hidden="true">›</span>
+  <a href="{% url 'conformite:droits_recherche' %}">{% translate "Droits des personnes" %}</a>
+  <span class="breadcrumb-sep" aria-hidden="true">›</span>
+  <span class="breadcrumb-current" aria-current="page">{% blocktranslate with id=candidat.pk %}Candidat n° {{ id }}{% endblocktranslate %}</span>
+</nav>
+
+<header class="mb-6">
+  <p class="page-eyebrow">{% translate "Droits des personnes" %}</p>
+  <h1 class="page-title">{{ candidat.nom_affiche }}</h1>
+  <p class="mt-1 max-w-3xl text-sm text-ink-600">{% translate "Vérifiez l’identité du demandeur par un autre canal avant toute action." %}</p>
+</header>
+
+<div class="space-y-6">
+<section class="card" aria-labelledby="titre-identite">
+  <div class="card-header">
+    <h2 id="titre-identite" class="section-title flex items-center gap-2">{% include "components/icon.html" with name="user" size="h-5 w-5 text-ink-500" %}{% translate "Identité" %}</h2>
+  </div>
+  <dl class="card-body dl-grid" data-identite>
+    <dt>{% translate "Numéro" %}</dt><dd class="tabular-nums">{{ candidat.pk }}</dd>
+    <dt>{% translate "Email" %}</dt><dd class="break-all" dir="ltr">{{ candidat.email|default:"—" }}</dd>
+    <dt>{% translate "Téléphone" %}</dt><dd class="tabular-nums" dir="ltr">{{ candidat.telephone|default:"—" }}</dd>
+    <dt>{% translate "Importé le" %}</dt><dd class="tabular-nums">{{ candidat.created_at|date:"d/m/Y"|ltr }}</dd>
+  </dl>
+</section>
+
+<section class="card" aria-labelledby="titre-candidatures">
+  <div class="card-header">
+    <h2 id="titre-candidatures" class="section-title">{% translate "Candidatures détenues" %}</h2>
+  </div>
+  {% if candidatures %}
+  <div class="overflow-x-auto">
+  <table class="table-data" data-candidatures>
+    <thead><tr>
+      <th scope="col">{% translate "Candidature" %}</th>
+      <th scope="col">{% translate "Cible" %}</th>
+      <th scope="col">{% translate "Déposée le" %}</th>
+      <th scope="col">{% translate "Statut" %}</th>
+    </tr></thead>
+    <tbody>
+    {% for c in candidatures %}
+      <tr>
+        <td class="tabular-nums">{{ c.pk }}</td>
+        <td>{{ c.cible_libelle }}</td>
+        <td class="tabular-nums">{{ c.date_candidature|date:"d/m/Y"|ltr }}</td>
+        <td>{{ c.get_statut_display }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="card-body text-sm text-ink-600">{% translate "Aucune candidature." %}</p>
+  {% endif %}
+</section>
+
+<section class="card" aria-labelledby="titre-acces">
+  <div class="card-header">
+    <h2 id="titre-acces" class="section-title">{% translate "Droit d’accès" %}</h2>
+  </div>
+  <form method="post" action="{% url 'conformite:droits_export' candidat.pk %}" class="card-body space-y-4 text-sm" data-droit-acces>
+    {% csrf_token %}
+    <p class="text-ink-700">{% translate "Export JSON de toutes les données détenues par l’application : identité, candidatures, pièces (références), textes extraits, verdicts, notes, décisions, anomalies, analyses, appels IA et consultations du dossier. Une nouvelle saisie du mot de passe peut être demandée." %}</p>
+    <label class="check">{{ export_form.confirmation }} {{ export_form.confirmation.label }}</label>
+    <button type="submit" class="btn-secondary">{% translate "Exporter les données (JSON)" %}</button>
+  </form>
+</section>
+
+<section class="card" aria-labelledby="titre-suppression">
+  <div class="card-header">
+    <h2 id="titre-suppression" class="section-title">{% translate "Droit de suppression" %}</h2>
+  </div>
+  <form method="post" action="{% url 'conformite:droits_suppression' candidat.pk %}" class="card-body space-y-4 text-sm" novalidate data-droit-suppression>
+    {% csrf_token %}
+    <p class="text-ink-700">{% translate "Supprime immédiatement le candidat et toutes ses données : candidatures, souhaits, pièces (références), textes extraits, vérifications, notes, décisions, anomalies, analyses et traces IA. Les fichiers restent sur le site. Le journal d’audit garde une trace anonymisée." %}</p>
+    {% if blocages %}
+    <div class="alert alert-warning flex-col gap-2" role="alert" data-blocages>
+      <p>{% translate "La suppression immédiate est refusée :" %}</p>
+      <ul class="list-disc ps-5">{% for b in blocages %}<li>{{ b }}</li>{% endfor %}</ul>
+      {% if forcable %}<p>{% translate "Un forçage est possible avec un motif renforcé ; il est journalisé." %}</p>{% endif %}
+    </div>
+    {% endif %}
+    {% if suppression_form.non_field_errors %}<div class="alert alert-warning" role="alert" data-suppression-erreur>{% for e in suppression_form.non_field_errors %}<p>{{ e }}</p>{% endfor %}</div>{% endif %}
+    {% for field in suppression_form %}
+      {% if field.name == "confirmation" or field.name == "forcer" %}
+        {% if field.name == "confirmation" or blocages %}
+        <div>{{ field.errors }}<label class="check">{{ field }} {{ field.label }}</label></div>
+        {% endif %}
+      {% elif field.name != "motif_forcage" or blocages %}
+        <div>
+          {{ field.errors }}
+          <label class="field-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+          <textarea id="{{ field.id_for_label }}" name="{{ field.html_name }}" rows="3" maxlength="1000" class="field-input">{{ field.value|default_if_none:"" }}</textarea>
+          {% if field.help_text %}<p class="mt-1.5 text-xs text-ink-600">{{ field.help_text }}</p>{% endif %}
+        </div>
+      {% endif %}
+    {% endfor %}
+    <button type="submit" class="btn-primary">{% translate "Supprimer définitivement" %}</button>
+  </form>
+</section>
+</div>
+{% endblock %}

@@ -6,6 +6,8 @@ os.environ.setdefault("DJANGO_SECRET_KEY", "test-only-not-secret")
 os.environ.setdefault("DATABASE_URL", "postgres://mafoa:mafoa@localhost:5432/mafoa")
 # Clé Fernet de test (factice, publique) : permet aussi d'importer prod.py dans les tests.
 os.environ.setdefault("MFA_ENCRYPTION_KEY", "dGVzdC1vbmx5LW1mYS1rZXktbm90LXNlY3JldC0wMDA=")
+# Clé HMAC des exclusions (factice, publique, 32 octets et plus) : idem pour prod.py (KAN-22).
+os.environ.setdefault("CONSERVATION_EXCLUSION_CLE", "test-only-exclusion-key-not-secret-000000")
 # Valeurs factices exigées par prod.py (KAN-23) quand un test l'importe : hôte explicite et
 # Redis avec mot de passe. Aucun Redis n'est contacté par les tests (cache mémoire, Celery eager).
 os.environ.setdefault("DJANGO_ALLOWED_HOSTS", "testserver")

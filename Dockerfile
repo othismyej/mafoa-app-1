@@ -61,6 +61,7 @@ RUN export DJANGO_SETTINGS_MODULE=config.settings.prod \
         DATABASE_URL=sqlite:///:memory: \
         REDIS_URL=redis://:build-only@build.invalid:6379/0 \
         MFA_ENCRYPTION_KEY=Y29sbGVjdHN0YXRpYy1vbmx5LW5vdC1hLXNlY3JldCE= \
+        CONSERVATION_EXCLUSION_CLE=build-only-not-a-secret-build-only-not-a-secret \
     && python manage.py compilemessages --ignore=.venv --ignore=node_modules \
     && python manage.py collectstatic --noinput \
     && rm -rf .git .github node_modules tests docs frontend package.json package-lock.json \

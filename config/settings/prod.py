@@ -13,6 +13,7 @@ from django.core.exceptions import ImproperlyConfigured
 from .base import *  # noqa: F403
 from .base import (
     ALLOWED_HOSTS,
+    CONSERVATION_EXCLUSION_CLE,
     CSRF_TRUSTED_ORIGINS,
     DATABASES,
     MFA_ENCRYPTION_KEY,
@@ -41,6 +42,9 @@ SECURE_SSL_REDIRECT = env.bool("DJANGO_SECURE_SSL_REDIRECT", default=True)
 SECURE_HSTS_SECONDS = env.int("DJANGO_SECURE_HSTS_SECONDS", default=31536000)
 SECURE_HSTS_INCLUDE_SUBDOMAINS = env.bool("DJANGO_SECURE_HSTS_INCLUDE_SUBDOMAINS", default=True)
 SECURE_HSTS_PRELOAD = env.bool("DJANGO_SECURE_HSTS_PRELOAD", default=True)
+
+# Contrôles système propres à la production (KAN-22 : base de test refusée, conformite.E011).
+MAFOA_PRODUCTION = True
 
 # --- Cookies ----------------------------------------------------------------
 # Préfixe « __Host- » : le navigateur exige Secure, Path=/ et aucun attribut Domain.
@@ -94,6 +98,15 @@ MFA_REQUIRED = True
 if not MFA_ENCRYPTION_KEY:
     raise ImproperlyConfigured(
         "MFA_ENCRYPTION_KEY est obligatoire en production (voir .env.example)."
+    )
+
+# Clé HMAC de la liste d'exclusion de la synchronisation (KAN-22) : dédiée et d'au moins
+# 32 octets en production, jamais dérivée de SECRET_KEY (une rotation de SECRET_KEY rendrait
+# sinon la liste inopérante et les dossiers purgés seraient réimportés).
+if len(CONSERVATION_EXCLUSION_CLE.strip().encode()) < 32:
+    raise ImproperlyConfigured(
+        "CONSERVATION_EXCLUSION_CLE est obligatoire en production (32 octets minimum, voir "
+        ".env.example)."
     )
 
 # --- Celery -----------------------------------------------------------------

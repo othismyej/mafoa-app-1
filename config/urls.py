@@ -17,6 +17,7 @@ urlpatterns = [
     path("", include("apps.recruitment.urls")),
     path("", include("apps.audit.urls")),
     path("", include("apps.exports.urls")),
+    path("", include("apps.conformite.urls")),
     # KAN-18 : vues MFA ajustées, sur les chemins d'allauth (résolues avant lui ; les noms
     # d'URL d'allauth restent utilisés pour reverse()).
     path("accounts/2fa/totp/activate/", mfa_views.activate_totp),

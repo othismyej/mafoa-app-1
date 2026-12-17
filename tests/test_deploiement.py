@@ -192,6 +192,8 @@ ENV_PROD_FACTICE = {
     "DATABASE_URL": "postgres://mafoa:factice@db:5432/mafoa",
     "REDIS_URL": "redis://:factice@redis:6379/0",
     "MFA_ENCRYPTION_KEY": "ZmFjdGljZS1mYWN0aWNlLWZhY3RpY2UtZmFjdGljZTA=",
+    # KAN-22 : clé HMAC des exclusions (factice, 32 octets et plus).
+    "CONSERVATION_EXCLUSION_CLE": "factice-exclusion-" + "y" * 40,
 }
 
 
@@ -209,6 +211,23 @@ def test_check_deploy_sans_avertissement():
     )
     assert resultat.returncode == 0, resultat.stdout + resultat.stderr
     assert "no issues" in resultat.stdout
+
+
+def test_check_deploy_refuse_une_base_nommee_test():
+    """KAN-22 : une base de production nommée ``test_*`` est refusée (conformite.E011)."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("DJANGO_", "REDIS_"))}
+    env.update(ENV_PROD_FACTICE)
+    env["DATABASE_URL"] = "postgres://mafoa:factice@db:5432/test_mafoa"
+    resultat = subprocess.run(  # noqa: S603
+        [sys.executable, "manage.py", "check", "--deploy"],
+        cwd=settings.BASE_DIR,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert resultat.returncode != 0
+    assert "conformite.E011" in resultat.stdout + resultat.stderr
 
 
 @pytest.fixture

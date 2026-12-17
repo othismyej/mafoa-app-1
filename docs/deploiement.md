@@ -137,7 +137,8 @@ python3 -c "import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).de
 openssl rand -hex 32
 ```
 
-`MFA_ENCRYPTION_KEY` (et, quand KAN-22 sera livré, `CONSERVATION_EXCLUSION_CLE`) doivent être
+`MFA_ENCRYPTION_KEY` et `CONSERVATION_EXCLUSION_CLE` (KAN-22, avec les anciennes clés de
+`CONSERVATION_EXCLUSION_CLES_ENROBEES` après une rotation) doivent être
 **conservées hors du serveur** (coffre de mots de passe de la direction) : sans elles, une
 restauration de la base est inutilisable (TOTP indéchiffrables). Jamais dans le même lieu que
 les sauvegardes de la base.
@@ -211,6 +212,16 @@ Dans **`.env.db`** (profil `db` seulement) : `POSTGRES_DB` (`mafoa`), `POSTGRES_
 | `CELERY_CONCURRENCY` | `2` | Tâches simultanées du worker |
 | `CELERY_RESULT_EXPIRES` | `3600` | Conservation des résultats de tâche dans Redis (s) ; jamais relus par l'app |
 | `LOG_LEVEL`, `LOG_FORMAT` | `INFO`, `json` | `texte` pour un diagnostic ponctuel |
+
+**Conservation et droits des personnes (KAN-22 / KAN-31)**
+
+| Variable | Oblig. | Défaut | Rôle |
+|---|---|---|---|
+| `CONSERVATION_EXCLUSION_CLE` | oui | — | Clé HMAC de la liste d'exclusion ; 32 octets minimum (espaces exclus) ; secret permanent |
+| `CONSERVATION_EXCLUSION_CLES_ENROBEES` | non | vide | Anciennes clés après une rotation (`manage.py reenrober_cle_exclusion`) |
+| `CONSERVATION_CANDIDATS_JOURS` | non | `730` | Conservation des dossiers après la dernière activité (**à confirmer**) |
+| `CONSERVATION_AUDIT_PII_JOURS` | non | `730` | Anonymisation des données personnelles du journal (**à confirmer**) |
+| `DELAI_RECOURS_JOURS` | non | `60` | Suppression à la demande refusée pendant ce délai (**à confirmer**) |
 
 **Métier, intégration et IA** : mêmes variables qu'en développement, documentées dans
 `.env.example` (`SITE_SOURCE`, `SITE_SOURCE_FIXTURE_SEED`, `SYNC_DISPARITIONS_MAX_POURCENT`,
@@ -353,8 +364,8 @@ Exécuté automatiquement par `deployer.sh` ; à la main :
 ### Celery beat
 
 Le service `beat` est **obligatoire** : il déclenche les tâches planifiées, dont la purge de
-conservation quotidienne (KAN-22, tâche `conformite.purge_quotidienne`, en cours de
-développement). Il tourne en **une seule instance** (`container_name` fixe : un
+conservation quotidienne et l'anonymisation du journal d'audit (KAN-22 / KAN-31, tâche
+`conformite.purge_quotidienne`). Il tourne en **une seule instance** (`container_name` fixe : un
 `--scale beat=2` est refusé ; deux beat enverraient chaque tâche deux fois). Fuseau des
 planifications : `Africa/Casablanca` (`CELERY_TIMEZONE`). Contrôle :
 
@@ -532,18 +543,34 @@ réel. Tant qu'elle n'est pas complète : `SITE_SOURCE=fixture`, aucune clé `AN
 - [ ] **Rôle PostgreSQL applicatif séparé du propriétaire du schéma** : un rôle propriétaire
       (migrations) et un rôle applicatif (lecture / écriture des données, sans `CREATE` ni
       droit sur la structure). Adapter le déploiement : `migrate` avec le rôle propriétaire.
+- [ ] **Le rôle applicatif n'est propriétaire d'aucune table** (ni du schéma) : un
+      propriétaire peut supprimer ou désactiver le trigger du journal d'audit, ou remplacer
+      ses fonctions (`CREATE OR REPLACE FUNCTION`) ; le trigger ne protège le journal que
+      contre le code applicatif (KAN-31). Vérifier : `SELECT tablename, tableowner FROM
+      pg_tables WHERE schemaname = 'public';` ne montre jamais le rôle applicatif.
 - [ ] À terme : **anonymisation du journal d'audit via une fonction `SECURITY DEFINER`**
-      appartenant à un rôle dédié, et **`REVOKE UPDATE` sur `audit_journalaudit`** pour le
-      rôle applicatif (le trigger d'ajout seul reste la protection de base).
+      appartenant à un rôle dédié, et **`REVOKE UPDATE, DELETE, TRUNCATE` sur
+      `audit_journalaudit`** pour le rôle applicatif (le trigger d'ajout seul reste la
+      protection de base).
+- [ ] La variable `mafoa.audit_anonymisation` n'est posée ni dans `postgresql.conf`, ni dans
+      `PGOPTIONS`, ni par `ALTER ROLE / DATABASE ... SET` (`manage.py check --database
+      default` sans erreur `conformite.E010`).
+- [ ] Le nom de la base de production **ne commence pas par `test_`** (la dérogation au refus
+      de `TRUNCATE` du journal ne vaut que pour les bases de test ; contrôle
+      `conformite.E011` : `manage.py check --deploy` et `migrate` échouent).
 - [ ] Connexion TLS à la base managée (`sslmode=require`), accès limité au serveur.
 
 **Secrets**
 
 - [ ] `MFA_ENCRYPTION_KEY` générée, sauvegardée hors serveur (coffre), distincte de la clé de
       développement ; `rechiffrer_mfa --verifier` OK.
-- [ ] `CONSERVATION_EXCLUSION_CLE` (KAN-22, pas encore sur `main`) : **32 octets minimum**,
-      générée aléatoirement, sauvegardée **comme `MFA_ENCRYPTION_KEY`** (coffre, hors
-      serveur, jamais avec les sauvegardes de la base).
+- [ ] `CONSERVATION_EXCLUSION_CLE` (KAN-22) : **32 octets minimum** (espaces exclus,
+      vérifié au démarrage), générée aléatoirement, sauvegardée **comme
+      `MFA_ENCRYPTION_KEY`** (coffre, hors serveur, jamais avec les sauvegardes de la base).
+      Ne jamais la changer sans ré-enrobage : en cas de fuite, ancienne clé dans
+      `CONSERVATION_EXCLUSION_CLES_ENROBEES`, nouvelle clé, puis
+      `manage.py reenrober_cle_exclusion --acteur <admin>` ; les anciennes clés restent à
+      sauvegarder.
 - [ ] `DJANGO_SECRET_KEY`, `REDIS_PASSWORD`, `POSTGRES_PASSWORD` uniques à la production.
 - [ ] `.env`, `.env.db`, `.env.sauvegarde` en `chmod 600` ; `.env` sans aucune variable
       `SAUVEGARDE_*` ni `POSTGRES_PASSWORD` (vérifié par `deployer.sh`) ; aucun secret dans
