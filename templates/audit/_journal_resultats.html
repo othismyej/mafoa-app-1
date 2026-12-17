@@ -1,4 +1,4 @@
-{% load i18n %}
+{% load i18n bidi %}
 {% if flt.messages %}
 <ul class="mb-4 space-y-2" data-filtres-messages>
   {% for m in flt.messages %}<li>{% include "components/alert.html" with message=m tone="warning" role="alert" %}</li>{% endfor %}
@@ -7,7 +7,7 @@
 <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
   <p class="text-sm font-medium text-ink-800" data-compteur>
     {% blocktranslate count n=page.paginator.count %}{{ n }} entrée{% plural %}{{ n }} entrées{% endblocktranslate %}
-    <span class="font-normal text-ink-600">· {% blocktranslate with du=flt.du|date:"d/m/Y" au=flt.au|date:"d/m/Y" %}du {{ du }} au {{ au }}{% endblocktranslate %}</span>
+    <span class="font-normal text-ink-600">· {% blocktranslate with du=flt.du|date:"d/m/Y"|ltr au=flt.au|date:"d/m/Y"|ltr %}du {{ du }} au {{ au }}{% endblocktranslate %}</span>
   </p>
   <div class="flex flex-wrap gap-2" data-export>
     <a class="btn-secondary btn-sm" href="{% url 'audit:journal_export' 'csv' %}?{{ querystring }}" download>{% include "components/icon.html" with name="file" size="h-4 w-4" %}{% translate "Exporter en CSV" %}</a>
@@ -31,7 +31,7 @@
   <tbody>
   {% for r in rows %}{% with e=r.e %}
     <tr data-entree="{{ e.pk }}">
-      <td class="whitespace-nowrap tabular-nums text-ink-700" data-col="horodatage">{{ e.timestamp|date:"d/m/Y H:i:s" }}</td>
+      <td class="whitespace-nowrap tabular-nums text-ink-700" data-col="horodatage">{{ e.timestamp|date:"d/m/Y H:i:s"|ltr }}</td>
       <td class="max-w-xs truncate" title="{{ r.acteur }}" data-col="acteur">{{ r.acteur }}</td>
       <td data-col="action"><span class="badge badge-plain badge-neutre" data-action="{{ e.action }}">{{ e.get_action_display }}</span></td>
       <td class="max-w-xs truncate" title="{{ e.object_repr }}" data-col="objet">{% if r.lien %}<a href="{{ r.lien }}" class="link">{{ e.object_repr }}</a>{% else %}{{ e.object_repr|default:"—" }}{% endif %}</td>

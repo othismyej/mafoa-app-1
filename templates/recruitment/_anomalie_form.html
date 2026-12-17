@@ -19,7 +19,7 @@
     <textarea id="motif-{{ op }}-{{ a.pk }}" name="motif" rows="3" maxlength="{{ motif_max }}" required aria-describedby="motif-{{ op }}-{{ a.pk }}-aide" data-compteur-cible="motif-{{ op }}-{{ a.pk }}-compteur" class="field-input">{% if f.anomalie_id == a.pk %}{{ f.motif }}{% endif %}</textarea>
     <p id="motif-{{ op }}-{{ a.pk }}-aide" class="mt-1.5 flex justify-between gap-3 text-xs text-ink-600">
       <span>{% translate "Indiquez des faits liés au dossier, sans donnée sensible." %}</span>
-      <span class="shrink-0 tabular-nums"><span id="motif-{{ op }}-{{ a.pk }}-compteur" data-compteur>{% if f.anomalie_id == a.pk %}{{ f.motif|length }}{% else %}0{% endif %}</span> / {{ motif_max }}</span>
+      <span class="shrink-0 tabular-nums" dir="ltr"><span id="motif-{{ op }}-{{ a.pk }}-compteur" data-compteur>{% if f.anomalie_id == a.pk %}{{ f.motif|length }}{% else %}0{% endif %}</span> / {{ motif_max }}</span>
     </p>
   </div>
   <button type="submit" class="btn-primary">{% if op == "resolution" %}{% translate "Enregistrer la résolution" %}{% else %}{% translate "Rouvrir l’anomalie" %}{% endif %}</button>

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load i18n %}
+{% load i18n bidi %}
 {% block head_title %}{{ stats.concours.intitule }}{% endblock %}
 {% block content %}
 {% with c=stats.concours %}
@@ -20,8 +20,8 @@
     <dl class="mt-6 grid grid-cols-2 gap-x-6 gap-y-5 border-t border-ink-100 pt-5 text-sm sm:grid-cols-3 lg:grid-cols-6">
       <div><dt class="text-ink-600">{% translate "Organisation" %}</dt><dd class="mt-1 font-medium text-ink-900">{{ c.organisation }}</dd></div>
       <div><dt class="text-ink-600">{% translate "Statut" %}</dt><dd class="mt-1 font-medium text-ink-900">{{ c.get_statut_display }}</dd></div>
-      <div><dt class="text-ink-600">{% translate "Date de publication" %}</dt><dd class="mt-1 font-medium tabular-nums text-ink-900">{{ c.date_publication|date:"d/m/Y"|default:"—" }}</dd></div>
-      <div><dt class="text-ink-600">{% translate "Date limite" %}</dt><dd class="mt-1 font-medium tabular-nums text-ink-900">{{ c.date_limite|date:"d/m/Y"|default:"—" }}</dd></div>
+      <div><dt class="text-ink-600">{% translate "Date de publication" %}</dt><dd class="mt-1 font-medium tabular-nums text-ink-900">{{ c.date_publication|date:"d/m/Y"|ltr|default:"—" }}</dd></div>
+      <div><dt class="text-ink-600">{% translate "Date limite" %}</dt><dd class="mt-1 font-medium tabular-nums text-ink-900">{{ c.date_limite|date:"d/m/Y"|ltr|default:"—" }}</dd></div>
       <div><dt class="text-ink-600">{% translate "Nombre total de postes" %}</dt><dd class="mt-1 font-display text-2xl font-semibold text-ink-900" data-total="postes">{{ stats.nombre_postes }}</dd>{% if c.nombre_postes_annonce is not None and c.nombre_postes_annonce != stats.nombre_postes %}<dd class="hint" data-postes-annonces>{% translate "Annoncés sur le site :" %} {{ c.nombre_postes_annonce }}</dd>{% endif %}</div>
       <div><dt class="text-ink-600">{% translate "Candidatures" %}</dt><dd class="mt-1 font-display text-2xl font-semibold text-ink-900" data-total="candidatures">{{ stats.candidatures }}</dd></div>
     </dl>
@@ -55,7 +55,7 @@
       <td class="whitespace-nowrap font-medium text-ink-600">{{ p.poste.reference|default:"—" }}</td>
       <td><a href="{% url 'recruitment:poste_candidatures' c.pk p.poste.pk %}" class="link">{{ p.poste.intitule }}</a></td>
       <td class="text-end tabular-nums">{{ p.poste.nombre_postes }}</td>
-      <td class="whitespace-nowrap tabular-nums" data-col="cloture">{% if p.date_limite_du_concours %}{{ p.date_limite|date:"d/m/Y" }} <span class="text-xs text-ink-600">{% translate "(date du concours)" %}</span>{% elif p.poste.cloture_affichee %}{% include "recruitment/_cloture.html" with cl=p.poste.cloture_affichee only %}{% else %}—{% endif %}</td>
+      <td class="whitespace-nowrap tabular-nums" data-col="cloture">{% if p.date_limite_du_concours %}{{ p.date_limite|date:"d/m/Y"|ltr }} <span class="text-xs text-ink-600">{% translate "(date du concours)" %}</span>{% elif p.poste.cloture_affichee %}{% include "recruitment/_cloture.html" with cl=p.poste.cloture_affichee only %}{% else %}—{% endif %}</td>
       <td class="text-end font-semibold tabular-nums text-ink-900" data-col="candidatures">{{ p.candidatures }}</td>
       <td class="text-end tabular-nums" data-col="eligibles">{% if p.eligibles %}<a href="{% url 'recruitment:poste_candidatures' c.pk p.poste.pk %}?verdict=eligible" class="link-quiet">{{ p.eligibles }}</a>{% else %}<span class="text-ink-600">0</span>{% endif %}</td>
       <td class="text-end tabular-nums" data-col="non_eligibles">{% if p.non_eligibles %}<a href="{% url 'recruitment:poste_candidatures' c.pk p.poste.pk %}?verdict=non_eligible" class="link-quiet">{{ p.non_eligibles }}</a>{% else %}<span class="text-ink-600">0</span>{% endif %}</td>

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load i18n static %}
+{% load i18n static bidi %}
 {% block head_title %}{% if poste.reference %}{{ poste.reference }} — {% endif %}{{ poste.intitule }}{% endblock %}
 {% block extra_head %}<script src="{% static 'js/lot.js' %}" defer></script>{% endblock %}
 {% block content %}
@@ -13,7 +13,7 @@
   <dl class="flex flex-wrap gap-3 text-sm">
     <div class="rounded-control border border-ink-200 bg-white px-4 py-2 shadow-card"><dt class="inline text-ink-600">{% translate "Postes à pourvoir" %} :</dt> <dd class="inline font-display font-semibold text-ink-900">{{ poste.nombre_postes }}</dd></div>
     <div class="rounded-control border border-ink-200 bg-white px-4 py-2 shadow-card"><dt class="inline text-ink-600">{% translate "Date limite" %} :</dt>
-      <dd class="inline font-medium tabular-nums text-ink-900">{% if poste.date_limite %}{{ poste.date_limite|date:"d/m/Y" }}{% elif concours.date_limite %}{{ concours.date_limite|date:"d/m/Y" }} <span class="text-xs font-normal text-ink-600">{% translate "(date du concours)" %}</span>{% else %}—{% endif %}</dd></div>
+      <dd class="inline font-medium tabular-nums text-ink-900">{% if poste.date_limite %}{{ poste.date_limite|date:"d/m/Y"|ltr }}{% elif concours.date_limite %}{{ concours.date_limite|date:"d/m/Y"|ltr }} <span class="text-xs font-normal text-ink-600">{% translate "(date du concours)" %}</span>{% else %}—{% endif %}</dd></div>
   </dl>
 </header>
 

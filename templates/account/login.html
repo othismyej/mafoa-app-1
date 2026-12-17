@@ -12,7 +12,7 @@
     {% if not SOCIALACCOUNT_ONLY %}
         {# Pas d'inscription publique : les comptes sont créés sur invitation uniquement. #}
         {% element p %}
-            Accès réservé à la direction de Mafoa Management. Les comptes sont créés sur invitation.
+            {% translate "Accès réservé à la direction de Mafoa Management. Les comptes sont créés sur invitation." %}
         {% endelement %}
         {% url 'account_login' as login_url %}
         {% element form form=form method="post" action=login_url tags="entrance,login" %}

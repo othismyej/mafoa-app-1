@@ -366,9 +366,9 @@ npm install
 npm run build:css   # ou npm run watch:css pendant le développement
 ```
 
-Les polices Poppins (OFL 1.1) et Roboto (Apache 2.0) sont auto-hébergées dans `static/fonts/`
-(woff2, sous-ensemble latin, licences incluses) ; `npm run fonts` les recopie depuis
-`@fontsource`. Aucune ressource externe n'est chargée (CSP `'self'`).
+Les polices Poppins (OFL 1.1), Roboto (Apache 2.0) et, pour l'arabe, Noto Sans Arabic
+(OFL 1.1, sous-ensembles arabe et latin) sont auto-hébergées dans `static/fonts/` (woff2,
+licences incluses) ; `npm run fonts` les recopie depuis `@fontsource`. Aucune ressource externe n'est chargée (CSP `'self'`).
 
 ## Qualité
 

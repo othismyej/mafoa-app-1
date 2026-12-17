@@ -3,6 +3,15 @@ from allauth.mfa.totp.internal.auth import TOTP, generate_totp_secret
 
 from apps.accounts.models import Role, User
 
+# Caractères d'isolement bidirectionnel (KAN-34 : filtres |ltr et |isole) : invisibles et sans
+# chasse, ils ne font pas partie du texte lu par l'utilisateur.
+_ISOLANTS = dict.fromkeys(map(ord, "\u2066\u2067\u2068\u2069"))
+
+
+def sans_isolants(texte: str) -> str:
+    """Texte tel que lu à l'écran : sans les caractères d'isolement bidi (KAN-34)."""
+    return texte.translate(_ISOLANTS)
+
 
 def make_user(email: str, role: str, *, mfa: bool = True, password: str = "Mot-de-passe-solide-42"):
     user = User.objects.create_user(email=email, password=password, role=role, full_name=email)

@@ -1,8 +1,9 @@
 {% extends "admin/change_form.html" %}
+{% load i18n %}
 {% comment %}Fiche utilisateur : action de réinitialisation du TOTP (KAN-18, réservée au rôle admin).{% endcomment %}
 {% block object-tools-items %}
   {% if original.pk and user.is_admin and original.pk != user.pk %}
-    <li><a href="{% url 'admin:accounts_user_reinitialiser_totp' original.pk %}">Réinitialiser la double authentification</a></li>
+    <li><a href="{% url 'admin:accounts_user_reinitialiser_totp' original.pk %}">{% translate "Réinitialiser la double authentification" %}</a></li>
   {% endif %}
   {{ block.super }}
 {% endblock %}

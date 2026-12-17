@@ -1,4 +1,4 @@
-{% load i18n %}
+{% load i18n bidi %}
 <div data-consultations-dossier="{{ c.pk }}">
   <p class="text-sm font-medium text-ink-900" data-consultations-total>{% blocktranslate count n=total %}{{ n }} consultation{% plural %}{{ n }} consultations{% endblocktranslate %} {% blocktranslate count n=personnes %}par {{ n }} personne{% plural %}par {{ n }} personnes{% endblocktranslate %}</p>
   {% if rows %}
@@ -7,7 +7,7 @@
     <li class="py-2" data-consultation="{{ r.e.pk }}">
       <div class="flex flex-wrap items-baseline justify-between gap-2">
         <span class="break-all font-medium text-ink-800">{{ r.acteur }}</span>
-        <span class="meta tabular-nums">{{ r.e.timestamp|date:"d/m/Y H:i:s" }}</span>
+        <span class="meta tabular-nums">{{ r.e.timestamp|date:"d/m/Y H:i:s"|ltr }}</span>
       </div>
       <div class="meta">{{ r.nature }} · <span class="tabular-nums" dir="ltr">{{ r.e.ip_address|default:"—" }}</span></div>
     </li>

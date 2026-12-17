@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load i18n %}
+{% load i18n bidi %}
 {% comment %}
 Éditeur de grille (KAN-47, règle 44) : modèle du concours (poste vide) ou version de la grille
 d'un poste. Formulaires classiques (sans JavaScript : PRG) ; seul l'indicateur de somme des
@@ -32,9 +32,9 @@ pondérations est mis à jour en HTMX (fragment sans écriture).
       <div><dt class="text-ink-600">{% translate "Version" %}</dt><dd class="mt-1 font-medium tabular-nums text-ink-900" dir="ltr">{{ grille.version|default:"—" }}</dd></div>
       {% if poste %}
       <div><dt class="text-ink-600">{% translate "Modèle copié" %}</dt><dd class="mt-1 font-medium text-ink-900" data-modele-copie>{% if grille.modele_source_id %}{% blocktranslate with v=grille.version_modele %}Modèle du concours, version {{ v }}{% endblocktranslate %}{% else %}—{% endif %}</dd></div>
-      <div><dt class="text-ink-600">{% translate "Activée le" %}</dt><dd class="mt-1 font-medium tabular-nums text-ink-900">{{ grille.activee_le|date:"d/m/Y H:i"|default:"—" }}</dd></div>
+      <div><dt class="text-ink-600">{% translate "Activée le" %}</dt><dd class="mt-1 font-medium tabular-nums text-ink-900">{{ grille.activee_le|date:"d/m/Y H:i"|ltr|default:"—" }}</dd></div>
       {% else %}
-      <div><dt class="text-ink-600">{% translate "Modifié le" %}</dt><dd class="mt-1 font-medium tabular-nums text-ink-900">{{ grille.modifiee_le|date:"d/m/Y H:i"|default:"—" }}</dd></div>
+      <div><dt class="text-ink-600">{% translate "Modifié le" %}</dt><dd class="mt-1 font-medium tabular-nums text-ink-900">{{ grille.modifiee_le|date:"d/m/Y H:i"|ltr|default:"—" }}</dd></div>
       <div><dt class="text-ink-600">{% translate "Grilles de poste copiées" %}</dt><dd class="mt-1 font-medium tabular-nums text-ink-900">{{ copies }}</dd></div>
       {% endif %}
     </dl>
@@ -241,8 +241,8 @@ pondérations est mis à jour en HTMX (fragment sans écriture).
           <td><a class="link" href="{% url 'recruitment:grille_poste' concours.pk poste.pk %}?version={{ v.version }}" dir="ltr">v{{ v.version }}</a></td>
           <td>{{ v.get_statut_display }}{% if v.figee_le or v.nb_scores %} · {% translate "figée" %}{% endif %}</td>
           <td>{{ v.cree_par.full_name|default:v.cree_par.email|default:"—" }}</td>
-          <td class="tabular-nums">{{ v.created_at|date:"d/m/Y H:i" }}</td>
-          <td class="tabular-nums">{{ v.activee_le|date:"d/m/Y H:i"|default:"—" }}</td>
+          <td class="tabular-nums">{{ v.created_at|date:"d/m/Y H:i"|ltr }}</td>
+          <td class="tabular-nums">{{ v.activee_le|date:"d/m/Y H:i"|ltr|default:"—" }}</td>
           <td class="text-end tabular-nums">{{ v.nb_scores }}</td>
         </tr>
       {% endfor %}

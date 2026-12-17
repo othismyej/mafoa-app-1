@@ -8,6 +8,7 @@
     "fonts": "node frontend/copy-fonts.mjs"
   },
   "devDependencies": {
+    "@fontsource/noto-sans-arabic": "5.3.1",
     "@fontsource/poppins": "5.1.0",
     "@fontsource/roboto": "5.1.0",
     "tailwindcss": "3.4.17"

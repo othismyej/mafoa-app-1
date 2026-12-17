@@ -1,14 +1,14 @@
-{% load i18n %}{# Marques du cycle de vie (KAN-46, règles 56-57 et 67-69) : absence du site, spontanée figée, dossiers spontanés liés. #}
+{% load i18n bidi %}{# Marques du cycle de vie (KAN-46, règles 56-57 et 67-69) : absence du site, spontanée figée, dossiers spontanés liés. #}
 {% if c.absente_du_site_le %}
 <div class="alert alert-warning mb-6" role="note" data-absence="{{ c.motif_absence }}">
   {% include "components/icon.html" with name="info" size="alert-icon" %}
-  <p><strong>{{ c.get_motif_absence_display }}</strong> · {% blocktranslate with d=c.absente_du_site_le|date:"d/m/Y" %}Cette candidature n’est plus présente sur le site depuis le {{ d }}. Son statut, ses décisions, ses pièces et ses anomalies sont conservés ; une décision reste possible après confirmation.{% endblocktranslate %}</p>
+  <p><strong>{{ c.get_motif_absence_display }}</strong> · {% blocktranslate with d=c.absente_du_site_le|date:"d/m/Y"|ltr %}Cette candidature n’est plus présente sur le site depuis le {{ d }}. Son statut, ses décisions, ses pièces et ses anomalies sont conservés ; une décision reste possible après confirmation.{% endblocktranslate %}</p>
 </div>
 {% endif %}
 {% if c.hors_perimetre_le %}
 <div class="alert alert-info mb-6" role="note" data-fige="{{ c.motif_hors_perimetre }}">
   {% include "components/icon.html" with name="lock" size="alert-icon" %}
-  <p>{% if c.motif_hors_perimetre == "cv_retire" %}{% blocktranslate with d=c.hors_perimetre_le|date:"d/m/Y" %}Le CV de ce candidat a été retiré du site : dossier spontané hors périmètre depuis le {{ d }}. Il réintégrera la liste si un CV est de nouveau déposé.{% endblocktranslate %}{% else %}{% blocktranslate with d=c.hors_perimetre_le|date:"d/m/Y" %}Ce candidat a postulé depuis à un poste ou une offre : dossier spontané figé au {{ d }}.{% endblocktranslate %}{% endif %}</p>
+  <p>{% if c.motif_hors_perimetre == "cv_retire" %}{% blocktranslate with d=c.hors_perimetre_le|date:"d/m/Y"|ltr %}Le CV de ce candidat a été retiré du site : dossier spontané hors périmètre depuis le {{ d }}. Il réintégrera la liste si un CV est de nouveau déposé.{% endblocktranslate %}{% else %}{% blocktranslate with d=c.hors_perimetre_le|date:"d/m/Y"|ltr %}Ce candidat a postulé depuis à un poste ou une offre : dossier spontané figé au {{ d }}.{% endblocktranslate %}{% endif %}</p>
 </div>
 {% endif %}
 {% if dossiers_spontanes %}
@@ -18,7 +18,7 @@
     <p>{% translate "Ce candidat a aussi un dossier de candidature spontanée. Sa décision éventuelle (vivier, rejet) n’a aucun effet sur cette candidature." %}</p>
     <ul class="mt-1 space-y-1">
       {% for s in dossiers_spontanes %}
-      <li data-dossier-spontane="{{ s.pk }}"><a href="{% url 'recruitment:candidature_detail' s.pk %}" class="link">{% blocktranslate with d=s.date_candidature|date:"d/m/Y" %}Candidature spontanée du {{ d }}{% endblocktranslate %}</a> · {{ s.get_statut_display }}{% if s.hors_perimetre_le %} · {% blocktranslate with d=s.hors_perimetre_le|date:"d/m/Y" %}figée au {{ d }}{% endblocktranslate %}{% endif %}</li>
+      <li data-dossier-spontane="{{ s.pk }}"><a href="{% url 'recruitment:candidature_detail' s.pk %}" class="link">{% blocktranslate with d=s.date_candidature|date:"d/m/Y"|ltr %}Candidature spontanée du {{ d }}{% endblocktranslate %}</a> · {{ s.get_statut_display }}{% if s.hors_perimetre_le %} · {% blocktranslate with d=s.hors_perimetre_le|date:"d/m/Y"|ltr %}figée au {{ d }}{% endblocktranslate %}{% endif %}</li>
       {% endfor %}
     </ul>
   </div>
