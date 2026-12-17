@@ -25,3 +25,14 @@ apercu/
 
 # Front (build CSS local)
 node_modules/
+
+# Déploiement (KAN-23) : clés et sauvegardes, à garder HORS du dépôt
+*.cle
+*.age
+*.dump
+*.sha256
+sauvegarde-destinataires.txt
+.tag-deploye
+.tag-precedent
+.deploiement.lock
+.sauvegarde.lock

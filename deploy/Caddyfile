@@ -1,0 +1,38 @@
+# Reverse proxy de production (KAN-23) : HTTPS automatique (Let's Encrypt) pour {$DOMAIN}.
+#
+# En-têtes de sécurité : posés par Django UNIQUEMENT (HSTS, CSP, X-Frame-Options,
+# X-Content-Type-Options, Referrer-Policy, Cross-Origin-Opener-Policy ; voir
+# config/settings/base.py et prod.py). Caddy n'en ajoute aucun de ceux-là, pour éviter les
+# doublons ou les valeurs contradictoires. Il ajoute seulement Permissions-Policy (absent de
+# Django) et retire l'en-tête Server.
+#
+# Journal d'accès : non activé (pas de directive « log » dans le site). Les URL de l'app
+# contiennent des identifiants de dossiers ; le journal d'accès est celui de gunicorn (sans
+# chaîne de requête), borné par la rotation Docker.
+#
+# Pas de compression (« encode ») : les fichiers statiques sont déjà compressés par
+# WhiteNoise, et les pages HTML (données personnelles + jeton CSRF) ne sont pas compressées
+# (prudence vis-à-vis des attaques de type BREACH).
+{
+	email {$ACME_EMAIL}
+	# Pas d'API d'administration Caddy exposée.
+	admin off
+}
+
+{$DOMAIN} {
+	request_body {
+		max_size 10MB
+	}
+
+	header {
+		-Server
+		Permissions-Policy "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()"
+	}
+
+	# Caddy remplace X-Forwarded-For / X-Forwarded-Proto envoyés par le client (aucun proxy
+	# de confiance configuré) : Django peut s'y fier (SECURE_PROXY_SSL_HEADER,
+	# TRUSTED_PROXY_COUNT=1).
+	reverse_proxy web:8000 {
+		header_down -Server
+	}
+}
