@@ -1,12 +1,13 @@
 {% extends "allauth/layouts/entrance.html" %}
-{% block head_title %}Activer mon compte{% endblock %}
+{% load i18n %}
+{% block head_title %}{% translate "Activer mon compte" %}{% endblock %}
 {% block content %}
-<h1>Activer mon compte</h1>
-<p>Invitation pour <strong>{{ invitation.email }}</strong> ({{ invitation.get_role_display }}).</p>
+<h1>{% translate "Activer mon compte" %}</h1>
+<p>{% blocktranslate with email=invitation.email role=invitation.get_role_display %}Invitation pour <strong>{{ email }}</strong> ({{ role }}).{% endblocktranslate %}</p>
 <form method="post" class="space-y-3">
   {% csrf_token %}
   {{ form.as_div }}
-  <button type="submit">Créer mon compte</button>
+  <button type="submit">{% translate "Créer mon compte" %}</button>
 </form>
-<p class="!text-xs">Après la première connexion, la double authentification (application TOTP) sera obligatoire.</p>
+<p class="!text-xs">{% translate "Après la première connexion, la double authentification (application TOTP) sera obligatoire." %}</p>
 {% endblock %}

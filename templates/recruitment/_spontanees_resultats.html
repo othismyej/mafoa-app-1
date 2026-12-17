@@ -1,4 +1,4 @@
-{% load i18n %}
+{% load i18n bidi %}
 {# Tri courant, rattaché au formulaire de filtres : il est conservé quand un filtre change. #}
 {% if not flt.tri_par_defaut %}<input type="hidden" name="tri" value="{{ flt.tri_param }}" form="filtres">{% endif %}
 {% if not total %}
@@ -36,7 +36,7 @@
         <a href="{% url 'recruitment:candidature_detail' c.pk %}" class="link" hx-boost="false">{{ c.candidat }}</a>
         {% if c.nb_spontanees_actives > 1 %}<span class="badge badge-neutre badge-plain ms-1 whitespace-nowrap" data-dossiers-spontanes>{% blocktranslate count n=c.nb_spontanees_actives %}{{ n }} dossier spontané{% plural %}{{ n }} dossiers spontanés{% endblocktranslate %}</span>{% endif %}
       </td>
-      <td role="cell" class="whitespace-nowrap tabular-nums text-ink-700" data-col="date" data-label="{% translate 'Date de candidature' %}">{{ c.date_candidature|date:"d/m/Y H:i" }}</td>
+      <td role="cell" class="whitespace-nowrap tabular-nums text-ink-700" data-col="date" data-label="{% translate 'Date de candidature' %}">{{ c.date_candidature|date:"d/m/Y H:i"|ltr }}</td>
       <td role="cell" data-col="fonction" data-label="{% translate 'Poste / fonction actuels' %}">{% if d.poste_actuel %}<span class="block" data-poste-actuel>{{ d.poste_actuel }}</span>{% endif %}{% if d.fonction_actuelle %}<span class="{% if d.poste_actuel %}meta{% endif %}">{{ d.get_fonction_actuelle_display }}</span>{% elif d.fonction_actuelle_brute %}<span class="text-ink-600" data-fonction-brute>{{ d.fonction_actuelle_brute }}</span>{% elif not d.poste_actuel %}—{% endif %}</td>
       <td role="cell" data-col="secteur" data-label="{% translate 'Secteur actuel' %}">{{ d.secteur_actuel|default:"—" }}</td>
       <td role="cell" data-col="pays" data-label="{% translate 'Pays de recherche' %}">{{ d.pays_recherche|default:"—" }}</td>

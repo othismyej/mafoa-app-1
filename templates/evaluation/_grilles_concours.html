@@ -1,4 +1,4 @@
-{% load i18n %}{% comment %}
+{% load i18n bidi %}{% comment %}
 Section « Grilles d'évaluation » de la fiche concours (KAN-47, règle 43) : état du modèle, état
 de la grille de chaque poste, initialisation en lot (récapitulatif puis confirmation).
 Paramètres : concours, grilles (etat_grilles_concours), lecture_seule.
@@ -14,7 +14,7 @@ Paramètres : concours, grilles (etat_grilles_concours), lecture_seule.
   </div>
   <div class="card mb-4">
     <div class="card-body flex flex-wrap items-center justify-between gap-3 text-sm" data-modele-etat="{% if grilles.modele %}present{% else %}absent{% endif %}">
-      <p>{% if grilles.modele %}<span class="font-medium text-ink-900">{% blocktranslate with v=grilles.modele.version %}Modèle du concours : version {{ v }}{% endblocktranslate %}</span> <span class="meta">· {% translate "modifié le" %} <span class="tabular-nums">{{ grilles.modele.modifiee_le|date:"d/m/Y H:i" }}</span></span>{% else %}<span class="text-ink-700">{% translate "Aucun modèle de grille pour ce concours." %}</span>{% endif %}</p>
+      <p>{% if grilles.modele %}<span class="font-medium text-ink-900">{% blocktranslate with v=grilles.modele.version %}Modèle du concours : version {{ v }}{% endblocktranslate %}</span> <span class="meta">· {% translate "modifié le" %} <span class="tabular-nums">{{ grilles.modele.modifiee_le|date:"d/m/Y H:i"|ltr }}</span></span>{% else %}<span class="text-ink-700">{% translate "Aucun modèle de grille pour ce concours." %}</span>{% endif %}</p>
       <a class="link" href="{% url 'recruitment:grille_modele' concours.pk %}" data-lien-modele>{% if lecture_seule %}{% translate "Consulter le modèle" %}{% elif grilles.modele %}{% translate "Modifier le modèle" %}{% else %}{% translate "Créer le modèle" %}{% endif %}</a>
     </div>
   </div>

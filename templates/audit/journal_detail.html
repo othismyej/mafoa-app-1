@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load i18n %}
+{% load i18n bidi %}
 {% block head_title %}{% blocktranslate with id=e.pk %}Entrée n° {{ id }} du journal d’audit{% endblocktranslate %}{% endblock %}
 {% block content %}
 <nav class="breadcrumb" aria-label="{% translate 'Fil d’Ariane' %}">
@@ -21,7 +21,7 @@
     <h2 id="titre-entree" class="section-title flex items-center gap-2">{% include "components/icon.html" with name="history" size="h-5 w-5 text-ink-500" %}{% translate "Entrée" %}</h2>
   </div>
   <dl class="card-body dl-grid" data-champs>
-    <dt>{% translate "Horodatage" %}</dt><dd class="tabular-nums" data-champ="horodatage">{{ e.timestamp|date:"d/m/Y H:i:s" }}</dd>
+    <dt>{% translate "Horodatage" %}</dt><dd class="tabular-nums" data-champ="horodatage">{{ e.timestamp|date:"d/m/Y H:i:s"|ltr }}</dd>
     <dt>{% translate "Acteur" %}</dt><dd class="break-all" data-champ="acteur">{{ acteur }}</dd>
     <dt>{% translate "Action" %}</dt><dd data-champ="action"><span class="badge badge-plain badge-neutre">{{ action_label }}</span></dd>
     <dt>{% translate "Type d’objet" %}</dt><dd data-champ="type">{% if e.content_type %}{{ e.content_type.name }}{% else %}—{% endif %}</dd>

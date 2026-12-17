@@ -62,7 +62,7 @@
     <textarea id="lot-motif" name="motif" rows="3" maxlength="{{ motif_max }}" required aria-describedby="lot-motif-aide" data-compteur-cible="lot-motif-compteur" class="field-input">{{ motif }}</textarea>
     <p id="lot-motif-aide" class="mt-1.5 flex justify-between gap-3 text-xs text-ink-600">
       <span>{% translate "Enregistré tel quel sur chaque décision. Indiquez des faits, sans donnée sensible." %}</span>
-      <span class="shrink-0 tabular-nums"><span id="lot-motif-compteur" data-compteur>{{ motif|length }}</span> / {{ motif_max }}</span>
+      <span class="shrink-0 tabular-nums" dir="ltr"><span id="lot-motif-compteur" data-compteur>{{ motif|length }}</span> / {{ motif_max }}</span>
     </p>
   </div>
   <label class="check items-start"><input type="checkbox" name="confirmer" value="1" required class="lot-check mt-0.5" {% if confirmer %}checked{% endif %}>

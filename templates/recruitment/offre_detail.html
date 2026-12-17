@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load i18n %}
+{% load i18n bidi %}
 {% block head_title %}{{ offre.intitule }}{% endblock %}
 {% block content %}
 {% include "components/breadcrumb.html" with offres=True current=offre.intitule only %}
@@ -17,10 +17,10 @@
       <div class="flex items-center justify-between gap-4"><dt class="text-ink-600">{% translate "Contrat" %} :</dt> <dd class="font-medium text-ink-900">{{ offre.type_contrat|default:"—" }}</dd></div>
       <div class="flex items-center justify-between gap-4"><dt class="text-ink-600">{% translate "Mode de travail" %} :</dt> <dd class="font-medium text-ink-900">{{ offre.get_mode_travail_display }}</dd></div>
       <div class="flex items-center justify-between gap-4"><dt class="text-ink-600">{% translate "Postes à pourvoir" %} :</dt> <dd class="font-display font-semibold text-ink-900">{{ offre.nombre_postes }}</dd></div>
-      <div class="flex items-center justify-between gap-4"><dt class="text-ink-600">{% translate "Date limite" %} :</dt> <dd class="font-medium tabular-nums text-ink-900">{{ offre.date_limite|date:"d/m/Y"|default:"—" }}</dd></div>
+      <div class="flex items-center justify-between gap-4"><dt class="text-ink-600">{% translate "Date limite" %} :</dt> <dd class="font-medium tabular-nums text-ink-900">{{ offre.date_limite|date:"d/m/Y"|ltr|default:"—" }}</dd></div>
     </dl>
   </div>
-  {% if offre.source_synced_at %}<p class="border-t border-ink-100 px-5 py-2.5 text-xs text-ink-600 sm:px-6">{% blocktranslate with d=offre.source_synced_at|date:"d/m/Y H:i" %}Données du site synchronisées le {{ d }}{% endblocktranslate %}</p>{% endif %}
+  {% if offre.source_synced_at %}<p class="border-t border-ink-100 px-5 py-2.5 text-xs text-ink-600 sm:px-6">{% blocktranslate with d=offre.source_synced_at|date:"d/m/Y H:i"|ltr %}Données du site synchronisées le {{ d }}{% endblocktranslate %}</p>{% endif %}
 </header>
 
 <section class="card mb-8" aria-labelledby="titre-fiche">

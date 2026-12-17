@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load i18n %}
+{% load i18n bidi %}
 {% block head_title %}{% translate "Tableau de bord" %}{% endblock %}
 {% block content %}
 <header class="mb-8 flex flex-wrap items-end justify-between gap-4">
@@ -45,7 +45,7 @@
       <tr>
         <td><a href="{% url 'recruitment:concours_detail' c.pk %}" class="link">{{ c.intitule }}</a></td>
         <td class="text-ink-700">{{ c.organisation }}</td>
-        <td class="whitespace-nowrap tabular-nums">{{ c.date_limite|date:"d/m/Y" }}</td>
+        <td class="whitespace-nowrap tabular-nums">{{ c.date_limite|date:"d/m/Y"|ltr }}</td>
         <td>{% include "components/badge_statut.html" with code=c.statut label=c.get_statut_display %}</td>
       </tr>
     {% empty %}

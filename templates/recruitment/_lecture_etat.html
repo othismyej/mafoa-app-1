@@ -1,4 +1,4 @@
-{% load i18n %}
+{% load i18n bidi %}
 {% comment %}
 État de la lecture des pièces par l'IA (KAN-41, règles 17 et 28). Statuts seulement : aucun nom,
 aucun nom de fichier, aucune donnée extraite (ce fragment n'est pas journalisé comme consultation).
@@ -27,7 +27,7 @@ Rafraîchi toutes les 5 s tant qu'une lecture est en cours.
       <span class="badge badge-lecture_{{ l.etat }}">{{ l.etat_label }}</span>
       {% if l.courante %}
       <span class="badge badge-plain badge-confiance_{{ l.confiance_niveau }}" data-confiance="{{ l.confiance_niveau }}">{{ l.confiance_label }}{% if l.courante.confiance is not None %} ({{ l.courante.confiance|floatformat:2 }}){% endif %}</span>
-      <span class="meta">{% blocktranslate with date=l.courante.terminee_le|date:"d/m/Y H:i" methode=l.courante.get_methode_display modele=l.courante.modele version=l.courante.prompt_version %}le {{ date }} · {{ methode }} · {{ modele }} · prompt v{{ version }}{% endblocktranslate %}</span>
+      <span class="meta">{% blocktranslate with date=l.courante.terminee_le|date:"d/m/Y H:i"|ltr methode=l.courante.get_methode_display modele=l.courante.modele version=l.courante.prompt_version %}le {{ date }} · {{ methode }} · {{ modele }} · prompt v{{ version }}{% endblocktranslate %}</span>
       {% endif %}
       {% if l.motif %}<span class="w-full text-xs text-amber-800" data-lecture-motif>{% if l.courante %}{% translate "Dernière relecture" %} : {% endif %}{{ l.motif }}</span>{% endif %}
     </li>

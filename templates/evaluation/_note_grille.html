@@ -1,4 +1,4 @@
-{% load i18n %}
+{% load i18n bidi %}
 {% comment %}
 Note sur grille (KAN-47, règle 45). Aide à la décision : aucun libellé de recommandation, aucune
 couleur rouge / verte associée à la note. Pendant une notation active, le fragment est rafraîchi
@@ -99,7 +99,7 @@ de l'IA sont échappées (aucun filtre « safe »).
         <div><dt class="meta font-medium uppercase tracking-wide">{% translate "Proposition IA" %}</dt>
           <dd class="mt-0.5 text-ink-900" data-proposition-ia>{{ r.etat_ia_label }}{% if r.note_ia is not None %} · <span class="tabular-nums" dir="ltr">{{ r.note_ia|floatformat:2 }}</span>{% endif %}{% if r.niveau.libelle %} · {% blocktranslate with n=l.niveau_ia m=r.niveau_max lib=r.niveau.libelle %}niveau {{ n }} / {{ m }} « {{ lib }} »{% endblocktranslate %}{% endif %}</dd></div>
         <div><dt class="meta font-medium uppercase tracking-wide">{% translate "Origine de la note retenue" %}</dt>
-          <dd class="mt-0.5 text-ink-900" data-origine-note>{% if r.derniere_correction %}{% blocktranslate with qui=r.derniere_correction.auteur date=r.derniere_correction.created_at|date:"d/m/Y H:i" %}Corrigée par {{ qui }} le {{ date }}{% endblocktranslate %}{% elif s.origine == "humain" %}{% translate "Saisie humaine" %}{% else %}{% translate "Proposition IA" %}{% endif %}</dd></div>
+          <dd class="mt-0.5 text-ink-900" data-origine-note>{% if r.derniere_correction %}{% blocktranslate with qui=r.derniere_correction.auteur date=r.derniere_correction.created_at|date:"d/m/Y H:i"|ltr %}Corrigée par {{ qui }} le {{ date }}{% endblocktranslate %}{% elif s.origine == "humain" %}{% translate "Saisie humaine" %}{% else %}{% translate "Proposition IA" %}{% endif %}</dd></div>
         {% if r.derniere_correction %}<div class="sm:col-span-2"><dt class="meta font-medium uppercase tracking-wide">{% translate "Motif de la correction" %}</dt><dd class="mt-0.5 text-ink-800" data-motif-correction>{{ r.derniere_correction.motif }}</dd></div>{% endif %}
         {% if l.justification %}<div class="sm:col-span-2"><dt class="meta font-medium uppercase tracking-wide">{% translate "Justification de l’IA" %}</dt><dd class="mt-0.5 text-ink-800" data-justification>{{ l.justification }}</dd></div>{% endif %}
         {% if l.raison %}<div class="sm:col-span-2"><dt class="meta font-medium uppercase tracking-wide">{% translate "Raison" %}</dt><dd class="mt-0.5 text-ink-800" data-raison>{{ l.raison }}</dd></div>{% endif %}
@@ -115,7 +115,7 @@ de l'IA sont échappées (aucun filtre « safe »).
         <summary class="link">{% blocktranslate count n=r.corrections|length %}{{ n }} correction{% plural %}{{ n }} corrections{% endblocktranslate %}</summary>
         <ul class="mt-2 space-y-2">
           {% for h in r.corrections %}
-          <li data-correction="{{ h.pk }}"><span class="tabular-nums text-ink-700">{{ h.created_at|date:"d/m/Y H:i" }}</span> · {{ h.auteur }} ·
+          <li data-correction="{{ h.pk }}"><span class="tabular-nums text-ink-700">{{ h.created_at|date:"d/m/Y H:i"|ltr }}</span> · {{ h.auteur }} ·
             <span class="tabular-nums" dir="ltr">{% if h.note_avant is not None %}{{ h.note_avant|floatformat:2 }}{% else %}—{% endif %} → {% if h.note_apres is not None %}{{ h.note_apres|floatformat:2 }}{% else %}{% translate "non évaluable" %}{% endif %}</span>
             <p class="mt-0.5 text-ink-800">{{ h.motif }}</p></li>
           {% endfor %}
@@ -150,7 +150,7 @@ de l'IA sont échappées (aucun filtre « safe »).
   </ol>
 
   <p class="border-t border-ink-100 pt-3 text-xs text-ink-600" data-note-grille-pied>
-    {% blocktranslate with date=s.terminee_le|date:"d/m/Y H:i" qui=s.auteur|default:"—" v=s.grille.version modele=s.modele|default:"—" prompt=s.prompt_version|default:"—" calc=s.calcul_version|default:"—" lex=s.lexiques_version|default:"—" %}Notation du {{ date }}, lancée par {{ qui }} · grille v{{ v }} · modèle {{ modele }} · prompt v{{ prompt }} · calcul v{{ calc }} · lexiques v{{ lex }}{% endblocktranslate %}
+    {% blocktranslate with date=s.terminee_le|date:"d/m/Y H:i"|ltr qui=s.auteur|default:"—" v=s.grille.version modele=s.modele|default:"—" prompt=s.prompt_version|default:"—" calc=s.calcul_version|default:"—" lex=s.lexiques_version|default:"—" %}Notation du {{ date }}, lancée par {{ qui }} · grille v{{ v }} · modèle {{ modele }} · prompt v{{ prompt }} · calcul v{{ calc }} · lexiques v{{ lex }}{% endblocktranslate %}
     · {{ s.get_origine_display }}
     {% if s.nb_extraits_ecartes %} · {% blocktranslate count n=s.nb_extraits_ecartes %}{{ n }} extrait écarté faute de source vérifiable{% plural %}{{ n }} extraits écartés faute de source vérifiable{% endblocktranslate %}{% endif %}
   </p>
@@ -161,7 +161,7 @@ de l'IA sont échappées (aucun filtre « safe »).
     <summary class="link">{% blocktranslate count n=ng_precedentes|length %}{{ n }} notation précédente{% plural %}{{ n }} notations précédentes{% endblocktranslate %}</summary>
     <ul class="mt-3 space-y-2">
       {% for p in ng_precedentes %}
-      <li class="flex flex-wrap items-center gap-2" data-notation-precedente="{{ p.pk }}"><span class="tabular-nums text-ink-700">{{ p.created_at|date:"d/m/Y H:i" }}</span>
+      <li class="flex flex-wrap items-center gap-2" data-notation-precedente="{{ p.pk }}"><span class="tabular-nums text-ink-700">{{ p.created_at|date:"d/m/Y H:i"|ltr }}</span>
         <strong>{{ p.get_statut_display }}</strong>
         <span class="meta">· {% blocktranslate with v=p.grille.version %}grille v{{ v }}{% endblocktranslate %} · {{ p.get_origine_display }}</span>
         {% if p.statut == "terminee" %}<span class="tabular-nums" dir="ltr">{% if p.note_retenue is not None %}{{ p.note_retenue|floatformat:1 }} / 100{% else %}—{% endif %}</span>{% if p.nb_corrections %}<span class="meta">({% blocktranslate count n=p.nb_corrections %}{{ n }} note corrigée{% plural %}{{ n }} notes corrigées{% endblocktranslate %})</span>{% endif %}{% endif %}</li>

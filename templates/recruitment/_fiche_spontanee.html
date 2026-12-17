@@ -1,4 +1,4 @@
-{% load i18n %}{# Blocs propres à une candidature spontanée (KAN-39, règles 26, 27 et 37 ; KAN-46, règles 59 à 61) : remplacent l’éligibilité. #}
+{% load i18n bidi %}{# Blocs propres à une candidature spontanée (KAN-39, règles 26, 27 et 37 ; KAN-46, règles 59 à 61) : remplacent l’éligibilité. #}
 <p class="flex items-start gap-2 rounded-control border border-ink-200 bg-white px-4 py-3 text-sm text-ink-700" data-sans-eligibilite>
   {% include "components/icon.html" with name="info" size="mt-0.5 h-4 w-4 text-ink-500" %}
   <span>{% translate "Candidature sans poste ni offre : aucune vérification d’éligibilité." %}</span>
@@ -34,7 +34,7 @@
     <dd data-souhait="disponibilite">{{ details.disponibilite|default:nr }}</dd>
     {% endif %}
     <dt>{% translate "Consentement au vivier" %}</dt>
-    <dd data-souhait="consentement">{% if details.consentement_vivier is True %}{% if details.consentement_le %}{% blocktranslate with d=details.consentement_le|date:"d/m/Y" %}Oui, le {{ d }}{% endblocktranslate %}{% else %}{% translate "Oui" %}{% endif %}{% elif details.consentement_vivier is False %}{% translate "Non" %}{% else %}{% translate "Non renseigné (non recueilli par le site)" %}{% endif %}</dd>
+    <dd data-souhait="consentement">{% if details.consentement_vivier is True %}{% if details.consentement_le %}{% blocktranslate with d=details.consentement_le|date:"d/m/Y"|ltr %}Oui, le {{ d }}{% endblocktranslate %}{% else %}{% translate "Oui" %}{% endif %}{% elif details.consentement_vivier is False %}{% translate "Non" %}{% else %}{% translate "Non renseigné (non recueilli par le site)" %}{% endif %}</dd>
   </dl>
   {# KAN-40, règles 12 et 13 : pays de recherche et lieu souhaité servent à la mobilité. #}
   <p class="meta mt-2" data-aide-mobilite>{% translate "Pays de recherche et lieu souhaité : préférence de mobilité déclarée par le candidat, jamais un motif d’écartement." %}</p>
@@ -65,7 +65,7 @@
       <div class="min-w-0">
         <p class="meta font-medium uppercase tracking-wide">{{ a.get_type_display }}</p>
         <a href="{% url 'recruitment:candidature_detail' a.pk %}" class="link">{% if a.poste_concours %}{% if a.poste_concours.reference %}{{ a.poste_concours.reference }} — {% endif %}{{ a.poste_concours.intitule }}{% elif a.offre %}{{ a.offre.intitule }}{% else %}{% translate "Candidature spontanée" %}{% endif %}</a>
-        <span class="meta tabular-nums">· {{ a.date_candidature|date:"d/m/Y" }}</span>
+        <span class="meta tabular-nums">· {{ a.date_candidature|date:"d/m/Y"|ltr }}</span>
       </div>
       <span class="flex flex-wrap items-center gap-1">{% include "components/badge_statut.html" with code=a.statut label=a.get_statut_display %}{% include "components/badge_presence.html" with c=a %}</span>
     </li>

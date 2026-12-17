@@ -16,7 +16,7 @@
       <textarea id="motif-acceptation-{{ a.pk }}" name="motif" rows="3" maxlength="{{ motif_max }}" required aria-describedby="motif-acceptation-{{ a.pk }}-aide" data-compteur-cible="motif-acceptation-{{ a.pk }}-compteur" class="field-input">{% if f.acceptation_id == a.pk %}{{ f.motif }}{% endif %}</textarea>
       <p id="motif-acceptation-{{ a.pk }}-aide" class="mt-1.5 flex justify-between gap-3 text-xs text-ink-600">
         <span>{% translate "Indiquez des faits liés au dossier, sans donnée sensible." %}</span>
-        <span class="shrink-0 tabular-nums"><span id="motif-acceptation-{{ a.pk }}-compteur" data-compteur>{% if f.acceptation_id == a.pk %}{{ f.motif|length }}{% else %}0{% endif %}</span> / {{ motif_max }}</span>
+        <span class="shrink-0 tabular-nums" dir="ltr"><span id="motif-acceptation-{{ a.pk }}-compteur" data-compteur>{% if f.acceptation_id == a.pk %}{{ f.motif|length }}{% else %}0{% endif %}</span> / {{ motif_max }}</span>
       </p>
     </div>
     <label class="chip"><input type="checkbox" name="confirmation" value="1" required> <span>{% translate "Je confirme avoir vérifié la nouvelle version de la pièce" %}</span></label>
