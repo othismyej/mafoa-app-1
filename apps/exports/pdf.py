@@ -15,11 +15,13 @@ dépendent pas.
 from __future__ import annotations
 
 import mimetypes
+import re
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 from django.conf import settings
 from django.contrib.staticfiles import finders
+from django.core.exceptions import ImproperlyConfigured
 from django.template.loader import render_to_string
 from django.templatetags.static import PrefixNode
 from django.utils import translation
@@ -41,6 +43,18 @@ LANGUE_DOCUMENTS = "fr"
 PDF_CONTENT_TYPE = "application/pdf"
 
 
+#: Seuls ces dossiers et ces types de fichiers statiques peuvent être chargés (règle 25).
+DOSSIERS_AUTORISES = ("exports/", "fonts/")
+EXTENSIONS_AUTORISEES = frozenset({".css", ".woff2", ".woff", ".ttf", ".png", ".svg"})
+
+#: Nom de thème permis (règle 14) : il compose des chemins de gabarit et de fichier statique.
+THEME_RE = re.compile(r"^[a-z0-9_-]+$")
+
+
+class ThemeInvalide(ImproperlyConfigured):
+    """``EXPORTS_PDF_THEME`` ne respecte pas :data:`THEME_RE`."""
+
+
 class RessourceRefusee(ValueError):
     """URL hors des fichiers statiques locaux : jamais chargée."""
 
@@ -60,6 +74,10 @@ def chemin_statique(url: str) -> Path:
     nom = chemin.removeprefix(prefixe)
     if not nom or nom.startswith("/") or ".." in Path(nom).parts:
         raise RessourceRefusee(f"Chemin refusé : {url}")
+    if not nom.startswith(DOSSIERS_AUTORISES):
+        raise RessourceRefusee(f"Dossier statique non autorisé : {url}")
+    if Path(nom).suffix.lower() not in EXTENSIONS_AUTORISEES:
+        raise RessourceRefusee(f"Type de fichier non autorisé : {url}")
     trouve = finders.find(nom)
     if trouve:
         return Path(trouve)
@@ -90,8 +108,17 @@ def _chargeur():
     return ChargeurStatique()
 
 
+def theme_valide(valeur) -> bool:
+    return isinstance(valeur, str) and THEME_RE.fullmatch(valeur) is not None
+
+
 def theme() -> str:
-    return getattr(settings, "EXPORTS_PDF_THEME", "mafoa")
+    """Thème des gabarits, revalidé à chaque rendu (le contrôle système ``exports.E001`` le
+    signale dès le démarrage)."""
+    valeur = getattr(settings, "EXPORTS_PDF_THEME", "mafoa")
+    if not theme_valide(valeur):
+        raise ThemeInvalide("EXPORTS_PDF_THEME doit respecter ^[a-z0-9_-]+$.")
+    return valeur
 
 
 def gabarit(nom: str) -> str:
