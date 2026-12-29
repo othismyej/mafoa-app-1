@@ -26,6 +26,7 @@ from apps.conformite.exclusions import (
 )
 from apps.conformite.verrous import verrouiller_sync_suppression
 from apps.evaluation.eligibility import referentiels
+from apps.langue import en_langue_de_stockage
 from apps.recruitment.models import (
     Candidat,
     Candidature,
@@ -851,6 +852,8 @@ def _sync_pieces(
     ).update(absente_du_site_le=now, source_synced_at=now)
 
 
+# KAN-50 : description stockée toujours en français (libellé du type de pièce compris).
+@en_langue_de_stockage
 def _signaler_cle_refusee(source, candidature: Candidature, f) -> None:
     """KAN-27 : anomalie « pièce présente mais illisible (emplacement non autorisé) », une par
     pièce du site (clé d'idempotence sans donnée du site : empreinte de l'identifiant). Ni la

@@ -4,14 +4,15 @@ from datetime import timedelta
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, PermissionsMixin
 from django.db import models
 from django.utils import timezone
+from django.utils.translation import gettext_lazy as _
 
 
 class Role(models.TextChoices):
-    ADMIN = "admin", "Administrateur (direction générale)"
-    DIRECTION = "direction", "Direction (associés et directeurs)"
+    ADMIN = "admin", _("Administrateur (direction générale)")
+    DIRECTION = "direction", _("Direction (associés et directeurs)")
     # Vague 2 : déclarés pour le modèle de données, non attribuables pour l'instant.
-    CONSULTANT = "consultant", "Consultant (vague 2)"
-    CLIENT = "client", "Client (vague 2)"
+    CONSULTANT = "consultant", _("Consultant (vague 2)")
+    CLIENT = "client", _("Client (vague 2)")
 
 
 ACTIVE_ROLES = (Role.ADMIN, Role.DIRECTION)
@@ -36,21 +37,21 @@ class UserManager(BaseUserManager):
 class User(AbstractBaseUser, PermissionsMixin):
     """Utilisateur interne Mafoa. Identifiant : email. Aucune inscription publique."""
 
-    email = models.EmailField("email", unique=True)
-    full_name = models.CharField("nom complet", max_length=150, blank=True)
-    role = models.CharField("rôle", max_length=20, choices=Role.choices, default=Role.DIRECTION)
-    is_active = models.BooleanField("actif", default=True)
+    email = models.EmailField(_("email"), unique=True)
+    full_name = models.CharField(_("nom complet"), max_length=150, blank=True)
+    role = models.CharField(_("rôle"), max_length=20, choices=Role.choices, default=Role.DIRECTION)
+    is_active = models.BooleanField(_("actif"), default=True)
     is_staff = models.BooleanField(
-        "accès à l'administration",
+        _("accès à l'administration"),
         default=False,
-        help_text="Calculé automatiquement : réservé au rôle administrateur.",
+        help_text=_("Calculé automatiquement : réservé au rôle administrateur."),
     )
     is_superuser = models.BooleanField(
-        "tous les droits",
+        _("tous les droits"),
         default=False,
-        help_text="Calculé automatiquement : réservé au rôle administrateur.",
+        help_text=_("Calculé automatiquement : réservé au rôle administrateur."),
     )
-    date_joined = models.DateTimeField("date de création", default=timezone.now)
+    date_joined = models.DateTimeField(_("date de création"), default=timezone.now)
 
     objects = UserManager()
 
@@ -59,8 +60,8 @@ class User(AbstractBaseUser, PermissionsMixin):
     REQUIRED_FIELDS: list[str] = []
 
     class Meta:
-        verbose_name = "utilisateur"
-        verbose_name_plural = "utilisateurs"
+        verbose_name = _("utilisateur")
+        verbose_name_plural = _("utilisateurs")
         ordering = ["email"]
 
     def __str__(self) -> str:
@@ -94,9 +95,9 @@ def _default_expiry():
 class Invitation(models.Model):
     """Invitation à usage unique créée par un administrateur."""
 
-    email = models.EmailField("email")
+    email = models.EmailField(_("email"))
     role = models.CharField(
-        "rôle",
+        _("rôle"),
         max_length=20,
         choices=[(r.value, r.label) for r in ACTIVE_ROLES],
         default=Role.DIRECTION,
@@ -104,13 +105,13 @@ class Invitation(models.Model):
     token = models.CharField(max_length=64, unique=True, default=_new_token, editable=False)
     invited_by = models.ForeignKey(
         User,
-        verbose_name="invité par",
+        verbose_name=_("invité par"),
         on_delete=models.PROTECT,
         related_name="invitations_sent",
     )
-    created_at = models.DateTimeField("créée le", auto_now_add=True)
-    expires_at = models.DateTimeField("expire le", default=_default_expiry)
-    accepted_at = models.DateTimeField("acceptée le", null=True, blank=True)
+    created_at = models.DateTimeField(_("créée le"), auto_now_add=True)
+    expires_at = models.DateTimeField(_("expire le"), default=_default_expiry)
+    accepted_at = models.DateTimeField(_("acceptée le"), null=True, blank=True)
     accepted_user = models.OneToOneField(
         User,
         null=True,
@@ -121,8 +122,8 @@ class Invitation(models.Model):
     )
 
     class Meta:
-        verbose_name = "invitation"
-        verbose_name_plural = "invitations"
+        verbose_name = _("invitation")
+        verbose_name_plural = _("invitations")
         ordering = ["-created_at"]
 
     def __str__(self) -> str:

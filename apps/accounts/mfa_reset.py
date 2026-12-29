@@ -14,6 +14,7 @@ from allauth.mfa.models import Authenticator
 from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
+from django.utils.translation import gettext as _
 
 from apps.audit.models import AuditAction
 from apps.audit.services import log
@@ -46,17 +47,21 @@ def verifier_reinitialisation_admin(acteur: User, cible: User) -> None:
     if acteur.pk == cible.pk:
         if est_seul_admin(acteur):
             raise ReinitialisationRefusee(
-                "Vous ne pouvez pas réinitialiser votre propre double authentification. Vous "
-                "êtes le seul administrateur : utilisez la commande serveur "
-                "« manage.py reinitialiser_totp --email … --acteur … --motif … »."
+                _(
+                    "Vous ne pouvez pas réinitialiser votre propre double authentification. Vous "
+                    "êtes le seul administrateur : utilisez la commande serveur "
+                    "« manage.py reinitialiser_totp --email … --acteur … --motif … »."
+                )
             )
         raise ReinitialisationRefusee(
-            "Vous ne pouvez pas réinitialiser votre propre double authentification : "
-            "demandez-le à un autre administrateur."
+            _(
+                "Vous ne pouvez pas réinitialiser votre propre double authentification : "
+                "demandez-le à un autre administrateur."
+            )
         )
     if not a_une_double_authentification(cible):
         raise ReinitialisationRefusee(
-            "Ce compte n’a aucune double authentification active : rien à réinitialiser."
+            _("Ce compte n’a aucune double authentification active : rien à réinitialiser.")
         )
 
 
@@ -98,12 +103,14 @@ def reinitialiser_totp(
     """
     motif = (motif or "").strip()
     if not motif:
-        raise ReinitialisationRefusee("Le motif est obligatoire.")
+        raise ReinitialisationRefusee(_("Le motif est obligatoire."))
     if len(motif) > MOTIF_MAX:
-        raise ReinitialisationRefusee(f"Le motif ne doit pas dépasser {MOTIF_MAX} caractères.")
+        raise ReinitialisationRefusee(
+            _("Le motif ne doit pas dépasser %(n)s caractères.") % {"n": MOTIF_MAX}
+        )
     if not a_une_double_authentification(cible):
         raise ReinitialisationRefusee(
-            "Ce compte n’a aucune double authentification active : rien à réinitialiser."
+            _("Ce compte n’a aucune double authentification active : rien à réinitialiser.")
         )
     # Verrou sur l'utilisateur : deux réinitialisations simultanées ne se croisent pas.
     User.objects.select_for_update().get(pk=cible.pk)

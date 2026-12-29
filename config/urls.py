@@ -1,6 +1,7 @@
 from allauth.account.decorators import secure_admin_login
 from django.contrib import admin
 from django.urls import include, path
+from django.views.i18n import JavaScriptCatalog
 
 from apps.accounts import mfa_views
 from apps.accounts import views as account_views
@@ -30,5 +31,9 @@ urlpatterns = [
     path("accounts/", include("allauth.urls")),
     path("integrations/", include("integrations.site_source.urls")),
     path("admin/", admin.site.urls),
+    # KAN-50 : catalogue des chaînes JavaScript (domaine ``djangojs``), servi comme un fichier
+    # de script de la même origine : compatible avec la CSP (``script-src 'self'``, aucun
+    # script en ligne). Public comme le reste de ``/i18n/`` (aucune donnée personnelle).
+    path("i18n/js/", JavaScriptCatalog.as_view(), name="javascript-catalog"),
     path("i18n/", include("django.conf.urls.i18n")),
 ]

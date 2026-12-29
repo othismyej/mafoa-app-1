@@ -15,6 +15,8 @@ from django.db import transaction
 from django.db.models import Q
 from django.forms.models import model_to_dict
 from django.utils import timezone
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
 
 from ai.models import AppelIA
 from apps.adequation.models import AnalyseAdequation
@@ -29,6 +31,7 @@ from apps.evaluation.models import (
     ScoreCritere,
     VerificationEligibilite,
 )
+from apps.langue import en_langue_de_stockage
 from apps.recruitment.models import Candidat, Candidature, DetailsSpontanee, Piece
 from apps.recruitment.normalization import (
     normalize_cin,
@@ -58,10 +61,14 @@ OFFRE_EN_COURS = "offre_en_cours"
 TRAITEMENT_EN_COURS = "traitement_en_cours"
 
 LIBELLES_BLOCAGES = {
-    RECOURS: "un concours concerné est encore dans le délai de recours",
-    CONCOURS_EN_COURS: "un concours concerné n’est pas marqué « Terminé » (décisions en cours)",
-    OFFRE_EN_COURS: "une offre d’emploi concernée est encore ouverte (décision en cours)",
-    TRAITEMENT_EN_COURS: "une lecture, une notation ou une analyse IA est en cours",
+    RECOURS: gettext_lazy("un concours concerné est encore dans le délai de recours"),
+    CONCOURS_EN_COURS: gettext_lazy(
+        "un concours concerné n’est pas marqué « Terminé » (décisions en cours)"
+    ),
+    OFFRE_EN_COURS: gettext_lazy(
+        "une offre d’emploi concernée est encore ouverte (décision en cours)"
+    ),
+    TRAITEMENT_EN_COURS: gettext_lazy("une lecture, une notation ou une analyse IA est en cours"),
 }
 #: Blocages qu'un forçage motivé peut lever (une tâche IA en cours ne se force pas).
 BLOCAGES_FORCABLES = frozenset({RECOURS, CONCOURS_EN_COURS, OFFRE_EN_COURS})
@@ -118,6 +125,8 @@ def _role(user) -> str:
     return f"Mafoa ({user.get_role_display()})"
 
 
+# KAN-50 : document remis au candidat, toujours en français (libellés de choix compris).
+@en_langue_de_stockage
 def exporter_donnees(candidat: Candidat) -> dict:
     """Toutes les données détenues par l'application sur un candidat (règle 23)."""
     candidatures = list(
@@ -336,9 +345,13 @@ def supprimer_candidat(
     motif = (motif or "").strip()
     motif_forcage = (motif_forcage or "").strip()
     if len(motif) < MOTIF_MIN:
-        raise SuppressionRefusee(f"Le motif est obligatoire ({MOTIF_MIN} caractères minimum).")
+        raise SuppressionRefusee(
+            _("Le motif est obligatoire (%(n)s caractères minimum).") % {"n": MOTIF_MIN}
+        )
     if len(motif) > MOTIF_MAX or len(motif_forcage) > MOTIF_MAX:
-        raise SuppressionRefusee(f"Le motif ne doit pas dépasser {MOTIF_MAX} caractères.")
+        raise SuppressionRefusee(
+            _("Le motif ne doit pas dépasser %(n)s caractères.") % {"n": MOTIF_MAX}
+        )
     with transaction.atomic():
         # Verrou commun avec la synchronisation et verrou de la ligne : les blocages sont
         # évalués sur les candidatures telles qu'elles seront supprimées (aucun import ne
@@ -350,24 +363,30 @@ def supprimer_candidat(
         if blocages:
             if not forcer:
                 raise SuppressionRefusee(
-                    "Suppression refusée : "
-                    + " ; ".join(LIBELLES_BLOCAGES[c] for c in codes)
-                    + ". Un administrateur peut la forcer avec un motif renforcé.",
+                    _(
+                        "Suppression refusée : %(blocages)s. Un administrateur peut la forcer "
+                        "avec un motif renforcé."
+                    )
+                    % {"blocages": " ; ".join(str(LIBELLES_BLOCAGES[c]) for c in codes)},
                     codes,
                 )
             non_forcables = [c for c in codes if c not in BLOCAGES_FORCABLES]
             if non_forcables:
                 raise SuppressionRefusee(
-                    "Suppression impossible pour l’instant : "
-                    + " ; ".join(LIBELLES_BLOCAGES[c] for c in non_forcables)
-                    + ". Réessayez quand le traitement sera terminé.",
+                    _(
+                        "Suppression impossible pour l’instant : %(blocages)s. Réessayez quand "
+                        "le traitement sera terminé."
+                    )
+                    % {"blocages": " ; ".join(str(LIBELLES_BLOCAGES[c]) for c in non_forcables)},
                     codes,
                 )
             if len(motif_forcage) < MOTIF_FORCAGE_MIN:
                 raise SuppressionRefusee(
-                    "Le forçage exige un motif renforcé "
-                    f"({MOTIF_FORCAGE_MIN} caractères minimum) : base légale, demande reçue, "
-                    "accord du client concerné…",
+                    _(
+                        "Le forçage exige un motif renforcé (%(n)s caractères minimum) : base "
+                        "légale, demande reçue, accord du client concerné…"
+                    )
+                    % {"n": MOTIF_FORCAGE_MIN},
                     codes,
                 )
         force = bool(blocages) and forcer

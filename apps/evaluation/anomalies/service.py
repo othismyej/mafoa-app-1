@@ -32,6 +32,7 @@ from django.utils import timezone
 
 from apps.audit.models import AuditAction, JournalAudit
 from apps.audit.services import client_ip, log
+from apps.langue import en_langue_de_stockage
 from apps.recruitment.models import Candidature, Piece
 
 from ..models import Anomalie
@@ -122,6 +123,8 @@ class _Contexte:
     etendre: bool
 
 
+# KAN-50 : descriptions stockées toujours en français (libellés de choix compris).
+@en_langue_de_stockage
 def detecter_anomalies(
     candidatures: Iterable[int | Candidature],
     *,

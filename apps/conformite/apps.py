@@ -1,10 +1,11 @@
 from django.apps import AppConfig
+from django.utils.translation import gettext_lazy as _
 
 
 class ConformiteConfig(AppConfig):
     name = "apps.conformite"
     label = "conformite"
-    verbose_name = "Conformité (loi 09-08)"
+    verbose_name = _("Conformité (loi 09-08)")
 
     def ready(self) -> None:
         from django.db.backends.signals import connection_created

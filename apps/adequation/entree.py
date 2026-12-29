@@ -25,6 +25,7 @@ from apps.documents.lecture import texte_segment
 from apps.documents.models import Extraction
 from apps.documents.services import DocumentLu, documents_de, est_courante
 from apps.evaluation.eligibility.levels import normalize_text
+from apps.langue import en_langue_de_stockage
 from apps.recruitment.models import Candidature, OffreEmploi, Piece
 
 from .confidentialite import (
@@ -74,6 +75,8 @@ def _decimal(value) -> str | None:
     return texte.rstrip("0").rstrip(".") if "." in texte else texte
 
 
+# KAN-50 : entrée de l'IA et empreinte toujours en français (libellés de choix compris).
+@en_langue_de_stockage
 def exigences_offre(offre: OffreEmploi) -> dict:
     """Champs de l'offre utilisés par l'analyse (règle 7) — jamais l'organisation, la ville ni
     le salaire. Sérialisation stable : sert aussi à l'empreinte (règle 8)."""

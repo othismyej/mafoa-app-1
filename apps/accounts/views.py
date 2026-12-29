@@ -3,6 +3,7 @@ from django.db import transaction
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
+from django.utils.translation import gettext as _
 
 from apps.audit.models import AuditAction
 from apps.audit.services import log
@@ -53,7 +54,7 @@ def accept_invitation(request, token: str):
             log(AuditAction.INVITATION_ACCEPTED, actor=user, obj=invitation, request=request)
         messages.success(
             request,
-            "Compte créé. Connectez-vous puis configurez la double authentification.",
+            _("Compte créé. Connectez-vous puis configurez la double authentification."),
         )
         return redirect("account_login")
     return render(

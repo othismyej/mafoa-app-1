@@ -79,7 +79,9 @@ def export_poste(request, concours_pk: int, poste_pk: int):
     refus = _au_dela_du_plafond(request, total, f"{liste}?{query}" if query else liste)
     if refus is not None:
         return refus
-    contenu = xlsx.classeur_poste(poste, queryset)
+    # KAN-50 : document remis aux clients, toujours en français (comme les PDF de KAN-49).
+    with translation.override(pdf.LANGUE_DOCUMENTS):
+        contenu = xlsx.classeur_poste(poste, queryset)
     log(
         AuditAction.EXPORT,
         obj=poste,
@@ -116,7 +118,8 @@ def export_concours(request, pk: int):
     )
     if refus is not None:
         return refus
-    contenu, nb_lignes, nb_postes = xlsx.classeur_concours(concours)
+    with translation.override(pdf.LANGUE_DOCUMENTS):  # KAN-50 : toujours en français.
+        contenu, nb_lignes, nb_postes = xlsx.classeur_concours(concours)
     log(
         AuditAction.EXPORT,
         obj=concours,

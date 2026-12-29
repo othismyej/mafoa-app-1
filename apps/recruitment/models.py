@@ -7,6 +7,7 @@ from django.db import models
 from django.db.models import Q
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
+from django.utils.translation import pgettext_lazy
 
 from apps.evaluation.eligibility import referentiels
 from apps.evaluation.eligibility.levels import NiveauEtudes
@@ -22,8 +23,8 @@ from .normalization import (
 
 
 class TimeStampedModel(models.Model):
-    created_at = models.DateTimeField("créé le", auto_now_add=True)
-    updated_at = models.DateTimeField("modifié le", auto_now=True)
+    created_at = models.DateTimeField(_("créé le"), auto_now_add=True)
+    updated_at = models.DateTimeField(_("modifié le"), auto_now=True)
 
     class Meta:
         abstract = True
@@ -32,8 +33,8 @@ class TimeStampedModel(models.Model):
 class SourceRefMixin(models.Model):
     """Référence vers l'objet d'origine sur le site (identifiant + dernière synchronisation)."""
 
-    source_id = models.CharField("identifiant site", max_length=100, blank=True, db_index=True)
-    source_synced_at = models.DateTimeField("synchronisé le", null=True, blank=True)
+    source_id = models.CharField(_("identifiant site"), max_length=100, blank=True, db_index=True)
+    source_synced_at = models.DateTimeField(_("synchronisé le"), null=True, blank=True)
 
     class Meta:
         abstract = True
@@ -44,20 +45,20 @@ class SourceRefMixin(models.Model):
 
 
 class Fonction(models.TextChoices):
-    DIRECTEUR = "directeur", "Directeur"
-    CHEF_DEPARTEMENT = "chef_departement", "Chef de département"
-    CHEF_DIVISION = "chef_division", "Chef de division"
-    CHEF_SERVICE = "chef_service", "Chef de service"
-    RESPONSABLE = "responsable", "Responsable"
-    INGENIEUR = "ingenieur", "Ingénieur"
-    ARCHITECTE = "architecte", "Architecte"
-    TECHNICIEN = "technicien", "Technicien"
-    AGENT = "agent", "Agent"
-    OUVRIER = "ouvrier", "Ouvrier"
-    INGENIEUR_CADRE = "ingenieur_cadre", "Ingénieur / Cadre"
+    DIRECTEUR = "directeur", _("Directeur")
+    CHEF_DEPARTEMENT = "chef_departement", _("Chef de département")
+    CHEF_DIVISION = "chef_division", _("Chef de division")
+    CHEF_SERVICE = "chef_service", _("Chef de service")
+    RESPONSABLE = "responsable", _("Responsable")
+    INGENIEUR = "ingenieur", _("Ingénieur")
+    ARCHITECTE = "architecte", _("Architecte")
+    TECHNICIEN = "technicien", _("Technicien")
+    AGENT = "agent", _("Agent")
+    OUVRIER = "ouvrier", _("Ouvrier")
+    INGENIEUR_CADRE = "ingenieur_cadre", _("Ingénieur / Cadre")
     # KAN-46, règle 16 : fonctions hiérarchiques du site (ids 47 et 48, à confirmer).
-    CADRE = "cadre", "Cadre"
-    EMPLOYE = "employe", "Employé"
+    CADRE = "cadre", _("Cadre")
+    EMPLOYE = "employe", _("Employé")
 
 
 #: Fuseau des dates et heures limites saisies sur le site : UTC+1 **fixe** (réglage du site
@@ -68,9 +69,9 @@ HEURE_LIMITE_PAR_DEFAUT = time(23, 59, 59)
 
 
 class ModeTravail(models.TextChoices):
-    PRESENTIEL = "presentiel", "Présentiel"
-    HYBRIDE = "hybride", "Hybride"
-    TELETRAVAIL = "teletravail", "Télétravail"
+    PRESENTIEL = "presentiel", _("Présentiel")
+    HYBRIDE = "hybride", _("Hybride")
+    TELETRAVAIL = "teletravail", _("Télétravail")
 
 
 def valider_pieces_obligatoires(value) -> None:
@@ -79,18 +80,18 @@ def valider_pieces_obligatoires(value) -> None:
         return
     if not isinstance(value, list):
         raise ValidationError(
-            'Liste de types de pièce attendue (ex. ["cv", "diplome"]).', code="invalid"
+            _('Liste de types de pièce attendue (ex. ["cv", "diplome"]).'), code="invalid"
         )
     permis = set(Piece.TYPES_OBLIGATOIRES)
     refuses = [v for v in value if not isinstance(v, str) or v not in permis]
     if refuses:
         raise ValidationError(
-            "Type de pièce non permis : %(v)s. Valeurs possibles : %(p)s.",
+            _("Type de pièce non permis : %(v)s. Valeurs possibles : %(p)s."),
             code="invalid",
             params={"v": ", ".join(map(str, refuses)), "p": ", ".join(Piece.TYPES_OBLIGATOIRES)},
         )
     if len(set(value)) != len(value):
-        raise ValidationError("Un type de pièce est répété.", code="invalid")
+        raise ValidationError(_("Un type de pièce est répété."), code="invalid")
 
 
 class PiecesObligatoiresMixin(models.Model):
@@ -101,14 +102,16 @@ class PiecesObligatoiresMixin(models.Model):
     """
 
     pieces_obligatoires = models.JSONField(
-        "pièces obligatoires",
+        _("pièces obligatoires"),
         null=True,
         blank=True,
         default=None,
         validators=[valider_pieces_obligatoires],
         help_text=(
-            'Liste de types de pièce, ex. ["cv", "diplome", "attestation_travail"]. '
-            "Vide : valeur par défaut. [] : aucune pièce obligatoire."
+            _(
+                'Liste de types de pièce, ex. ["cv", "diplome", "attestation_travail"]. '
+                "Vide : valeur par défaut. [] : aucune pièce obligatoire."
+            )
         ),
     )
 
@@ -118,16 +121,16 @@ class PiecesObligatoiresMixin(models.Model):
 
 class Organisation(SourceRefMixin, TimeStampedModel):
     class Type(models.TextChoices):
-        PUBLIC = "public", "Entité publique"
-        PRIVE = "prive", "Entreprise privée"
+        PUBLIC = "public", _("Entité publique")
+        PRIVE = "prive", _("Entreprise privée")
 
-    nom = models.CharField("nom", max_length=255)
-    type = models.CharField("type", max_length=10, choices=Type.choices)
-    ville = models.CharField("ville", max_length=100, blank=True)
+    nom = models.CharField(_("nom"), max_length=255)
+    type = models.CharField(_("type"), max_length=10, choices=Type.choices)
+    ville = models.CharField(_("ville"), max_length=100, blank=True)
 
     class Meta:
-        verbose_name = "organisation"
-        verbose_name_plural = "organisations"
+        verbose_name = _("organisation")
+        verbose_name_plural = _("organisations")
         ordering = ["nom"]
         constraints = [SourceRefMixin.unique_source_constraint("uniq_organisation_source")]
 
@@ -138,13 +141,13 @@ class Organisation(SourceRefMixin, TimeStampedModel):
 class ReferentielsSiteMixin(models.Model):
     """Identifiants et libellés des référentiels du site (KAN-46, règles 16 et 17)."""
 
-    secteur_id_site = models.BigIntegerField("id du secteur (site)", null=True, blank=True)
-    fonction_id_site = models.BigIntegerField("id de la fonction (site)", null=True, blank=True)
+    secteur_id_site = models.BigIntegerField(_("id du secteur (site)"), null=True, blank=True)
+    fonction_id_site = models.BigIntegerField(_("id de la fonction (site)"), null=True, blank=True)
     fonction_libelle_site = models.CharField(
-        "fonction (libellé du site)",
+        _("fonction (libellé du site)"),
         max_length=150,
         blank=True,
-        help_text="Conservé même quand il ne correspond à aucune fonction (famille de métiers).",
+        help_text=_("Conservé même quand il ne correspond à aucune fonction (famille de métiers)."),
     )
 
     class Meta:
@@ -160,35 +163,38 @@ class ReferentielsSiteMixin(models.Model):
 
 class Concours(SourceRefMixin, PiecesObligatoiresMixin, TimeStampedModel):
     class Statut(models.TextChoices):
-        BROUILLON = "brouillon", "Brouillon"
-        OUVERT = "ouvert", "Postulation ouverte"
-        CLOTURE = "cloture", "Postulation terminée"
-        EN_EVALUATION = "en_evaluation", "En évaluation"
-        TERMINE = "termine", "Terminé"
+        BROUILLON = "brouillon", _("Brouillon")
+        OUVERT = "ouvert", _("Postulation ouverte")
+        CLOTURE = "cloture", _("Postulation terminée")
+        EN_EVALUATION = "en_evaluation", _("En évaluation")
+        TERMINE = "termine", _("Terminé")
 
     organisation = models.ForeignKey(
-        Organisation, verbose_name="organisation", on_delete=models.PROTECT, related_name="concours"
+        Organisation,
+        verbose_name=_("organisation"),
+        on_delete=models.PROTECT,
+        related_name="concours",
     )
-    intitule = models.CharField("intitulé", max_length=255)
-    slug = models.SlugField("slug", max_length=255, blank=True)
-    description = models.TextField("description", blank=True)
-    date_publication = models.DateField("date de publication", null=True, blank=True)
-    date_limite = models.DateField("date limite", null=True, blank=True)
+    intitule = models.CharField(_("intitulé"), max_length=255)
+    slug = models.SlugField(_("slug"), max_length=255, blank=True)
+    description = models.TextField(_("description"), blank=True)
+    date_publication = models.DateField(_("date de publication"), null=True, blank=True)
+    date_limite = models.DateField(_("date limite"), null=True, blank=True)
     statut = models.CharField(
-        "statut", max_length=20, choices=Statut.choices, default=Statut.OUVERT
+        _("statut"), max_length=20, choices=Statut.choices, default=Statut.OUVERT
     )
     # Réglages du site (KAN-46, règle 26).
     plusieurs_postes_autorises = models.BooleanField(
-        "plusieurs postes autorisés par candidat", default=False
+        _("plusieurs postes autorisés par candidat"), default=False
     )
-    formulaire_simplifie = models.BooleanField("formulaire simplifié", default=True)
+    formulaire_simplifie = models.BooleanField(_("formulaire simplifié"), default=True)
     nombre_postes_annonce = models.PositiveIntegerField(
-        "nombre de postes annoncé", null=True, blank=True, help_text="Saisi sur le site."
+        _("nombre de postes annoncé"), null=True, blank=True, help_text=_("Saisi sur le site.")
     )
     archive_site = models.BooleanField(
-        "archivé sur le site",
+        _("archivé sur le site"),
         default=False,
-        help_text="Informatif : ne termine jamais un concours (KAN-46, règle 25).",
+        help_text=_("Informatif : ne termine jamais un concours (KAN-46, règle 25)."),
     )
 
     #: Statuts posés par la synchronisation ; « En évaluation » et « Terminé » (Mafoa) ne sont
@@ -196,8 +202,8 @@ class Concours(SourceRefMixin, PiecesObligatoiresMixin, TimeStampedModel):
     STATUTS_SYNCHRONISES = ("brouillon", "ouvert", "cloture")
 
     class Meta:
-        verbose_name = "concours"
-        verbose_name_plural = "concours"
+        verbose_name = _("concours")
+        verbose_name_plural = _("concours")
         ordering = ["-date_limite", "intitule"]
         constraints = [SourceRefMixin.unique_source_constraint("uniq_concours_source")]
 
@@ -213,28 +219,30 @@ class CriteresEligibiliteMixin(models.Model):
     """Critères d'éligibilité structurés, interprétés par le moteur déterministe."""
 
     niveau_etudes_min = models.SmallIntegerField(
-        "niveau d'études minimum", choices=NiveauEtudes.choices(), null=True, blank=True
+        _("niveau d'études minimum"), choices=NiveauEtudes.choices(), null=True, blank=True
     )
     niveau_etudes_code_site = models.CharField(
-        "niveau d'études (code du site)",
+        _("niveau d'études (code du site)"),
         max_length=40,
         blank=True,
-        help_text="Code tel que saisi sur le site (« NIVEAU_BAC+2 »…), pour l'affichage.",
+        help_text=_("Code tel que saisi sur le site (« NIVEAU_BAC+2 »…), pour l'affichage."),
     )
     specialites_acceptees = models.JSONField(
-        "spécialités acceptées",
+        _("spécialités acceptées"),
         default=list,
         blank=True,
-        help_text="Liste de libellés. Vide : toute spécialité acceptée.",
+        help_text=_("Liste de libellés. Vide : toute spécialité acceptée."),
     )
     experience_min_annees = models.DecimalField(
-        "expérience minimale (années)", max_digits=4, decimal_places=1, null=True, blank=True
+        _("expérience minimale (années)"), max_digits=4, decimal_places=1, null=True, blank=True
     )
     experience_max_annees = models.DecimalField(
-        "expérience maximale (années)", max_digits=4, decimal_places=1, null=True, blank=True
+        _("expérience maximale (années)"), max_digits=4, decimal_places=1, null=True, blank=True
     )
     autres_criteres = models.TextField(
-        "autres critères", blank=True, help_text="Critères non automatisés : vérification humaine."
+        _("autres critères"),
+        blank=True,
+        help_text=_("Critères non automatisés : vérification humaine."),
     )
 
     class Meta:
@@ -256,53 +264,53 @@ class PosteConcours(
     TimeStampedModel,
 ):
     concours = models.ForeignKey(
-        Concours, verbose_name="concours", on_delete=models.CASCADE, related_name="postes"
+        Concours, verbose_name=_("concours"), on_delete=models.CASCADE, related_name="postes"
     )
-    intitule = models.CharField("intitulé", max_length=255)
-    reference = models.CharField("référence", max_length=50, blank=True)
-    slug = models.SlugField("slug", max_length=255, blank=True)
-    secteur = models.CharField("secteur", max_length=150, blank=True)
-    fonction = models.CharField("fonction", max_length=30, choices=Fonction.choices, blank=True)
-    nombre_postes = models.PositiveIntegerField("nombre de postes", default=1)
+    intitule = models.CharField(_("intitulé"), max_length=255)
+    reference = models.CharField(_("référence"), max_length=50, blank=True)
+    slug = models.SlugField(_("slug"), max_length=255, blank=True)
+    secteur = models.CharField(_("secteur"), max_length=150, blank=True)
+    fonction = models.CharField(_("fonction"), max_length=30, choices=Fonction.choices, blank=True)
+    nombre_postes = models.PositiveIntegerField(_("nombre de postes"), default=1)
     mode_travail = models.CharField(
-        "mode de travail",
+        _("mode de travail"),
         max_length=20,
         choices=ModeTravail.choices,
         default=ModeTravail.PRESENTIEL,
     )
-    ville = models.CharField("ville", max_length=100, blank=True)
-    description = models.TextField("description", blank=True)
-    missions = models.TextField("missions", blank=True)
-    date_publication = models.DateField("date de publication", null=True, blank=True)
-    date_limite = models.DateField("date limite", null=True, blank=True)
+    ville = models.CharField(_("ville"), max_length=100, blank=True)
+    description = models.TextField(_("description"), blank=True)
+    missions = models.TextField(_("missions"), blank=True)
+    date_publication = models.DateField(_("date de publication"), null=True, blank=True)
+    date_limite = models.DateField(_("date limite"), null=True, blank=True)
     heure_limite = models.TimeField(
-        "heure limite (site, UTC+1)",
+        _("heure limite (site, UTC+1)"),
         null=True,
         blank=True,
-        help_text="Heure saisie sur le site, sans fuseau : UTC+1 fixe.",
+        help_text=_("Heure saisie sur le site, sans fuseau : UTC+1 fixe."),
     )
     etapes = models.JSONField(
-        "étapes",
+        _("étapes"),
         default=list,
         blank=True,
-        help_text="Liste ordonnée {rang, libelle, date} importée du site (lecture seule).",
+        help_text=_("Liste ordonnée {rang, libelle, date} importée du site (lecture seule)."),
     )
     types_diplome_acceptes = models.JSONField(
-        "types de diplôme acceptés (indicatif)",
+        _("types de diplôme acceptés (indicatif)"),
         default=list,
         blank=True,
-        help_text="Critère indicatif, non interprété par le moteur d'éligibilité.",
+        help_text=_("Critère indicatif, non interprété par le moteur d'éligibilité."),
     )
     # KAN-46, règle 47 : ``allow_documents`` du site ; faux = candidature sans document.
     documents_demandes = models.BooleanField(
-        "documents demandés",
+        _("documents demandés"),
         default=True,
-        help_text="Faux : le site ne demande aucun document (aucune pièce obligatoire).",
+        help_text=_("Faux : le site ne demande aucun document (aucune pièce obligatoire)."),
     )
 
     class Meta:
-        verbose_name = "poste de concours"
-        verbose_name_plural = "postes de concours"
+        verbose_name = _("poste de concours")
+        verbose_name_plural = _("postes de concours")
         ordering = ["concours", "reference", "intitule"]
         constraints = [SourceRefMixin.unique_source_constraint("uniq_posteconcours_source")]
 
@@ -407,50 +415,57 @@ class OffreEmploi(
     TimeStampedModel,
 ):
     class Statut(models.TextChoices):
-        OUVERTE = "ouverte", "Ouverte"
-        FERMEE = "fermee", "Fermée"
-        POURVUE = "pourvue", "Pourvue"
+        OUVERTE = "ouverte", _("Ouverte")
+        FERMEE = "fermee", _("Fermée")
+        POURVUE = "pourvue", _("Pourvue")
 
     organisation = models.ForeignKey(
-        Organisation, verbose_name="organisation", on_delete=models.PROTECT, related_name="offres"
+        Organisation,
+        verbose_name=_("organisation"),
+        on_delete=models.PROTECT,
+        related_name="offres",
     )
     entreprise_confidentielle = models.BooleanField(
-        "entreprise confidentielle",
+        _("entreprise confidentielle"),
         default=False,
         help_text=(
-            "Affichée « Entreprise confidentielle » : le nom de l’organisation n’est jamais montré."
+            _(
+                "Affichée « Entreprise confidentielle » : le nom de l’organisation n’est jamais montré."
+            )
         ),
     )
-    intitule = models.CharField("intitulé", max_length=255)
-    slug = models.SlugField("slug", max_length=255, blank=True)
-    ville = models.CharField("ville", max_length=100, blank=True)
-    type_contrat = models.CharField("type de contrat", max_length=30, blank=True)
+    intitule = models.CharField(_("intitulé"), max_length=255)
+    slug = models.SlugField(_("slug"), max_length=255, blank=True)
+    ville = models.CharField(_("ville"), max_length=100, blank=True)
+    type_contrat = models.CharField(_("type de contrat"), max_length=30, blank=True)
     mode_travail = models.CharField(
-        "mode de travail",
+        _("mode de travail"),
         max_length=20,
         choices=ModeTravail.choices,
         default=ModeTravail.PRESENTIEL,
     )
-    secteur = models.CharField("secteur", max_length=150, blank=True)
-    fonction = models.CharField("fonction", max_length=30, choices=Fonction.choices, blank=True)
-    nombre_postes = models.PositiveIntegerField("nombre de postes", default=1)
-    salaire = models.CharField("salaire", max_length=100, blank=True)
-    fiche_de_poste = models.TextField("fiche de poste", blank=True)
-    competences = models.JSONField("compétences attendues", default=list, blank=True)
-    date_publication = models.DateField("date de publication", null=True, blank=True)
-    date_limite = models.DateField("date limite", null=True, blank=True)
+    secteur = models.CharField(_("secteur"), max_length=150, blank=True)
+    fonction = models.CharField(_("fonction"), max_length=30, choices=Fonction.choices, blank=True)
+    nombre_postes = models.PositiveIntegerField(_("nombre de postes"), default=1)
+    salaire = models.CharField(_("salaire"), max_length=100, blank=True)
+    fiche_de_poste = models.TextField(_("fiche de poste"), blank=True)
+    competences = models.JSONField(_("compétences attendues"), default=list, blank=True)
+    date_publication = models.DateField(_("date de publication"), null=True, blank=True)
+    date_limite = models.DateField(_("date limite"), null=True, blank=True)
     statut = models.CharField(
-        "statut", max_length=20, choices=Statut.choices, default=Statut.OUVERTE
+        _("statut"), max_length=20, choices=Statut.choices, default=Statut.OUVERTE
     )
     # Exigence d'expérience du site (KAN-46, règle 13), conservée pour l'affichage.
-    experience_tranche = models.CharField("tranche d'expérience (site)", max_length=10, blank=True)
+    experience_tranche = models.CharField(
+        _("tranche d'expérience (site)"), max_length=10, blank=True
+    )
     experience_libre = models.CharField(
-        "niveaux d'expérience libres (site)", max_length=255, blank=True
+        _("niveaux d'expérience libres (site)"), max_length=255, blank=True
     )
 
     class Meta:
-        verbose_name = "offre d'emploi"
-        verbose_name_plural = "offres d'emploi"
+        verbose_name = _("offre d'emploi")
+        verbose_name_plural = _("offres d'emploi")
         ordering = ["-date_publication", "intitule"]
         constraints = [SourceRefMixin.unique_source_constraint("uniq_offreemploi_source")]
 
@@ -482,29 +497,37 @@ class Candidat(SourceRefMixin, TimeStampedModel):
     """
 
     class Sexe(models.TextChoices):
-        FEMME = "F", "Femme"
-        HOMME = "M", "Homme"
+        FEMME = "F", _("Femme")
+        HOMME = "M", _("Homme")
 
     nom_complet = models.CharField(
-        "nom complet",
+        _("nom complet"),
         max_length=255,
         blank=True,
-        help_text="Nom complet tel que saisi sur le site (source de vérité).",
+        help_text=_("Nom complet tel que saisi sur le site (source de vérité)."),
     )
     nom = models.CharField(
-        "nom", max_length=150, blank=True, help_text="Seulement si fourni séparément et fiable."
+        _("nom"),
+        max_length=150,
+        blank=True,
+        help_text=_("Seulement si fourni séparément et fiable."),
     )
     prenom = models.CharField(
-        "prénom", max_length=150, blank=True, help_text="Seulement si fourni séparément et fiable."
+        _("prénom"),
+        max_length=150,
+        blank=True,
+        help_text=_("Seulement si fourni séparément et fiable."),
     )
-    email = models.EmailField("email", blank=True)
-    telephone = models.CharField("téléphone", max_length=30, blank=True)
-    date_naissance = models.DateField("date de naissance", null=True, blank=True)
-    cin = models.CharField("CIN", max_length=20, blank=True)
-    ville = models.CharField("ville", max_length=100, blank=True)
-    region = models.CharField("région (contrôle des biais uniquement)", max_length=100, blank=True)
+    email = models.EmailField(_("email"), blank=True)
+    telephone = models.CharField(_("téléphone"), max_length=30, blank=True)
+    date_naissance = models.DateField(_("date de naissance"), null=True, blank=True)
+    cin = models.CharField(_("CIN"), max_length=20, blank=True)
+    ville = models.CharField(_("ville"), max_length=100, blank=True)
+    region = models.CharField(
+        _("région (contrôle des biais uniquement)"), max_length=100, blank=True
+    )
     sexe = models.CharField(
-        "sexe (contrôle des biais uniquement)", max_length=1, choices=Sexe.choices, blank=True
+        _("sexe (contrôle des biais uniquement)"), max_length=1, choices=Sexe.choices, blank=True
     )
 
     # Clés de rapprochement pour la détection des doublons (calculées).
@@ -518,15 +541,15 @@ class Candidat(SourceRefMixin, TimeStampedModel):
     # KAN-46, règle 67 : compte supprimé ou désactivé sur le site (marques posées par la
     # synchronisation complète, levées si le compte réapparaît ; jamais de suppression).
     compte_absent_le = models.DateTimeField(
-        "compte supprimé du site le", null=True, blank=True, editable=False
+        _("compte supprimé du site le"), null=True, blank=True, editable=False
     )
     compte_desactive_le = models.DateTimeField(
-        "compte désactivé sur le site le", null=True, blank=True, editable=False
+        _("compte désactivé sur le site le"), null=True, blank=True, editable=False
     )
 
     class Meta:
-        verbose_name = "candidat"
-        verbose_name_plural = "candidats"
+        verbose_name = _("candidat")
+        verbose_name_plural = _("candidats")
         ordering = ["nom_normalise", "id"]
         constraints = [SourceRefMixin.unique_source_constraint("uniq_candidat_source")]
 
@@ -634,11 +657,11 @@ class Candidature(SourceRefMixin, TimeStampedModel):
     STATUTS_SPONTANEE = ("recue", "en_analyse", "vivier", "rejetee")
 
     candidat = models.ForeignKey(
-        Candidat, verbose_name="candidat", on_delete=models.PROTECT, related_name="candidatures"
+        Candidat, verbose_name=_("candidat"), on_delete=models.PROTECT, related_name="candidatures"
     )
     poste_concours = models.ForeignKey(
         PosteConcours,
-        verbose_name="poste de concours",
+        verbose_name=_("poste de concours"),
         null=True,
         blank=True,
         on_delete=models.PROTECT,
@@ -646,7 +669,7 @@ class Candidature(SourceRefMixin, TimeStampedModel):
     )
     offre = models.ForeignKey(
         OffreEmploi,
-        verbose_name="offre d'emploi",
+        verbose_name=_("offre d'emploi"),
         null=True,
         blank=True,
         on_delete=models.PROTECT,
@@ -655,7 +678,7 @@ class Candidature(SourceRefMixin, TimeStampedModel):
     # Dénormalisé depuis poste_concours (filtres, détection « plusieurs postes », KAN-46).
     concours = models.ForeignKey(
         Concours,
-        verbose_name="concours",
+        verbose_name=_("concours"),
         null=True,
         blank=True,
         on_delete=models.PROTECT,
@@ -664,42 +687,44 @@ class Candidature(SourceRefMixin, TimeStampedModel):
     )
     # Renseigné à la création, jamais modifié ensuite (règle 14) ; ``save()`` ne déduit que
     # « concours » ou « offre », jamais « spontanée » (règle 3).
-    type = models.CharField("type", max_length=10, choices=Type.choices, db_index=True)
-    date_candidature = models.DateTimeField("date de candidature")
-    statut = models.CharField("statut", max_length=20, choices=Statut.choices, default=Statut.RECUE)
+    type = models.CharField(_("type"), max_length=10, choices=Type.choices, db_index=True)
+    date_candidature = models.DateTimeField(_("date de candidature"))
+    statut = models.CharField(
+        _("statut"), max_length=20, choices=Statut.choices, default=Statut.RECUE
+    )
     donnees_declarees = models.JSONField(
-        "données déclarées",
+        _("données déclarées"),
         default=dict,
         blank=True,
-        help_text="Formation et expériences saisies par le candidat sur le site.",
+        help_text=_("Formation et expériences saisies par le candidat sur le site."),
     )
     # Dernière exécution complète du détecteur d'anomalies pour ce dossier (KAN-42, règle 20).
     anomalies_verifiees_le = models.DateTimeField(
-        "anomalies vérifiées le", null=True, blank=True, editable=False
+        _("anomalies vérifiées le"), null=True, blank=True, editable=False
     )
     # KAN-46, règle 46 : empreinte des champs sources (diplôme, snapshot filtré, nom du fichier
     # « Documents ») et dernière modification constatée à la source après le premier import.
     empreinte_source = models.CharField(
-        "empreinte des données sources", max_length=64, blank=True, editable=False
+        _("empreinte des données sources"), max_length=64, blank=True, editable=False
     )
     modifiee_source_le = models.DateTimeField(
-        "modifiée sur le site le",
+        _("modifiée sur le site le"),
         null=True,
         blank=True,
         editable=False,
-        help_text="Dernière modification du dossier constatée sur le site après son dépôt.",
+        help_text=_("Dernière modification du dossier constatée sur le site après son dépôt."),
     )
     modifiee_source_apres_decision = models.BooleanField(
-        "modifiée après une décision humaine", default=False, editable=False
+        _("modifiée après une décision humaine"), default=False, editable=False
     )
     # KAN-46, règles 67 à 70 : candidature absente du site (supprimée, compte supprimé ou
     # désactivé). Marque posée par la synchronisation complète, levée à la réapparition ; la
     # candidature, son statut, ses décisions et ses pièces sont toujours conservés.
     absente_du_site_le = models.DateTimeField(
-        "absente du site le", null=True, blank=True, editable=False
+        _("absente du site le"), null=True, blank=True, editable=False
     )
     motif_absence = models.CharField(
-        "motif de l'absence",
+        _("motif de l'absence"),
         max_length=20,
         choices=MotifAbsence.choices,
         blank=True,
@@ -709,16 +734,16 @@ class Candidature(SourceRefMixin, TimeStampedModel):
     # (KAN-46, règle 68) : ``None`` tant que la présence n'a jamais pu être vérifiée (source sans
     # ``list_identifiants``) ; l'export et le filtre affichent alors « Non vérifiée ».
     presence_verifiee_le = models.DateTimeField(
-        "présence vérifiée le", null=True, blank=True, editable=False
+        _("présence vérifiée le"), null=True, blank=True, editable=False
     )
     # KAN-46, règles 56 et 57 : candidature spontanée sortie du périmètre (le compte a postulé :
     # sortie définitive ; CV retiré : réintégration si un CV est de nouveau déposé). Dossier figé,
     # plus de décision possible, jamais supprimé.
     hors_perimetre_le = models.DateTimeField(
-        "hors périmètre depuis le", null=True, blank=True, editable=False
+        _("hors périmètre depuis le"), null=True, blank=True, editable=False
     )
     motif_hors_perimetre = models.CharField(
-        "motif de la sortie du périmètre",
+        _("motif de la sortie du périmètre"),
         max_length=20,
         choices=MotifHorsPerimetre.choices,
         blank=True,
@@ -728,8 +753,8 @@ class Candidature(SourceRefMixin, TimeStampedModel):
     objects = CandidatureQuerySet.as_manager()
 
     class Meta:
-        verbose_name = "candidature"
-        verbose_name_plural = "candidatures"
+        verbose_name = _("candidature")
+        verbose_name_plural = _("candidatures")
         ordering = ["-date_candidature"]
         constraints = [
             SourceRefMixin.unique_source_constraint("uniq_candidature_source"),
@@ -746,7 +771,7 @@ class Candidature(SourceRefMixin, TimeStampedModel):
                     )
                 ),
                 name="candidature_type_cible",
-                violation_error_message=(
+                violation_error_message=_(
                     "Type et cible incohérents : un poste pour un concours, une offre pour une "
                     "offre d'emploi, ni l'un ni l'autre pour une candidature spontanée."
                 ),
@@ -757,7 +782,7 @@ class Candidature(SourceRefMixin, TimeStampedModel):
                     | (~Q(type="spontanee") & ~Q(statut="vivier"))
                 ),
                 name="candidature_statut_selon_type",
-                violation_error_message="Statut non permis pour ce type de candidature.",
+                violation_error_message=_("Statut non permis pour ce type de candidature."),
             ),
             # KAN-46, règle 30 : un dépôt par poste (``unique_together`` du site). Plusieurs
             # postes d'un même concours sont permis : signalés par une anomalie (règle 32).
@@ -765,7 +790,7 @@ class Candidature(SourceRefMixin, TimeStampedModel):
                 fields=["candidat", "poste_concours"],
                 condition=Q(poste_concours__isnull=False),
                 name="uniq_candidature_par_poste",
-                violation_error_message="Ce candidat a déjà postulé à ce poste.",
+                violation_error_message=_("Ce candidat a déjà postulé à ce poste."),
             ),
             models.UniqueConstraint(
                 fields=["candidat", "offre"],
@@ -843,64 +868,68 @@ class DetailsSpontanee(TimeStampedModel):
 
     candidature = models.OneToOneField(
         Candidature,
-        verbose_name="candidature",
+        verbose_name=_("candidature"),
         on_delete=models.CASCADE,
         related_name="details_spontanee",
     )
     fonction_souhaitee = models.CharField(
-        "fonction souhaitée", max_length=30, choices=Fonction.choices, blank=True
+        _("fonction souhaitée"), max_length=30, choices=Fonction.choices, blank=True
     )
     fonction_souhaitee_brute = models.CharField(
-        "fonction souhaitée (libellé du site)",
+        _("fonction souhaitée (libellé du site)"),
         max_length=150,
         blank=True,
-        help_text="Libellé d'origine quand il ne correspond à aucune fonction connue.",
+        help_text=_("Libellé d'origine quand il ne correspond à aucune fonction connue."),
     )
-    secteur_souhaite = models.CharField("secteur souhaité", max_length=150, blank=True)
+    secteur_souhaite = models.CharField(_("secteur souhaité"), max_length=150, blank=True)
     lieu_souhaite = models.CharField(
-        "lieu de travail souhaité",
+        _("lieu de travail souhaité"),
         max_length=100,
         blank=True,
-        help_text="Préférence de mobilité déclarée, distincte de la ville de résidence.",
+        help_text=_("Préférence de mobilité déclarée, distincte de la ville de résidence."),
     )
-    disponibilite = models.CharField("disponibilité", max_length=100, blank=True)
-    message = models.TextField("message du candidat", blank=True)
-    message_tronque = models.BooleanField("message tronqué", default=False)
+    disponibilite = models.CharField(_("disponibilité"), max_length=100, blank=True)
+    message = models.TextField(_("message du candidat"), blank=True)
+    message_tronque = models.BooleanField(_("message tronqué"), default=False)
     consentement_vivier = models.BooleanField(
-        "consentement au vivier", null=True, blank=True, help_text="Vide : non renseigné."
+        _("consentement au vivier"), null=True, blank=True, help_text=_("Vide : non renseigné.")
     )
-    consentement_le = models.DateTimeField("consentement le", null=True, blank=True)
+    consentement_le = models.DateTimeField(_("consentement le"), null=True, blank=True)
     mise_a_jour_source_le = models.DateTimeField(
-        "dernière mise à jour à la source",
+        _("dernière mise à jour à la source"),
         null=True,
         blank=True,
         help_text=(
-            "Point de départ de la conservation : date de mise à jour du profil, ou date de la "
-            "synchronisation qui a constaté un changement du profil (KAN-46, règle 63)."
+            _(
+                "Point de départ de la conservation : date de mise à jour du profil, ou date de la "
+                "synchronisation qui a constaté un changement du profil (KAN-46, règle 63)."
+            )
         ),
     )
     # Situation actuelle et pays de recherche du profil CVthèque (KAN-46, règle 60). Les
     # souhaits ci-dessus restent vides pour une spontanée importée du site (règle 59).
-    poste_actuel = models.CharField("poste actuel", max_length=150, blank=True)
+    poste_actuel = models.CharField(_("poste actuel"), max_length=150, blank=True)
     fonction_actuelle = models.CharField(
-        "fonction actuelle", max_length=30, choices=Fonction.choices, blank=True
+        _("fonction actuelle"), max_length=30, choices=Fonction.choices, blank=True
     )
     fonction_actuelle_brute = models.CharField(
-        "fonction actuelle (libellé du site)",
+        _("fonction actuelle (libellé du site)"),
         max_length=150,
         blank=True,
-        help_text="Libellé du site quand il ne correspond à aucune fonction (famille de métiers).",
+        help_text=_(
+            "Libellé du site quand il ne correspond à aucune fonction (famille de métiers)."
+        ),
     )
-    secteur_actuel = models.CharField("secteur actuel", max_length=150, blank=True)
-    pays_recherche = models.CharField("pays de recherche d'emploi", max_length=100, blank=True)
+    secteur_actuel = models.CharField(_("secteur actuel"), max_length=150, blank=True)
+    pays_recherche = models.CharField(_("pays de recherche d'emploi"), max_length=100, blank=True)
     experience_declaree = models.CharField(
-        "tranche d'expérience déclarée", max_length=10, blank=True
+        _("tranche d'expérience déclarée"), max_length=10, blank=True
     )
-    niveau_declare = models.CharField("niveau d'études déclaré", max_length=30, blank=True)
+    niveau_declare = models.CharField(_("niveau d'études déclaré"), max_length=30, blank=True)
 
     class Meta:
-        verbose_name = "souhaits d'une candidature spontanée"
-        verbose_name_plural = "souhaits des candidatures spontanées"
+        verbose_name = _("souhaits d'une candidature spontanée")
+        verbose_name_plural = _("souhaits des candidatures spontanées")
         indexes = [
             models.Index(fields=["fonction_souhaitee"], name="spontanee_fonction_idx"),
             models.Index(fields=["secteur_souhaite"], name="spontanee_secteur_idx"),
@@ -934,45 +963,45 @@ class Piece(SourceRefMixin, TimeStampedModel):
     """
 
     class Type(models.TextChoices):
-        CV = "cv", "CV"
-        DIPLOME = "diplome", "Diplôme"
-        ATTESTATION_TRAVAIL = "attestation_travail", "Attestation de travail"
-        LETTRE = "lettre", "Lettre de motivation"
+        CV = "cv", _("CV")
+        DIPLOME = "diplome", _("Diplôme")
+        ATTESTATION_TRAVAIL = "attestation_travail", _("Attestation de travail")
+        LETTRE = "lettre", _("Lettre de motivation")
         # Champ « Documents » unique d'une candidature du site : PDF combiné (CV, diplôme,
         # attestations…), découpé par l'IA en segments (KAN-41, règle 1 bis).
-        DOSSIER = "dossier", "Dossier combiné (plusieurs documents)"
-        AUTRE = "autre", "Autre"
+        DOSSIER = "dossier", _("Dossier combiné (plusieurs documents)")
+        AUTRE = "autre", _("Autre")
 
     #: Types pouvant être exigés (KAN-42, règle 14) : « autre » ne remplace jamais une pièce.
     TYPES_OBLIGATOIRES = ("cv", "diplome", "attestation_travail", "lettre")
 
     candidature = models.ForeignKey(
-        Candidature, verbose_name="candidature", on_delete=models.CASCADE, related_name="pieces"
+        Candidature, verbose_name=_("candidature"), on_delete=models.CASCADE, related_name="pieces"
     )
-    type = models.CharField("type", max_length=30, choices=Type.choices)
-    nom_fichier = models.CharField("nom du fichier", max_length=255)
+    type = models.CharField(_("type"), max_length=30, choices=Type.choices)
+    nom_fichier = models.CharField(_("nom du fichier"), max_length=255)
     storage_key = models.CharField(
-        "référence du fichier", max_length=500, help_text="Clé Spaces (ou fixture://…)."
+        _("référence du fichier"), max_length=500, help_text=_("Clé Spaces (ou fixture://…).")
     )
-    content_type = models.CharField("type MIME", max_length=100, blank=True)
-    taille = models.PositiveIntegerField("taille (octets)", null=True, blank=True)
-    sha256 = models.CharField("empreinte SHA-256", max_length=64, blank=True, db_index=True)
-    recue_le = models.DateTimeField("reçue le", null=True, blank=True)
+    content_type = models.CharField(_("type MIME"), max_length=100, blank=True)
+    taille = models.PositiveIntegerField(_("taille (octets)"), null=True, blank=True)
+    sha256 = models.CharField(_("empreinte SHA-256"), max_length=64, blank=True, db_index=True)
+    recue_le = models.DateTimeField(_("reçue le"), null=True, blank=True)
     # KAN-46, règles 48, 49 et 67 : une pièce remplacée ou absente du site n'est plus courante
     # (jamais supprimée : ses extractions et analyses restent consultables).
     remplacee_le = models.DateTimeField(
-        "remplacée sur le site le",
+        _("remplacée sur le site le"),
         null=True,
         blank=True,
-        help_text="Version remplacée par une nouvelle version sur le site (CV).",
+        help_text=_("Version remplacée par une nouvelle version sur le site (CV)."),
     )
-    absente_du_site_le = models.DateTimeField("absente du site le", null=True, blank=True)
+    absente_du_site_le = models.DateTimeField(_("absente du site le"), null=True, blank=True)
 
     objects = PieceQuerySet.as_manager()
 
     class Meta:
-        verbose_name = "pièce"
-        verbose_name_plural = "pièces"
+        verbose_name = _("pièce")
+        verbose_name_plural = _("pièces")
         ordering = ["candidature", "type"]
         constraints = [SourceRefMixin.unique_source_constraint("uniq_piece_source")]
 
@@ -989,20 +1018,20 @@ class ReferentielSite(models.Model):
     synchronisation. Une valeur disparue est désactivée, jamais supprimée."""
 
     class Type(models.TextChoices):
-        SECTEUR = "secteur", "Secteur"
-        FONCTION = "fonction", "Fonction"
-        TYPE_DIPLOME = "type_diplome", "Type de diplôme"
-        DOMAINE_EDUCATION = "domaine_education", "Domaine d'éducation"
+        SECTEUR = "secteur", _("Secteur")
+        FONCTION = "fonction", _("Fonction")
+        TYPE_DIPLOME = "type_diplome", _("Type de diplôme")
+        DOMAINE_EDUCATION = "domaine_education", _("Domaine d'éducation")
 
-    type = models.CharField("type", max_length=20, choices=Type.choices)
-    id_site = models.BigIntegerField("id sur le site")
-    libelle = models.CharField("libellé", max_length=255)
-    actif = models.BooleanField("présent sur le site", default=True)
-    source_synced_at = models.DateTimeField("synchronisé le", null=True, blank=True)
+    type = models.CharField(_("type"), max_length=20, choices=Type.choices)
+    id_site = models.BigIntegerField(_("id sur le site"))
+    libelle = models.CharField(_("libellé"), max_length=255)
+    actif = models.BooleanField(_("présent sur le site"), default=True)
+    source_synced_at = models.DateTimeField(_("synchronisé le"), null=True, blank=True)
 
     class Meta:
-        verbose_name = "valeur de référentiel du site"
-        verbose_name_plural = "référentiels du site"
+        verbose_name = _("valeur de référentiel du site")
+        verbose_name_plural = _("référentiels du site")
         ordering = ["type", "libelle"]
         constraints = [
             models.UniqueConstraint(fields=["type", "id_site"], name="uniq_referentiel_site")
@@ -1022,23 +1051,23 @@ class PublicationPoste(SourceRefMixin, TimeStampedModel):
 
     poste = models.ForeignKey(
         PosteConcours,
-        verbose_name="poste de concours",
+        verbose_name=_("poste de concours"),
         on_delete=models.CASCADE,
         related_name="publications",
     )
-    nature = models.CharField("nature", max_length=20, choices=Nature.choices)
-    titre = models.CharField("titre", max_length=255)
-    date_publication = models.DateTimeField("date de publication", null=True, blank=True)
+    nature = models.CharField(_("nature"), max_length=20, choices=Nature.choices)
+    titre = models.CharField(_("titre"), max_length=255)
+    date_publication = models.DateTimeField(_("date de publication"), null=True, blank=True)
     retiree_du_site_le = models.DateTimeField(
-        "retirée du site le",
+        _("retirée du site le"),
         null=True,
         blank=True,
-        help_text="Dépubliée ou supprimée sur le site : conservée, plus affichée.",
+        help_text=_("Dépubliée ou supprimée sur le site : conservée, plus affichée."),
     )
 
     class Meta:
-        verbose_name = "publication d'un poste"
-        verbose_name_plural = "publications des postes"
+        verbose_name = _("publication d'un poste")
+        verbose_name_plural = _("publications des postes")
         ordering = ["poste", "-date_publication", "id"]
         constraints = [SourceRefMixin.unique_source_constraint("uniq_publicationposte_source")]
 
@@ -1053,14 +1082,14 @@ class IdentifiantHerite(models.Model):
     uniquement des identifiants techniques de la fixture.
     """
 
-    modele = models.CharField("modèle", max_length=50)
-    objet_id = models.BigIntegerField("identifiant de l'objet")
-    ancien = models.CharField("ancien identifiant", max_length=100)
-    nouveau = models.CharField("nouvel identifiant", max_length=100)
+    modele = models.CharField(pgettext_lazy("modèle de données", "modèle"), max_length=50)
+    objet_id = models.BigIntegerField(_("identifiant de l'objet"))
+    ancien = models.CharField(_("ancien identifiant"), max_length=100)
+    nouveau = models.CharField(_("nouvel identifiant"), max_length=100)
 
     class Meta:
-        verbose_name = "identifiant hérité"
-        verbose_name_plural = "identifiants hérités"
+        verbose_name = _("identifiant hérité")
+        verbose_name_plural = _("identifiants hérités")
         constraints = [
             models.UniqueConstraint(fields=["modele", "objet_id"], name="uniq_identifiant_herite")
         ]

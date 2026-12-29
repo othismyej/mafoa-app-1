@@ -20,6 +20,7 @@ from apps.evaluation.eligibility.engine import Diplome
 from apps.evaluation.eligibility.experience import Periode, compute_experience
 from apps.evaluation.eligibility.levels import NiveauEtudes, normalize_text
 from apps.evaluation.eligibility.specialites import match_specialite
+from apps.langue import en_langue_de_stockage
 
 from . import calcul
 from .calcul import A_VERIFIER, EVALUE, NON_APPLICABLE
@@ -709,6 +710,8 @@ class Interpretation:
         return out
 
 
+# KAN-50 : analyse stockée toujours en français (libellés de choix compris).
+@en_langue_de_stockage
 def interpreter(
     reponse: AdequationCV | None,
     *,

@@ -59,6 +59,7 @@ from apps.documents.lecture import (
 )
 from apps.documents.models import Extraction
 from apps.documents.services import TYPES_LUS, documents_de, est_courante
+from apps.langue import en_langue_de_stockage
 from apps.recruitment.models import Candidature, Concours, Piece
 
 from . import grille_calcul as calcul
@@ -564,6 +565,8 @@ def pieces_all(candidature: Candidature, lisibles: list[Piece]) -> list[Piece]:
 # --------------------------------------------------------------------------------------
 
 
+# KAN-50 : entrée de l'IA et empreinte toujours en français (libellés de choix compris).
+@en_langue_de_stockage
 def poste_envoye(poste) -> dict:
     """Champs du poste envoyés : sans organisation (nom et variantes retirés), sans segment
     discriminatoire ; jamais la ville, le nombre de postes ni les dates."""
@@ -581,6 +584,8 @@ def poste_envoye(poste) -> dict:
     }
 
 
+# KAN-50 : entrée de l'IA toujours en français (libellés de choix compris).
+@en_langue_de_stockage
 def criteres_envoyes(criteres: Sequence[Critere], concours=None) -> list[dict]:
     """Critères envoyés : jamais la pondération ni la note maximale (l'IA ne connaît pas le
     poids des critères) ; nom de l'organisation retiré des textes saisis."""

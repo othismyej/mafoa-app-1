@@ -35,6 +35,7 @@ from ai.schemas import (
 )
 from apps.audit.models import AuditAction
 from apps.audit.services import log
+from apps.langue import en_langue_de_stockage
 from apps.recruitment import pieces as pieces_service
 from apps.recruitment.models import Candidature, Piece
 
@@ -609,6 +610,8 @@ def _texte_a_envoyer(texte: str, libelle: str, extraction: Extraction):
     return consigne_texte(libelle, texte)
 
 
+# KAN-50 : entrée de l'IA toujours en français (libellés de choix compris).
+@en_langue_de_stockage
 def _preparer(piece: Piece, content: bytes, extraction: Extraction):
     """Méthode, texte à envoyer et pièces jointes (règles 4 à 6) ; renvoie aussi le nombre de
     pages du document (contrôle des segments d'un dossier combiné) et, en mode texte, le texte

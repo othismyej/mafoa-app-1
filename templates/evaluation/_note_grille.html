@@ -102,7 +102,7 @@ de l'IA sont échappées (aucun filtre « safe »).
           <dd class="mt-0.5 text-ink-900" data-origine-note>{% if r.derniere_correction %}{% blocktranslate with qui=r.derniere_correction.auteur date=r.derniere_correction.created_at|date:"d/m/Y H:i"|ltr %}Corrigée par {{ qui }} le {{ date }}{% endblocktranslate %}{% elif s.origine == "humain" %}{% translate "Saisie humaine" %}{% else %}{% translate "Proposition IA" %}{% endif %}</dd></div>
         {% if r.derniere_correction %}<div class="sm:col-span-2"><dt class="meta font-medium uppercase tracking-wide">{% translate "Motif de la correction" %}</dt><dd class="mt-0.5 text-ink-800" data-motif-correction>{{ r.derniere_correction.motif }}</dd></div>{% endif %}
         {% if l.justification %}<div class="sm:col-span-2"><dt class="meta font-medium uppercase tracking-wide">{% translate "Justification de l’IA" %}</dt><dd class="mt-0.5 text-ink-800" data-justification>{{ l.justification }}</dd></div>{% endif %}
-        {% if l.raison %}<div class="sm:col-span-2"><dt class="meta font-medium uppercase tracking-wide">{% translate "Raison" %}</dt><dd class="mt-0.5 text-ink-800" data-raison>{{ l.raison }}</dd></div>{% endif %}
+        {% if r.raison %}<div class="sm:col-span-2"><dt class="meta font-medium uppercase tracking-wide">{% translate "Raison" %}</dt><dd class="mt-0.5 text-ink-800" data-raison>{{ r.raison }}</dd></div>{% endif %}
       </dl>
       {% for m in r.mentions %}<p class="mt-2 text-xs font-medium text-amber-800" data-mention>{{ m }}</p>{% endfor %}
       {% for x in r.extraits %}

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load i18n static bidi %}
 {% block head_title %}{% if poste.reference %}{{ poste.reference }} — {% endif %}{{ poste.intitule }}{% endblock %}
-{% block extra_head %}<script src="{% static 'js/lot.js' %}" defer></script>{% endblock %}
+{% block extra_head %}<script src="{% url 'javascript-catalog' %}" defer></script><script src="{% static 'js/lot.js' %}" defer></script>{% endblock %}
 {% block content %}
 {% include "components/breadcrumb.html" with concours=concours poste=None current_poste=poste only %}
 

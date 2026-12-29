@@ -17,7 +17,7 @@ from ai.client import ia_configuree
 from apps.recruitment.models import Candidature, Concours, Piece
 
 from . import grille_calcul as calcul
-from . import notation
+from . import libelles_stockes, notation
 from .models import CorrectionNote, EtatNote, Score, ScoreCritere, SourceAttendue
 
 ETATS = {
@@ -104,6 +104,8 @@ def lignes(score: Score, corrections: dict[int, list[CorrectionNote]]) -> list[d
                 "ligne": n,
                 "critere": n.critere,
                 "code": n.critere.code,
+                # KAN-50 : raison stockée en français, traduite à l'affichage si elle est fixe.
+                "raison": libelles_stockes.traduire(n.raison),
                 "etat_ia_label": ETATS.get(n.etat_ia, "—"),
                 "etat_retenu_label": ETATS.get(n.etat_retenu, "—"),
                 "niveau": _niveau(n.critere, n.niveau_ia),
