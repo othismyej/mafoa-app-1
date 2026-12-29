@@ -223,6 +223,20 @@ Dans **`.env.db`** (profil `db` seulement) : `POSTGRES_DB` (`mafoa`), `POSTGRES_
 | `CONSERVATION_AUDIT_PII_JOURS` | non | `730` | Anonymisation des données personnelles du journal (**à confirmer**) |
 | `DELAI_RECOURS_JOURS` | non | `60` | Suppression à la demande refusée pendant ce délai (**à confirmer**) |
 
+**Intégration du site : webhooks et rattrapage (KAN-28)**
+
+| Variable | Oblig. | Défaut | Rôle |
+|---|---|---|---|
+| `SITE_SYNC_RATTRAPAGE` | non | `true` (`false` si `SITE_SOURCE=fixture`) | Rattrapage incrémental toutes les 15 min et synchronisation complète quotidienne (Celery Beat) |
+| `SITE_SYNC_MARGE_SECONDES` | non | `300` | Recouvrement du rattrapage (`since` = début de la dernière réussite moins cette marge) |
+| `SITE_WEBHOOK_SECRET` | non | vide = webhooks désactivés (404) | Secret HMAC-SHA256 partagé avec le site, 32 octets minimum (`python -c "import secrets; print(secrets.token_urlsafe(48))"`) |
+| `SITE_WEBHOOK_SECRET_PRECEDENT` | non | vide | Ancien secret, accepté pendant une rotation |
+| `SITE_WEBHOOK_TOLERANCE_SECONDES` | non | `300` | Fenêtre d'horodatage (±) |
+| `SITE_WEBHOOK_MAX_OCTETS` | non | `16384` | Taille maximale du corps |
+| `SITE_WEBHOOK_LIMITE_PAR_MINUTE` | non | `120` | Requêtes admises par minute et par adresse IP |
+| `SITE_WEBHOOK_DELAI_SECONDES` | non | `5` | Regroupement des webhooks avant synchronisation |
+| `SITE_SYNC_JOURNAL_JOURS` | non | `30` | Conservation du journal technique (webhooks reçus, synchronisations) |
+
 **Métier, intégration et IA** : mêmes variables qu'en développement, documentées dans
 `.env.example` (`SITE_SOURCE`, `SITE_SOURCE_FIXTURE_SEED`, `SYNC_DISPARITIONS_MAX_POURCENT`,
 `PIECE_VIEWER_MAX_BYTES`, `PIECE_SOURCE_TIMEOUT`, `PIECE_SYNC_MAX_BYTES`, `ANTHROPIC_API_KEY`,
@@ -365,7 +379,9 @@ Exécuté automatiquement par `deployer.sh` ; à la main :
 
 Le service `beat` est **obligatoire** : il déclenche les tâches planifiées, dont la purge de
 conservation quotidienne et l'anonymisation du journal d'audit (KAN-22 / KAN-31, tâche
-`conformite.purge_quotidienne`). Il tourne en **une seule instance** (`container_name` fixe : un
+`conformite.purge_quotidienne`, 02 h 47), le rattrapage incrémental du site toutes les 15 min
+(`site_source.rattrapage`) et la synchronisation complète quotidienne (`site_source.sync_complete_quotidienne`,
+03 h 41) — KAN-28, sans effet si `SITE_SYNC_RATTRAPAGE=false`. Il tourne en **une seule instance** (`container_name` fixe : un
 `--scale beat=2` est refusé ; deux beat enverraient chaque tâche deux fois). Fuseau des
 planifications : `Africa/Casablanca` (`CELERY_TIMEZONE`). Contrôle :
 
@@ -463,6 +479,19 @@ Toujours dans une base **vide** (jamais par-dessus la base en service) :
   côté Django (mémoire locale, pas Redis) : une rafale de requêtes ne déclenche qu'un contrôle
   base + Redis par processus gunicorn toutes les 5 s. Si la sonde a des adresses fixes, on
   pourra ajouter dans le Caddyfile un `@sante path /sante/` + `remote_ip` et refuser le reste.
+- **Synchronisation du site (KAN-28)** : `./deploy/compose.sh exec web python manage.py
+  etat_synchronisation` (dernières synchronisations réussies, dernier webhook accepté, refus
+  par motif, erreurs des dernières 24 h) ; même information en lecture seule dans
+  l'administration (« Synchronisations automatiques », « Webhooks reçus »).
+- **Webhooks du site (KAN-28)** : `/integrations/webhooks/site/` doit rester **joignable depuis
+  le serveur du site** : aucune restriction dans Caddy (le Caddyfile actuel n'en pose aucune),
+  aucune authentification par session ; la signature HMAC, l'horodatage, l'anti-rejeu, la
+  taille maximale (16 Kio, sous la limite Caddy de 10 Mo) et la limitation de débit protègent
+  l'endpoint. Il répond 404 tant que `SITE_WEBHOOK_SECRET` est vide. Le site doit appeler
+  l'URL en `https://` (la redirection HTTPS transformerait le POST en GET). Si le site a une
+  adresse fixe, on pourra ajouter dans le Caddyfile un `@webhook path /integrations/webhooks/*`
+  + `not remote_ip <adresse du site>` → `respond 404`. Contrat à transmettre au développeur du
+  site : `docs/site/webhooks-a-ajouter.md`.
 - **Conteneurs** : `./deploy/compose.sh ps` (sondes intégrées : web via `/sante/`, worker via
   `celery inspect ping`, Redis, PostgreSQL, Caddy). `restart: unless-stopped` relance un
   service arrêté.

@@ -27,6 +27,19 @@ def verrouiller_sync_suppression() -> None:
         cursor.execute("SELECT pg_advisory_xact_lock(%s)", [VERROU_SYNC_SUPPRESSION])
 
 
+def essayer_verrouiller_sync_suppression() -> bool:
+    """Prend le verrou sans attendre (KAN-28) : ``False`` s'il est déjà détenu par une autre
+    session (synchronisation, purge ou droit de suppression en cours). Même exigence de
+    transaction ; le verrou obtenu est libéré à la fin de la transaction en cours."""
+    if not connection.in_atomic_block:
+        raise transaction.TransactionManagementError(
+            "Le verrou synchronisation / suppression exige une transaction."
+        )
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_try_advisory_xact_lock(%s)", [VERROU_SYNC_SUPPRESSION])
+        return bool(cursor.fetchone()[0])
+
+
 def verrou_detenu() -> bool:
     """Vrai si la session courante détient le verrou (tests et diagnostics)."""
     with connection.cursor() as cursor:

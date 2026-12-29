@@ -1,11 +1,74 @@
+"""Tâches Celery de synchronisation du site.
+
+KAN-28 : synchronisation déclenchée par un webhook (regroupée), rattrapage incrémental toutes
+les 15 min et synchronisation complète quotidienne (Celery Beat, ``CELERY_BEAT_SCHEDULE``).
+Les résultats ne contiennent que des statuts et des compteurs (aucune donnée personnelle).
+"""
+
 from celery import shared_task
+from django.conf import settings
+from django.core.cache import cache
 
 from .base import get_source
+from .models import ExecutionSynchronisation
+from .rattrapage import executer_synchronisation, purger_journal_technique
 from .sync import sync_from_source
+
+#: Clé de cache : une synchronisation déclenchée par webhook est déjà en file (regroupement).
+CLE_WEBHOOK_EN_ATTENTE = "site_source:webhook:sync_en_attente"
+#: Nouvelles tentatives quand le verrou commun (synchronisation / purge) est occupé.
+WEBHOOK_REESSAIS, WEBHOOK_REESSAI_DELAI = 10, 30
+QUOTIDIENNE_REESSAIS, QUOTIDIENNE_REESSAI_DELAI = 6, 10 * 60
+
+Exe = ExecutionSynchronisation
+
+
+def _resultat(exe: ExecutionSynchronisation) -> dict:
+    return {"statut": exe.statut, "mode": exe.mode, "erreur": exe.erreur, "id": exe.pk}
 
 
 @shared_task(name="site_source.sync")
 def sync_site_task(source_name: str | None = None) -> dict:
-    """Synchronisation de rattrapage (prévue toutes les 15 min via Celery Beat)."""
+    """Synchronisation complète à la demande (sans journal technique KAN-28)."""
     report = sync_from_source(get_source(source_name))
     return {"created": report.created, "updated": report.updated}
+
+
+@shared_task(name="site_source.sync_webhook", bind=True, max_retries=WEBHOOK_REESSAIS)
+def sync_webhook_task(self) -> dict:
+    """Synchronisation incrémentale après un ou plusieurs webhooks acceptés.
+
+    La marque « en attente » est retirée au démarrage : un webhook reçu pendant l'exécution
+    met en file une nouvelle synchronisation. Verrou occupé : nouvel essai 30 s plus tard
+    (10 fois au plus ; au-delà, le rattrapage des 15 min prend le relais)."""
+    cache.delete(CLE_WEBHOOK_EN_ATTENTE)
+    exe = executer_synchronisation(Exe.Declencheur.WEBHOOK)
+    if exe.statut == Exe.Statut.IGNOREE and self.request.retries < self.max_retries:
+        raise self.retry(countdown=WEBHOOK_REESSAI_DELAI)
+    return _resultat(exe)
+
+
+@shared_task(name="site_source.rattrapage")
+def rattrapage_task() -> dict:
+    """Rattrapage incrémental (Celery Beat, toutes les 15 min) ; purge du journal technique.
+
+    Sans effet si ``SITE_SYNC_RATTRAPAGE`` est faux (défaut avec la source fictive). Verrou
+    occupé : rien n'est réessayé, le passage suivant rattrapera."""
+    purge = purger_journal_technique()
+    if not settings.SITE_SYNC_RATTRAPAGE:
+        return {"statut": "desactivee", "purge": purge}
+    return {**_resultat(executer_synchronisation(Exe.Declencheur.RATTRAPAGE)), "purge": purge}
+
+
+@shared_task(
+    name="site_source.sync_complete_quotidienne", bind=True, max_retries=QUOTIDIENNE_REESSAIS
+)
+def sync_complete_quotidienne_task(self) -> dict:
+    """Synchronisation complète quotidienne (retraits, KAN-46 règles 65 à 71). Verrou occupé
+    (purge quotidienne encore en cours…) : nouvel essai 10 min plus tard, 6 fois au plus."""
+    if not settings.SITE_SYNC_RATTRAPAGE:
+        return {"statut": "desactivee"}
+    exe = executer_synchronisation(Exe.Declencheur.QUOTIDIENNE, complete=True)
+    if exe.statut == Exe.Statut.IGNOREE and self.request.retries < self.max_retries:
+        raise self.retry(countdown=QUOTIDIENNE_REESSAI_DELAI)
+    return _resultat(exe)

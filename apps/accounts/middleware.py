@@ -14,7 +14,15 @@ from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils.cache import add_never_cache_headers, patch_cache_control
 
-PUBLIC_PREFIXES = ("/accounts/", "/invitation/", "/i18n/", "/admin/login/")
+# ``/integrations/webhooks/`` (KAN-28) : appelé par le serveur du site, sans session ;
+# authentifié par signature HMAC (``integrations.site_source.webhooks``).
+PUBLIC_PREFIXES = (
+    "/accounts/",
+    "/invitation/",
+    "/i18n/",
+    "/admin/login/",
+    "/integrations/webhooks/",
+)
 
 
 def _static_prefix() -> str:

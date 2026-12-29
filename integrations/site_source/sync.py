@@ -492,6 +492,7 @@ def sync_from_source(
     since=None,
     forcer_disparitions: bool = False,
     motif_forcage: str = "",
+    declencheur: str = "",
 ) -> SyncReport:
     """Synchronise l'application avec la source.
 
@@ -501,6 +502,8 @@ def sync_from_source(
     ``forcer_disparitions`` : décision humaine de passer outre le garde-fou (règle 71), tracée
     dans l'audit ``sync`` ; elle exige un ``actor`` actif de rôle admin ou direction (refus
     sinon) et accepte un ``motif_forcage`` facultatif, journalisé.
+    ``declencheur`` (KAN-28) : origine de la synchronisation (``webhook``, ``rattrapage``,
+    ``quotidienne`` ; vide pour une commande manuelle), journalisée dans l'audit ``sync``.
     """
     if forcer_disparitions and not getattr(actor, "is_direction", False):
         raise SyncError(
@@ -631,6 +634,8 @@ def sync_from_source(
         actor_repr="" if actor else f"synchronisation ({source.name})",
         metadata={
             "source": source.name,
+            "mode": "complete" if since is None else "incrementale",
+            "declencheur": declencheur or "manuel",
             "created": report.created,
             "updated": report.updated,
             **report.audit_metadata(),

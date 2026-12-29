@@ -418,4 +418,6 @@ distincte (Q8).
 4. Client Spaces en lecture seule (`GetObject` uniquement, sans `ListBucket`) derrière
    `cle_objet_autorisee`.
 5. Tâche quotidienne de synchronisation complète (retraits) ; rattrapage incrémental toutes les
-   15 min.
+   15 min. **Fait par KAN-28** (`site_source.sync_complete_quotidienne`, `site_source.rattrapage`,
+   verrou commun avec la purge) : il suffira de passer `SITE_SOURCE=database` (le rattrapage est
+   alors actif par défaut). Webhooks du site : `docs/site/webhooks-a-ajouter.md`.

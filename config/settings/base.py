@@ -244,6 +244,16 @@ CELERY_BEAT_SCHEDULE = {
         "task": "conformite.purge_quotidienne",
         "schedule": crontab(hour=2, minute=47),
     },
+    # KAN-28 : rattrapage incrémental toutes les 15 min (webhooks perdus) et synchronisation
+    # complète quotidienne (retraits), après la purge. Sans effet si SITE_SYNC_RATTRAPAGE=false.
+    "site-source-rattrapage": {
+        "task": "site_source.rattrapage",
+        "schedule": crontab(minute="4,19,34,49"),
+    },
+    "site-source-complete-quotidienne": {
+        "task": "site_source.sync_complete_quotidienne",
+        "schedule": crontab(hour=3, minute=41),
+    },
 }
 
 # --- Intégration site -------------------------------------------------------
@@ -253,6 +263,31 @@ SITE_SOURCE_FIXTURE_SEED = env.int("SITE_SOURCE_FIXTURE_SEED", default=20260101)
 # Garde-fou des disparitions (KAN-46, règle 71) : au-delà de ce pourcentage d'objets d'un même
 # type absents de la source, aucune marque n'est posée (entier de 1 à 100, contrôle au démarrage).
 SYNC_DISPARITIONS_MAX_POURCENT = env.int("SYNC_DISPARITIONS_MAX_POURCENT", default=20)
+# Synchronisation automatique (KAN-28) : rattrapage incrémental toutes les 15 min et
+# synchronisation complète quotidienne (Celery Beat). Par défaut active sauf avec la source
+# fictive (en développement, aucune synchronisation périodique inutile).
+# Une variable présente mais vide (cas de .env.example) vaut « non définie ».
+SITE_SYNC_RATTRAPAGE = (
+    env.bool("SITE_SYNC_RATTRAPAGE")
+    if env("SITE_SYNC_RATTRAPAGE", default="").strip()
+    else SITE_SOURCE != "fixture"
+)
+# Recouvrement du rattrapage (secondes) : ``since`` = début de la dernière synchronisation
+# réussie moins cette marge (horloges, transactions du site encore ouvertes).
+SITE_SYNC_MARGE_SECONDES = env.int("SITE_SYNC_MARGE_SECONDES", default=300)
+# Webhooks du site (KAN-28) : secret HMAC-SHA256 partagé avec le site. Vide = endpoint
+# désactivé (404). Rotation : l'ancien secret dans SITE_WEBHOOK_SECRET_PRECEDENT, le temps que
+# le site bascule. 32 octets minimum (contrôle système site_source.E002).
+SITE_WEBHOOK_SECRET = env("SITE_WEBHOOK_SECRET", default="").strip()
+SITE_WEBHOOK_SECRET_PRECEDENT = env("SITE_WEBHOOK_SECRET_PRECEDENT", default="").strip()
+# Fenêtre d'horodatage (± secondes), taille maximale du corps (octets), requêtes admises par
+# minute et par adresse IP, délai de regroupement des webhooks avant synchronisation (s),
+# conservation du journal technique des webhooks et des synchronisations (jours).
+SITE_WEBHOOK_TOLERANCE_SECONDES = env.int("SITE_WEBHOOK_TOLERANCE_SECONDES", default=300)
+SITE_WEBHOOK_MAX_OCTETS = env.int("SITE_WEBHOOK_MAX_OCTETS", default=16 * 1024)
+SITE_WEBHOOK_LIMITE_PAR_MINUTE = env.int("SITE_WEBHOOK_LIMITE_PAR_MINUTE", default=120)
+SITE_WEBHOOK_DELAI_SECONDES = env.int("SITE_WEBHOOK_DELAI_SECONDES", default=5)
+SITE_SYNC_JOURNAL_JOURS = env.int("SITE_SYNC_JOURNAL_JOURS", default=30)
 # Actions en lot (KAN-15) : plafond d'un lot, seuil de la relance synchrone, durée du jeton.
 LOT_TAILLE_MAX = env.int("LOT_TAILLE_MAX", default=500)
 LOT_ELIGIBILITE_SYNC_MAX = env.int("LOT_ELIGIBILITE_SYNC_MAX", default=50)
