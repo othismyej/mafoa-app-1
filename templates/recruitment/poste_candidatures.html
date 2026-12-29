@@ -10,11 +10,15 @@
     <p class="page-eyebrow">{{ concours.intitule }}</p>
     <h1 class="page-title">{% if poste.reference %}{{ poste.reference }} — {% endif %}{{ poste.intitule }}</h1>
   </div>
+  <div class="flex flex-wrap items-center gap-3">
+  {# KAN-49 : listes officielles (éligibles, convoqués, résultats) et courriers aux candidats. #}
+  <a class="btn-secondary" href="{% url 'exports:poste_listes' concours.pk poste.pk %}" data-listes-courriers>{% include "components/icon.html" with name="file" size="h-4 w-4" %}{% translate "Listes et courriers" %}</a>
   <dl class="flex flex-wrap gap-3 text-sm">
     <div class="rounded-control border border-ink-200 bg-white px-4 py-2 shadow-card"><dt class="inline text-ink-600">{% translate "Postes à pourvoir" %} :</dt> <dd class="inline font-display font-semibold text-ink-900">{{ poste.nombre_postes }}</dd></div>
     <div class="rounded-control border border-ink-200 bg-white px-4 py-2 shadow-card"><dt class="inline text-ink-600">{% translate "Date limite" %} :</dt>
       <dd class="inline font-medium tabular-nums text-ink-900">{% if poste.date_limite %}{{ poste.date_limite|date:"d/m/Y"|ltr }}{% elif concours.date_limite %}{{ concours.date_limite|date:"d/m/Y"|ltr }} <span class="text-xs font-normal text-ink-600">{% translate "(date du concours)" %}</span>{% else %}—{% endif %}</dd></div>
   </dl>
+  </div>
 </header>
 
 <section class="card mb-6" aria-labelledby="titre-poste-infos" data-poste-infos>

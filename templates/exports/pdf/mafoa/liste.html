@@ -1,0 +1,25 @@
+{% extends "exports/pdf/mafoa/_base.html" %}{% load i18n bidi %}
+{% comment %}Liste officielle d'un poste (KAN-49, règles 6 à 11) : N° d'ordre, N° de dossier, nom et prénom. Jamais CIN, date de naissance, sexe, région, ville ni contacts.{% endcomment %}
+{% block titre %}{{ liste.type.titre }}{% endblock %}
+{% block contenu %}
+<div class="liste">
+<header class="entete">
+  <p class="organisation">{{ organisation.nom }}</p>
+  <p class="concours">{{ concours.intitule }}</p>
+  <p class="poste">{% translate "Poste" %} : {{ liste.poste_libelle }}</p>
+  <h1>{{ liste.type.titre }}</h1>
+  <p class="meta">{% blocktranslate with d=liste.editee_le|date:"d/m/Y"|ltr n=liste.lignes|length %}Éditée le {{ d }} · {{ n }} candidat(s) · {% endblocktranslate %}{{ mention }}</p>
+</header>
+{% if liste.lignes %}
+<table class="candidats">
+  <thead><tr><th class="num">{% translate "N° d’ordre" %}</th><th class="num">{% translate "N° de dossier" %}</th><th>{% translate "Nom et prénom" %}</th></tr></thead>
+  <tbody>
+  {% for l in liste.lignes %}<tr><td class="num">{{ l.ordre }}</td><td class="num">{{ l.dossier }}</td><td>{{ l.nom }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="vide">{% translate "Aucun candidat dans cette liste." %}</p>
+{% endif %}
+</div>
+{% endblock %}
