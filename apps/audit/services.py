@@ -111,6 +111,8 @@ VUES_CONSULTATION = frozenset(
         # Droits des personnes (KAN-22) : recherche d'un candidat et sa fiche.
         "droits_recherche",
         "droits_candidat",
+        # Listes officielles et courriers d'un poste (KAN-49) : destinataires nominatifs.
+        "listes_courriers",
     }
 )
 MODES_PIECE = frozenset({"apercu", "telechargement"})

@@ -1,0 +1,14 @@
+<!DOCTYPE html>{% load i18n static %}{% get_current_language as LANGUAGE_CODE %}{% get_current_language_bidi as LANGUAGE_BIDI %}
+{% comment %}Gabarit d'impression commun (KAN-49, thème « mafoa ») : A4, polices locales, pied de page « Page x / y ». Aucune ressource externe.{% endcomment %}
+<html lang="{{ LANGUAGE_CODE }}" dir="{% if LANGUAGE_BIDI %}rtl{% else %}ltr{% endif %}">
+<head>
+<meta charset="utf-8">
+<title>{% block titre %}{% endblock %}</title>
+<meta name="generator" content="Mafoa AI">
+<link rel="stylesheet" href="{% static feuille %}">
+<style>@page { @bottom-left { content: {{ css_mention }}; } @bottom-right { content: {{ css_page }} " " counter(page) " / " counter(pages); } }</style>
+</head>
+<body>
+{% block contenu %}{% endblock %}
+</body>
+</html>

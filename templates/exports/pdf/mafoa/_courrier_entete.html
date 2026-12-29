@@ -1,0 +1,4 @@
+{% load i18n bidi %}{% comment %}En-tête d'un courrier : expéditeur (entité organisatrice), date, destinataire (nom seulement, aucune coordonnée), référence du dossier.{% endcomment %}
+<p class="expediteur"><strong>{{ organisation.nom }}</strong>{{ concours.intitule }}</p>
+<p class="lieu-date">{% blocktranslate with d=editee_le|date:"d/m/Y"|ltr %}Le {{ d }}{% endblocktranslate %}</p>
+<div class="destinataire"><p class="nom">{{ c.candidat.nom_affiche }}</p><p>{% blocktranslate with n=c.pk %}Dossier n° {{ n }}{% endblocktranslate %}</p></div>
