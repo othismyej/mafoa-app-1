@@ -1,0 +1,23 @@
+{% extends "exports/pdf/mafoa/_base.html" %}{% load i18n bidi %}
+{% comment %}Convocation à l'oral (KAN-49, règle 15) : date, heure et lieu saisis à la génération. Un courrier par section ; l'ancre « courrier-<id> » sert au découpage du lot.{% endcomment %}
+{% block titre %}{{ type.titre }}{% endblock %}
+{% block contenu %}
+{% for item in courriers %}{% with c=item.candidature %}
+<section class="courrier" id="{{ item.ancre }}">
+  {% include "exports/pdf/mafoa/_courrier_entete.html" %}
+  <p class="objet">{% translate "Objet : convocation à l’épreuve orale" %}</p>
+  <p class="reference">{% translate "Poste" %} : {{ poste }}</p>
+  <p>{% translate "Madame, Monsieur," %}</p>
+  <p>{% blocktranslate with poste=poste.intitule concours=concours.intitule org=organisation.nom %}Nous avons le plaisir de vous informer qu’à l’issue de l’examen des dossiers, votre candidature au poste « {{ poste }} » du concours « {{ concours }} » organisé par {{ org }} a été retenue pour l’épreuve orale.{% endblocktranslate %}</p>
+  <p>{% translate "Vous êtes convoqué(e) à cette épreuve :" %}</p>
+  <dl class="oral">
+    <div><dt>{% translate "Date" %}</dt><dd>{{ convocation.date|date:"d/m/Y"|ltr }}</dd></div>
+    <div><dt>{% translate "Heure" %}</dt><dd>{{ convocation.heure|time:"H:i"|ltr }}</dd></div>
+    <div><dt>{% translate "Lieu" %}</dt><dd>{{ convocation.lieu }}</dd></div>
+  </dl>
+  <p>{% translate "Nous vous prions de vous présenter un quart d’heure avant l’heure indiquée, muni(e) d’une pièce d’identité en cours de validité et de la présente convocation." %}</p>
+  <p>{% translate "Veuillez agréer, Madame, Monsieur, l’expression de nos salutations distinguées." %}</p>
+  <p class="signature">{% blocktranslate with org=organisation.nom %}Pour {{ org }},<br>le comité de sélection{% endblocktranslate %}</p>
+</section>
+{% endwith %}{% endfor %}
+{% endblock %}

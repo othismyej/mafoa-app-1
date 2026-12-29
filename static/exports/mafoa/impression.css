@@ -1,0 +1,79 @@
+/* Feuille d'impression des listes officielles et des courriers (KAN-49), thème « mafoa ».
+   Sobre et neutre : anthracite et gris, aucune charte ni logo d'un client réel. Pour adopter le
+   modèle d'une SRM, créer un thème (templates/exports/pdf/<thème>/ et
+   static/exports/<thème>/impression.css) et régler EXPORTS_PDF_THEME.
+   Polices auto-hébergées (static/fonts/) ; aucune ressource externe (règle 25). */
+
+@font-face { font-family: "Roboto"; font-weight: 400; src: url("../../fonts/roboto-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Roboto"; font-weight: 500; src: url("../../fonts/roboto-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "Roboto"; font-weight: 700; src: url("../../fonts/roboto-latin-700-normal.woff2") format("woff2"); }
+@font-face { font-family: "Poppins"; font-weight: 600; src: url("../../fonts/poppins-latin-600-normal.woff2") format("woff2"); }
+
+@page {
+  size: A4 portrait;
+  margin: 18mm 18mm 20mm 18mm;
+  /* Textes (traduisibles) posés par le gabarit : _base.html, élément <style>. */
+  @bottom-left {
+    font-family: "Roboto", sans-serif;
+    font-size: 8pt;
+    color: #5c5d61;
+  }
+  @bottom-right {
+    font-family: "Roboto", sans-serif;
+    font-size: 8pt;
+    color: #5c5d61;
+  }
+}
+
+/* Listes : l'en-tête est répété en haut de chaque page (élément courant). */
+@page liste {
+  margin-top: 46mm;
+  @top-center { content: element(entete); width: 100%; vertical-align: bottom; }
+}
+
+html { font-family: "Roboto", sans-serif; font-size: 10pt; color: #262626; line-height: 1.4; }
+body { margin: 0; }
+h1, h2, .titre { font-family: "Poppins", "Roboto", sans-serif; font-weight: 600; color: #262626; }
+
+/* ---- Listes officielles ------------------------------------------------------- */
+
+.liste { page: liste; }
+.entete { position: running(entete); border-bottom: 1.5pt solid #424242; padding-bottom: 3mm; }
+.entete .organisation { font-size: 9pt; font-weight: 500; text-transform: uppercase; letter-spacing: 0.04em; color: #474747; margin: 0; }
+.entete .concours { font-size: 10pt; margin: 1mm 0 0; }
+.entete .poste { font-size: 10pt; font-weight: 500; margin: 0.5mm 0 0; }
+.entete h1 { font-size: 15pt; margin: 3mm 0 1mm; }
+.entete .meta { font-size: 8.5pt; color: #5c5d61; margin: 0; }
+
+table.candidats { width: 100%; border-collapse: collapse; margin-top: 2mm; }
+table.candidats thead { display: table-header-group; }
+table.candidats th {
+  text-align: start; font-size: 8.5pt; font-weight: 700; text-transform: uppercase;
+  letter-spacing: 0.03em; color: #424242; background: #f1f3f5;
+  border-bottom: 1pt solid #8e9095; padding: 2mm 2.5mm;
+}
+table.candidats td { padding: 1.4mm 2.5mm; border-bottom: 0.5pt solid #e4e6e9; }
+table.candidats tr { break-inside: avoid; }
+table.candidats .num { width: 22mm; font-variant-numeric: tabular-nums; }
+.vide { margin-top: 8mm; font-style: italic; color: #5c5d61; }
+
+/* ---- Courriers ---------------------------------------------------------------- */
+
+/* Un lot est mis en page d'un bloc puis découpé : pas de « Page x / y » global sur un courrier. */
+@page courrier { @bottom-right { content: none; } }
+.courrier { page: courrier; }
+
+.courrier + .courrier { break-before: page; }
+.courrier .expediteur { font-size: 9pt; color: #474747; margin: 0; }
+.courrier .expediteur strong { display: block; font-size: 10pt; text-transform: uppercase; letter-spacing: 0.04em; color: #262626; }
+.courrier .lieu-date { text-align: end; margin: 10mm 0 0; }
+.courrier .destinataire { margin: 12mm 0 0 95mm; }
+.courrier .destinataire .nom { font-weight: 700; font-size: 11pt; }
+.courrier .objet { margin: 14mm 0 6mm; font-weight: 700; }
+.courrier .reference { font-size: 9pt; color: #5c5d61; margin: 0 0 6mm; }
+.courrier p { margin: 0 0 3.5mm; text-align: justify; }
+.courrier dl.oral { margin: 5mm 0 6mm; padding: 4mm 5mm; border: 0.75pt solid #8e9095; border-radius: 2mm; }
+.courrier dl.oral div { display: flex; margin: 0 0 1.5mm; }
+.courrier dl.oral dt { width: 25mm; color: #5c5d61; }
+.courrier dl.oral dd { margin: 0; font-weight: 700; }
+.courrier .signature { margin: 14mm 0 0 95mm; }

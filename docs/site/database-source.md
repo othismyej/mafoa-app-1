@@ -462,8 +462,8 @@ simulée. Il reste, dans cet ordre :
    `sslmode=require`), `SPACES_ENDPOINT_URL`, `SPACES_BUCKET`, `SPACES_REGION`,
    `SPACES_ACCESS_KEY_ID`, `SPACES_SECRET_ACCESS_KEY` ; laisser `SITE_SOURCE=fixture`.
 3. **Vérification** : `python manage.py verifier_acces_site` doit afficher « conforme ». Un écart
-   sur `vues_attendues` (colonne manquante **ou non lue**) = schéma réel différent de la simulation : corriger la vue côté site
-   (ou, si la colonne a un autre nom, la vue peut la renommer) ; mettre à jour
+   sur `vues_attendues` (colonne manquante **ou non lue**) = schéma réel différent de la
+   simulation : corriger la vue côté site (ou, si la colonne a un autre nom, la vue peut la renommer) ; mettre à jour
    `simulation/schema_site.sql` pour que la simulation suive le réel.
 4. **Essai à blanc** sur une copie de la base de l'application (jamais la production en premier) :
    `SITE_SOURCE=database python manage.py sync_site` ; lire le rapport (refus par motif,
@@ -476,6 +476,10 @@ simulée. Il reste, dans cet ordre :
    « Établissement non renseigné ») ; volumétrie (lots de 1 000 lignes, `statement_timeout`
    60 s) ; droit `ListBucket` éventuellement inclus dans les clés « lecture » de Spaces (jamais
    utilisé par l'application, à restreindre si possible).
-6. **Activation** : `SITE_SOURCE=database`, redémarrage de `web`, `worker` et `beat` (tâches
-   planifiées de KAN-28). La checklist « avant données réelles » de `docs/deploiement.md`
+6. **Activation** : `SITE_SOURCE=database`, redémarrage de `web`, `worker` et `beat`. Le
+   rattrapage incrémental (15 min) et la complète quotidienne de KAN-28
+   (`site_source.rattrapage`, `site_source.sync_complete_quotidienne`, verrou commun avec la
+   purge) sont alors actifs par défaut (`SITE_SYNC_RATTRAPAGE`) ; essai manuel :
+   `sync_site --incremental` (depuis la dernière synchronisation automatique réussie, moins
+   `SITE_SYNC_MARGE_SECONDES`). Webhooks du site : `docs/site/webhooks-a-ajouter.md`. La checklist « avant données réelles » de `docs/deploiement.md`
    (§11) reste un préalable.

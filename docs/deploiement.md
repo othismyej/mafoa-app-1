@@ -45,6 +45,32 @@ Principes :
 - **Fichiers statiques** servis par WhiteNoise (déjà utilisé, CSP `'self'` inchangée) ; le CSS
   Tailwind est recompilé pendant la construction de l'image (Node n'existe que dans l'étape
   de construction) et les traductions sont compilées (`compilemessages`).
+- **PDF (listes et courriers, KAN-49)** : l'image contient les bibliothèques système de
+  WeasyPrint (Pango, HarfBuzz-Subset) et la police de repli DejaVu ; le cache de fontconfig
+  est placé dans `/tmp` (`XDG_CACHE_HOME`), seul emplacement accessible en écriture. Le rendu
+  n'accède jamais au réseau (polices et feuille d'impression lues dans les fichiers statiques).
+
+### Rendus PDF : temps et mémoire (KAN-49)
+
+Les listes PDF et les courriers sont rendus **dans la requête** (gunicorn : 3 workers × 4
+threads, timeout 120 s, `ATOMIC_REQUESTS`). Mesures indicatives (un cœur, données fictives,
+processus Python seul) :
+
+| Rendu | Temps | Pic de mémoire du processus |
+|---|---|---|
+| Liste PDF de 3 000 lignes (plafond `EXPORT_LISTES_PDF_MAX`) | ≈ 6 s | ≈ 330 Mio (+ 240 Mio) |
+| Lot de 200 convocations (plafond `EXPORT_COURRIERS_MAX`), tranches de 25 | ≈ 10 s | ≈ 155 Mio (+ 60 Mio) |
+| Même lot rendu d'un seul bloc (sans tranches) | ≈ 10 s | ≈ 250 Mio (+ 155 Mio) |
+| Relecture conformité, avant plafonds : 500 convocations d'un bloc | 24,5 s | 433 Mio |
+| Relecture conformité, avant plafonds : liste PDF de 20 000 lignes | 55 s | — |
+
+- La mémoire d'un lot est bornée par la tranche (`EXPORT_COURRIERS_TRANCHE`, 25) ; celle d'une
+  liste croît avec le nombre de lignes, d'où le plafond PDF (l'Excel reste à 20 000 lignes).
+- Un seul rendu à la fois par utilisateur et par poste (verrou Redis, `EXPORT_VERROU_SECONDES`) ;
+  plusieurs utilisateurs ou postes peuvent cumuler : prévoir ≈ 350 Mio par rendu simultané au
+  pire, soit ≈ 1 Gio pour trois rendus de liste au plafond en parallèle.
+- Ne pas relever les plafonds sans relever le timeout gunicorn et la mémoire du conteneur ;
+  au-delà, la génération devra passer en tâche Celery (hors MVP).
 
 ## 2. Choix d'hébergement
 
@@ -223,6 +249,23 @@ Dans **`.env.db`** (profil `db` seulement) : `POSTGRES_DB` (`mafoa`), `POSTGRES_
 | `CONSERVATION_AUDIT_PII_JOURS` | non | `730` | Anonymisation des données personnelles du journal (**à confirmer**) |
 | `DELAI_RECOURS_JOURS` | non | `60` | Suppression à la demande refusée pendant ce délai (**à confirmer**) |
 
+**Intégration du site : webhooks et rattrapage (KAN-28)**
+
+| Variable | Oblig. | Défaut | Rôle |
+|---|---|---|---|
+| `SITE_SYNC_RATTRAPAGE` | non | `true` (`false` si `SITE_SOURCE=fixture`) | Rattrapage incrémental toutes les 15 min et synchronisation complète quotidienne (Celery Beat) |
+| `SITE_SYNC_MARGE_SECONDES` | non | `300` | Recouvrement du rattrapage (`since` = début de la dernière réussite **de la source courante** moins cette marge ; changement de `SITE_SOURCE` = synchronisation complète) |
+| `SITE_SYNC_TIME_LIMIT` | non | `900` (15 min) | Durée maximale d'une synchronisation incrémentale (webhook, rattrapage) ; arrêt doux 60 s avant |
+| `SITE_SYNC_COMPLETE_TIME_LIMIT` | non | `7200` (2 h) | Durée maximale de la synchronisation complète quotidienne ; arrêt doux 60 s avant |
+| `SITE_WEBHOOK_SECRET` | non (exige `TRUSTED_PROXY_COUNT=1` derrière Caddy, avertissement `site_source.W003`) | vide = webhooks désactivés (404) | Secret HMAC-SHA256 partagé avec le site, 32 octets minimum (`python -c "import secrets; print(secrets.token_urlsafe(48))"`) |
+| `SITE_WEBHOOK_SECRET_PRECEDENT` | non | vide | Ancien secret, accepté pendant une rotation |
+| `SITE_WEBHOOK_TOLERANCE_SECONDES` | non | `300` | Fenêtre d'horodatage (±) |
+| `SITE_WEBHOOK_MAX_OCTETS` | non | `16384` | Taille maximale du corps |
+| `SITE_WEBHOOK_LIMITE_PAR_MINUTE` | non | `120` | Requêtes admises par minute et par adresse IP (réseau /64 en IPv6) |
+| `SITE_WEBHOOK_PLAFOND_NON_SIGNEES_PAR_MINUTE` | non | `300` | Requêtes refusées avant signature valide, toutes adresses, par minute ; au-delà : 429 sans écriture |
+| `SITE_WEBHOOK_DELAI_SECONDES` | non | `5` | Regroupement des webhooks avant synchronisation |
+| `SITE_SYNC_JOURNAL_JOURS` | non | `30` | Conservation du journal technique (webhooks reçus, synchronisations) |
+
 **Métier, intégration et IA** : mêmes variables qu'en développement, documentées dans
 `.env.example` (`SITE_SOURCE`, `SITE_SOURCE_FIXTURE_SEED`, `SYNC_DISPARITIONS_MAX_POURCENT`,
 `SITE_DATABASE_URL`, `SPACES_ENDPOINT_URL`, `SPACES_BUCKET`,
@@ -233,7 +276,8 @@ Dans **`.env.db`** (profil `db` seulement) : `POSTGRES_DB` (`mafoa`), `POSTGRES_
 `AI_VISION_NON_PSEUDONYMISEE`, `AI_PIECE_MAX_BYTES`, `AI_PDF_MAX_PAGES`,
 `AI_TEXTE_MIN_CARACTERES`, `AI_TEXTE_MAX_CARACTERES`, `AI_CONFIANCE_MIN`,
 `AI_LECTURE_APRES_SYNC`, `AI_LECTURE_ATTENTE_MAX_MINUTES`, `ELIGIBILITE_EXPERIENCE_CV_SEUL`,
-`AUDIT_EXPORT_MAX_ROWS`, `EXPORT_CANDIDATURES_MAX_ROWS`, `LOT_TAILLE_MAX`,
+`AUDIT_EXPORT_MAX_ROWS`, `EXPORT_CANDIDATURES_MAX_ROWS`, `EXPORT_LISTES_PDF_MAX`,
+`EXPORT_COURRIERS_MAX`, `EXPORT_COURRIERS_TRANCHE`, `EXPORT_VERROU_SECONDES`, `EXPORTS_PDF_THEME`, `LOT_TAILLE_MAX`,
 `LOT_ELIGIBILITE_SYNC_MAX`, `GRILLE_CRITERES_MAX`, `GRILLE_LOT_MAX`, `GRILLE_TEXTE_MAX`,
 `RETENTION_CANDIDATURE_SPONTANEE_MOIS`, `DOUBLONS_SEUIL_GROUPE`, `CHEVAUCHEMENT_SEUIL_JOURS`,
 `EXTRACTION_CONFIANCE_MIN`, `DETECTION_LOT_TAILLE`, `ADEQUATION_TEXTE_MAX`,
@@ -382,7 +426,9 @@ Exécuté automatiquement par `deployer.sh` ; à la main :
 
 Le service `beat` est **obligatoire** : il déclenche les tâches planifiées, dont la purge de
 conservation quotidienne et l'anonymisation du journal d'audit (KAN-22 / KAN-31, tâche
-`conformite.purge_quotidienne`). Il tourne en **une seule instance** (`container_name` fixe : un
+`conformite.purge_quotidienne`, 02 h 47), le rattrapage incrémental du site toutes les 15 min
+(`site_source.rattrapage`) et la synchronisation complète quotidienne (`site_source.sync_complete_quotidienne`,
+03 h 41) — KAN-28, sans effet si `SITE_SYNC_RATTRAPAGE=false`. Il tourne en **une seule instance** (`container_name` fixe : un
 `--scale beat=2` est refusé ; deux beat enverraient chaque tâche deux fois). Fuseau des
 planifications : `Africa/Casablanca` (`CELERY_TIMEZONE`). Contrôle :
 
@@ -480,6 +526,40 @@ Toujours dans une base **vide** (jamais par-dessus la base en service) :
   côté Django (mémoire locale, pas Redis) : une rafale de requêtes ne déclenche qu'un contrôle
   base + Redis par processus gunicorn toutes les 5 s. Si la sonde a des adresses fixes, on
   pourra ajouter dans le Caddyfile un `@sante path /sante/` + `remote_ip` et refuser le reste.
+- **Synchronisation du site (KAN-28)** : `./deploy/compose.sh exec web python manage.py
+  etat_synchronisation` (dernières synchronisations réussies, dernier webhook accepté, refus
+  par motif, erreurs des dernières 24 h, avertissement si plusieurs synchronisations ont été
+  **interrompues** : worker arrêté ou durée dépassée, voir `SITE_SYNC_TIME_LIMIT` et
+  `SITE_SYNC_COMPLETE_TIME_LIMIT`) ; même information en lecture seule dans l'administration
+  (« Synchronisations automatiques », « Webhooks reçus », « Refus de webhooks »). Une
+  synchronisation automatique incrémentale **sans aucun changement** n'écrit pas d'entrée
+  `sync` au journal d'audit (elle reste dans « Synchronisations automatiques ») ; les
+  synchronisations manuelles et complètes, et toute synchronisation qui change quelque chose,
+  y sont toujours.
+- **Lecture IA automatique après synchronisation** : chaque synchronisation, **y compris les
+  synchronisations automatiques** (rattrapage toutes les 15 min, complète quotidienne,
+  webhooks), met en file la lecture IA des pièces nouvelles ou modifiées (KAN-41). Une fois
+  `ANTHROPIC_API_KEY` renseignée, des pièces partent donc vers l'API Claude sans action
+  humaine. Pour l'empêcher : `AI_LECTURE_APRES_SYNC=false` (la lecture se lance alors à la
+  main depuis la fiche ou en lot) ; ou `SITE_SYNC_RATTRAPAGE=false` et aucun
+  `SITE_WEBHOOK_SECRET` pour arrêter les synchronisations automatiques elles-mêmes.
+- **Webhooks du site (KAN-28)** : `/integrations/webhooks/site/` doit rester **joignable depuis
+  le serveur du site**, sans authentification par session (seul ce chemin exact est public).
+  Dans `deploy/Caddyfile`, les chemins `/integrations/webhooks/*` ont un corps limité à
+  16 Kio (`request_body` `max_size 16KiB`, comme `SITE_WEBHOOK_MAX_OCTETS`) et une lecture du
+  corps bornée à 10 s (`read_timeout 10s`) ; aucune restriction d'adresse par défaut. Côté
+  Django : signature HMAC, horodatage, anti-rejeu, limitation par adresse (réseau /64 en IPv6)
+  et plafond global des requêtes non signées (au-delà : 429, rien n'est écrit en base ; les
+  429 sont comptés dans le cache et affichés par `etat_synchronisation`). Il
+  répond 404 tant que `SITE_WEBHOOK_SECRET` est vide, et 500 si Redis est indisponible (le
+  site renvoie plus tard ; le rattrapage couvre l'événement). Le site doit appeler l'URL en
+  `https://` (la redirection HTTPS transformerait le POST en GET).
+  **Option, liste blanche IP du site** : si le serveur du site a une adresse fixe et connue,
+  décommenter dans `deploy/Caddyfile` le bloc `@webhook_hors_site` (`path
+  /integrations/webhooks/*` + `not remote_ip <adresse du site>` → `respond 404`). À éviter
+  si l'adresse du site peut changer (les webhooks seraient perdus en silence ; le rattrapage
+  continuerait). Contrat à transmettre au développeur du site :
+  `docs/site/webhooks-a-ajouter.md`.
 - **Conteneurs** : `./deploy/compose.sh ps` (sondes intégrées : web via `/sante/`, worker via
   `celery inspect ping`, Redis, PostgreSQL, Caddy). `restart: unless-stopped` relance un
   service arrêté.
@@ -499,6 +579,8 @@ Toujours dans une base **vide** (jamais par-dessus la base en service) :
   arguments, résultats et traces de tâche sont masqués ; pour `django.db.*`, la requête SQL et
   ses paramètres sont retirés du message (et `django.db.backends` reste au niveau INFO, même
   avec `LOG_LEVEL=DEBUG`). Testé par `tests/test_deploiement.py`.
+- Rendu PDF (KAN-49) : `weasyprint` et `fontTools` sont limités au niveau WARNING (au niveau
+  INFO, fontTools écrit les glyphes utilisés, donc les lettres des noms imprimés).
 - Résultats de tâche Celery (Redis) : jamais relus par l'application, conservés 1 h
   (`CELERY_RESULT_EXPIRES`).
 - gunicorn : journal d'accès JSON avec méthode, **chemin sans chaîne de requête**, statut,
@@ -546,6 +628,8 @@ Toujours dans une base **vide** (jamais par-dessus la base en service) :
 
 À valider, et à tracer dans **KAN-45** (conformité CNDP), avant d'importer le moindre dossier
 réel. Tant qu'elle n'est pas complète : `SITE_SOURCE=fixture`, aucune clé `ANTHROPIC_API_KEY`.
+Validation par un DPO non requise pour l'instant (décision du PO, 2026-12-29) : les points
+ci-dessous sont validés par le PO.
 
 **Conformité**
 
