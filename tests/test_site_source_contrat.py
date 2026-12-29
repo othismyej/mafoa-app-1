@@ -1,8 +1,8 @@
 """Suite de tests de contrat de ``SiteSource`` (KAN-46, règle 80, CA68).
 
-Paramétrée par source : toute implémentation (aujourd'hui ``FixtureSource`` ; demain
-``DatabaseSource`` sur un schéma reproduit, puis ``ApiSource``) doit la passer à l'identique.
-Pour ajouter une source, l'inscrire dans ``SOURCES``.
+Paramétrée par source : toute implémentation (``FixtureSource``, ``DatabaseSource`` sur la base
+du site simulée — KAN-26 —, puis ``ApiSource``) doit la passer à l'identique. Pour ajouter une
+source, l'inscrire dans ``SOURCES`` (une chaîne : nom d'une fixture pytest qui la fournit).
 """
 
 from __future__ import annotations
@@ -32,9 +32,11 @@ from integrations.site_source.fixture_source import FixtureSource
 from integrations.site_source.stockage import cle_objet_autorisee
 from integrations.site_source.sync import sync_from_source
 
-SOURCES: dict[str, Callable[[], SiteSource]] = {
+SOURCES: dict[str, Callable[[], SiteSource] | str] = {
     "fixture": FixtureSource,
     "fixture-cycle-de-vie": lambda: FixtureSource(cycle_de_vie=True),
+    # Base du site simulée, lue par le rôle en lecture seule (tests/site_simule.py).
+    "database": "source_base_simulee",
 }
 
 #: Clés qui ne doivent figurer dans **aucun** DTO, à aucun niveau (règle 44) : données sensibles
@@ -57,7 +59,10 @@ CLES_JAMAIS_IMPORTEES = frozenset(
 
 @pytest.fixture(params=sorted(SOURCES))
 def source(request) -> SiteSource:
-    return SOURCES[request.param]()
+    fabrique = SOURCES[request.param]
+    if isinstance(fabrique, str):
+        return request.getfixturevalue(fabrique)
+    return fabrique()
 
 
 def _cles(valeur) -> set[str]:

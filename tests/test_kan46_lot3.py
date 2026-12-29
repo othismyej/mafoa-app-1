@@ -604,8 +604,13 @@ def test_ca64_spontanee_absente_avertit_aussi(dir1):
 # --------------------------------------------------------------------------------------
 
 
-def test_ca65_database_source_non_branchee():
-    with pytest.raises(NotImplementedError, match="accès à la base du site non encore obtenu"):
+def test_ca65_database_source_non_configuree():
+    """KAN-26 : ``DatabaseSource`` est branchée ; sans ``SITE_DATABASE_URL`` (alias ``site``
+    absent), ``get_source("database")`` refuse avec un message de configuration (tests de la
+    source sur la base simulée : ``tests/test_kan26_27_database_source.py``)."""
+    from django.core.exceptions import ImproperlyConfigured
+
+    with pytest.raises(ImproperlyConfigured, match="SITE_DATABASE_URL"):
         get_source("database")
     assert "site" not in settings.DATABASES
 
