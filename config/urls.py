@@ -28,6 +28,7 @@ urlpatterns = [
         name="mfa_codes_conserves",
     ),
     path("accounts/", include("allauth.urls")),
+    path("integrations/", include("integrations.site_source.urls")),
     path("admin/", admin.site.urls),
     path("i18n/", include("django.conf.urls.i18n")),
 ]

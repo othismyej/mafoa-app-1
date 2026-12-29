@@ -23,7 +23,8 @@ Le brief complet du projet est dans [`CLAUDE.md`](CLAUDE.md).
 | Lecture des pièces par l'IA (CV, diplômes, attestations, dossiers combinés) et éligibilité sur pièces (KAN-41) | ✅ |
 | Exports Excel des candidatures (KAN-37), listes officielles PDF/Excel et courriers aux candidats (KAN-49) | ✅ |
 | Écrans métier (concours, fiche candidature, grilles, exports) | ⏳ prochaines étapes |
-| `DatabaseSource`, `ApiSource`, webhooks | ⏳ en attente des accès au site |
+| Réception des webhooks signés du site, rattrapage toutes les 15 min et complète quotidienne (KAN-28) | ✅ (côté application ; webhooks à ajouter au site) |
+| `DatabaseSource`, `ApiSource` | ⏳ en attente des accès au site |
 
 ## Installation
 
@@ -206,6 +207,8 @@ integrations/site_source/
   base.py               interface SiteSource
   fixture_source.py     données fictives déterministes + PDF générés
   sync.py               import idempotent vers les modèles (clé : source_id)
+  webhooks.py           réception des webhooks signés du site (KAN-28)
+  rattrapage.py         synchronisations automatiques, journal technique (KAN-28)
   database_source.py    lecture seule de la base du site (à venir)
   api_source.py         API REST du site (à venir)
 ai/
@@ -247,6 +250,29 @@ téléphones `0600…`, CIN `ZZ…`. Elles contiennent volontairement des cas pi
   référentiel, consentement oui / non / inconnu, CV seul, lettre seule, un candidat ayant aussi
   une candidature de concours et un candidat avec deux dépôts. Elles sont ajoutées après les
   données existantes, sans tirage aléatoire : les autres données et empreintes sont inchangées.
+
+### Webhooks du site et synchronisation de rattrapage (KAN-28)
+
+- **Rattrapage** (Celery Beat) : synchronisation incrémentale toutes les 15 min (`since` =
+  début de la dernière synchronisation automatique réussie, moins 5 min) et complète chaque
+  jour à 03 h 41 (retraits). Verrou commun avec la purge (KAN-22), pris sans attendre : jamais
+  deux synchronisations en même temps. `SITE_SYNC_RATTRAPAGE` : actif par défaut, **inactif
+  avec `SITE_SOURCE=fixture`** (développement).
+- **Webhooks** : `POST /integrations/webhooks/site/`, signé HMAC-SHA256 (`SITE_WEBHOOK_SECRET`,
+  rotation avec `SITE_WEBHOOK_SECRET_PRECEDENT`), horodatage ± 5 min, anti-rejeu en base,
+  16 Kio au plus, `application/json`, limitation de débit (réseau /64 en IPv6) et plafond
+  global des requêtes non signées (aucune ligne en base par requête non signée). Corps limité aux identifiants (aucune
+  donnée personnelle). Désactivé (404) tant qu'aucun secret n'est configuré. Un webhook accepté
+  programme une synchronisation incrémentale regroupée (aucun traitement dans la requête).
+  Contrat pour le développeur du site : `docs/site/webhooks-a-ajouter.md`.
+- **Audit** : une synchronisation automatique incrémentale sans aucun changement n'écrit pas
+  d'entrée `sync` (elle reste dans le journal technique). Chaque synchronisation automatique
+  lance la lecture IA des pièces nouvelles (KAN-41) : `AI_LECTURE_APRES_SYNC=false` pour
+  l'éviter.
+- **État** : `python manage.py etat_synchronisation` (dernières synchronisations, dernier webhook,
+  refus et erreurs récents) ; journal technique en lecture seule dans l'administration.
+
+Spec : `docs/specs/KAN-28-webhooks-rattrapage.md`.
 
 ### Visionneuse des pièces (KAN-12)
 
