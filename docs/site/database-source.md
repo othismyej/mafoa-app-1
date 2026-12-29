@@ -144,8 +144,8 @@ Toutes les tables ci-dessous sont lues **à travers les vues `mafoa_ro`** (§4),
 | | |
 |---|---|
 | Source | Spaces (S3), clé `media/<nom en base>` ; client `boto3` avec une clé **en lecture seule** limitée au bucket |
-| Implémentation | `integrations/site_source/spaces.py` (`LecteurSpaces`) : `HeadObject` puis `GetObject` seulement (même droit `s3:GetObject`), jamais `ListBucket`, jamais d'URL signée ; variables `SPACES_ENDPOINT_URL`, `SPACES_BUCKET`, `SPACES_REGION`, `SPACES_ACCESS_KEY_ID`, `SPACES_SECRET_ACCESS_KEY`, plafond `SPACES_LECTURE_MAX_BYTES` (50 Mo), délai total `SPACES_TIMEOUT` (30 s) ; empreinte contrôlée si connue (`sha256_attendu` → `EmpreinteDivergente`) ; contenu en mémoire seulement |
-| Contrôles | `cle_objet_autorisee(cle)` avant tout appel ; taille bornée (`max_bytes`, voir ci-dessous), délai (`timeout`, `TimeoutError`) ; `FileNotFoundError` si l'objet n'existe pas ; jamais de clé d'objet dans un journal ni dans un message d'exception (identifiant interne de la pièce seulement) |
+| Implémentation | `integrations/site_source/spaces.py` (`LecteurSpaces`) : `HeadObject` puis `GetObject` seulement (même droit `s3:GetObject`), jamais `ListBucket`, jamais d'URL signée ; variables `SPACES_ENDPOINT_URL`, `SPACES_BUCKET`, `SPACES_REGION`, `SPACES_ACCESS_KEY_ID`, `SPACES_SECRET_ACCESS_KEY`, plafond `SPACES_LECTURE_MAX_BYTES` (50 Mo), délai total `SPACES_TIMEOUT` (30 s) ; chaque appel par un client à une seule tentative dont le délai de lecture ne dépasse pas le temps restant ; empreinte contrôlée si connue (`sha256_attendu` → `EmpreinteDivergente`) ; contenu en mémoire seulement |
+| Contrôles | `cle_objet_autorisee(cle)` avant tout appel (contrôles sur la forme NFC ; caractères Cc, Cf, Cs, Co, Cn, Zl, Zp refusés ; clé d'origine inchangée pour la lecture ; clé refusée à la synchronisation : pièce non importée, comptée `pieces_cle_refusee`, anomalie `piece_emplacement_non_autorise` sur la candidature) ; taille bornée (`max_bytes`, voir ci-dessous), délai (`timeout`, `TimeoutError`) ; `FileNotFoundError` si l'objet n'existe pas ; jamais de clé d'objet dans un journal ni dans un message d'exception (identifiant interne de la pièce seulement) |
 | Taille (KAN-36) | avec `max_bytes` : `head_object` d'abord, `PieceTooLarge(ContentLength)` si `ContentLength > max_bytes`, **sans** télécharger ; sinon `get_object` lu par `Body.read(max_bytes + 1)` (jamais `read()` sans borne) et `PieceTooLarge(None)` si plus de `max_bytes` octets arrivent (objet modifié entre les deux appels). Jamais un contenu de plus de `max_bytes` octets renvoyé. Traitement par les appelants : visionneuse 422 « Pièce trop volumineuse », lecture IA ignorée `trop_volumineuse`, synchronisation : pièce importée sans empreinte (`PIECE_SYNC_MAX_BYTES`, 50 Mo), comptée `pieces_trop_volumineuses` |
 
 ## 3. Correspondance des retraits (règle 67)
@@ -367,15 +367,18 @@ requêtes ci-dessous connectée en `mafoa_lecture`, vérifie en plus que le sch�
 existe, que le rôle porte lui-même `default_transaction_read_only=on`, qu'il n'a aucun droit par
 colonne hors de `SELECT` sur `mafoa_ro` (`has_any_column_privilege` : un `GRANT UPDATE (col)`
 est invisible pour `has_table_privilege`), aucune séquence utilisable (`USAGE`, `UPDATE`) et
-aucune fonction `SECURITY DEFINER` exécutable hors de `pg_catalog`, `information_schema` et
-`mafoa_ro`, que chaque vue expose **exactement** les colonnes lues
-(`database_source.COLONNES_LUES`), qu'aucune colonne sensible n'est exposée et que les clés
+aucune fonction `SECURITY DEFINER` exécutable hors de `pg_catalog` et `information_schema`
+(`mafoa_ro` compris), que chaque vue expose **exactement** les colonnes lues
+(`database_source.COLONNES_LUES`) et qu'aucune autre vue ou table n'existe dans `mafoa_ro`
+(« vue non lue »), que les vues filtrées portent `security_barrier=true`
+(`pg_class.reloptions`, `database_source.VUES_SECURITY_BARRIER`), qu'aucune colonne sensible n'est exposée et que les clés
 effectivement présentes dans `profile_snapshot` (échantillon des 500 plus récents par vue,
 sous-listes comprises) sont dans la liste blanche (`database_source.CLES_SNAPSHOT`), puis **tente
 des écritures** sur la connexion brute (table temporaire, table dans `mafoa_ro` et dans `public`, y
 compris après `SET TRANSACTION READ WRITE` : la lecture seule par défaut se contourne, pas les
 droits), chaque tentative dans une transaction toujours annulée. Tout écart fait échouer la
-commande : ne pas activer `SITE_SOURCE=database`. Requêtes équivalentes, résultat attendu en
+commande : ne pas activer `SITE_SOURCE=database`. Seul l'alias `site` est accepté. Requêtes
+équivalentes, résultat attendu en
 commentaire :
 
 ```sql

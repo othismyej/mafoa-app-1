@@ -628,6 +628,10 @@ def test_ca17_alias_absent_et_connexion_impossible(monkeypatch):
         call_command("verifier_acces_site")
     entree = JournalAudit.objects.get(action=AuditAction.VERIFICATION_ACCES_SITE)
     assert entree.metadata["controles_en_ecart"] == ["configuration"]
+    # Seul l'alias « site » : jamais la base de l'application (tentatives d'écriture).
+    with pytest.raises(CommandError, match="Seul l'alias « site »"):
+        call_command("verifier_acces_site", "--database", "default")
+    assert JournalAudit.objects.filter(action=AuditAction.VERIFICATION_ACCES_SITE).count() == 1
     from integrations.site_source.management.commands import verifier_acces_site
 
     def injoignable(alias):
@@ -799,9 +803,9 @@ def test_ca22_delai_de_lecture_du_corps():
 
 
 def test_ca22_lecture_bornee_une_tentative_delai_restant():
-    """Lecture bornée par l'appelant (visionneuse : ``timeout`` fourni) : chaque appel passe par
-    un client à une seule tentative dont le délai de lecture est le temps restant, plafonné par
-    SPACES_TIMEOUT ; sans ``timeout`` (synchronisation), client partagé."""
+    """Toute lecture (visionneuse avec ``timeout``, synchronisation sans) : chaque appel passe
+    par un client à une seule tentative dont le délai de lecture est au plus le temps restant,
+    le délai total étant plafonné par SPACES_TIMEOUT."""
     construits = []
     client = creer_client(CONFIG)
     stubber = Stubber(client)
@@ -820,13 +824,22 @@ def test_ca22_lecture_bornee_une_tentative_delai_restant():
         assert all(0 < d <= CONFIG.timeout for d, _n in construits)
         assert construits[1][0] <= construits[0][0]  # temps restant décroissant
         construits.clear()
-        assert lecteur.lire(CLE_DOSSIER) == contenu
-        assert construits == []
+        assert lecteur.lire(CLE_DOSSIER) == contenu  # sans timeout : SPACES_TIMEOUT
+        assert [n for _d, n in construits] == [1, 1]
+        assert all(0 < d <= CONFIG.timeout for d, _n in construits)
     # Client réel construit pour une lecture bornée : options effectives.
     reel = creer_client(CONFIG, read_timeout=1.5, tentatives=1)
     assert reel.meta.config.read_timeout == 1.5
     assert reel.meta.config.retries["total_max_attempts"] == 1  # aucune reprise
     assert creer_client(CONFIG).meta.config.read_timeout == CONFIG.timeout
+    # Fabrique par défaut : paliers de 0,5 s arrondis vers le bas, clients réutilisés.
+    from integrations.site_source.spaces import DELAI_MIN, client_borne
+
+    a = client_borne(CONFIG, read_timeout=4.93)
+    assert a.meta.config.read_timeout == 4.5 and a.meta.config.retries["total_max_attempts"] == 1
+    assert client_borne(CONFIG, read_timeout=4.51) is a
+    assert client_borne(CONFIG, read_timeout=0.2).meta.config.read_timeout == DELAI_MIN
+    assert LecteurSpaces(CONFIG)._fabrique is client_borne
 
 
 def test_ca22_cles_secretes_jamais_affichees():
@@ -845,8 +858,13 @@ def test_ca22_cles_secretes_jamais_affichees():
         "media/cv/x\x00.pdf",
         "media/cv/x\n.pdf",
         "media/cv/x\u200b.pdf",  # espace sans chasse (invisible)
-        "media/cv/x\u202e.pdf",  # inversion de sens d'écriture
-        "media/cv/e\u0301te.pdf",  # « été » en NFD
+        "media/cv/x\u202e.pdf",  # inversion de sens d'écriture (Cf)
+        "media/cv/x\u2028.pdf",  # séparateur de ligne (Zl)
+        "media/cv/x\u2029.pdf",  # séparateur de paragraphe (Zp)
+        "media/cv/x\ue000.pdf",  # usage privé (Co)
+        "media/cv/x\u0378.pdf",  # non attribué (Cn)
+        "media/cv/x\ud800.pdf",  # substitution isolée (Cs)
+        "media/profile_picture/e\u0301te.jpg",  # NFD, mais préfixe refusé
     ],
 )
 def test_ca19_cles_ambigues_refusees(cle):
@@ -861,6 +879,19 @@ def test_ca19_cles_normales_acceptees():
     assert cle_objet_autorisee("media/cv/\u00e9t\u00e9 fictif.pdf")  # NFC, espace imprimable
     assert cle_objet_autorisee(CLE_DOSSIER)
     assert cle_objet_autorisee("media/resumes/cv.v2.docx")
+    assert cle_objet_autorisee("media/cv/e\u0301te\u0301.pdf")  # NFD : contrôlée en NFC
+    assert cle_objet_autorisee("media/cv/cv\u00a0fictif.pdf")  # espace insécable (Zs)
+    assert cle_objet_autorisee("media/cv/cv\u202ffictif.pdf")  # espace fine insécable (Zs)
+
+
+def test_ca19_cle_nfd_lue_telle_quelle():
+    """La clé d'origine (NFD), inchangée, sert à HeadObject et GetObject."""
+    cle = "media/cv/e\u0301te\u0301.pdf"
+    lecteur, stubber = _lecteur()
+    _attendre_lecture(stubber, cle, b"%PDF")  # paramètres attendus : Key == cle (NFD)
+    with stubber:
+        assert lecteur.lire(cle) == b"%PDF"
+        stubber.assert_no_pending_responses()
 
 
 def test_ca22_configuration_spaces(settings):
@@ -1032,6 +1063,10 @@ def test_ca25_base_du_site_injoignable(monkeypatch):
         "SELECT dblink_exec('host=x', 'DROP TABLE t')",
         "SELECT pg_advisory_lock(1)",
         "SELECT nextval('s')",
+        "SELECT query_to_xml('DELETE FROM t RETURNING 1', true, false, '')",
+        "SELECT table_to_xml('users_mycustomuser', true, false, '')",
+        "SELECT cursor_to_xml('c', 1, true, false, '')",
+        "SELECT schema_to_xmlschema('public', true, false, '')",
     ],
 )
 def test_ca26_garde_fonctions_interdites(sql):
@@ -1210,3 +1245,88 @@ def test_ca28_sync_site_incremental_depuis_le_rattrapage(source_base_simulee, mo
     entree = JournalAudit.objects.filter(action=AuditAction.SYNC).latest("id")
     assert entree.metadata["disparitions"] == "incrementale"
     assert entree.metadata["declencheur"] == "manuel"
+
+
+# --------------------------------------------------------------------------------------
+# Contre-relecture : vues non lues, security_barrier, SECURITY DEFINER dans mafoa_ro,
+# pièces à clé refusée
+# --------------------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_ca17_vue_non_lue_dans_mafoa_ro(base_site_modifiable):
+    role = base_site_modifiable.role
+    creation = (
+        "CREATE VIEW mafoa_ro.comptes_complets AS SELECT id, is_active FROM users_mycustomuser;"
+    )
+    droit = f"GRANT SELECT ON mafoa_ro.comptes_complets TO {role}"  # noqa: S608 — rôle de test
+    simulation.executer(admin(), base_site_modifiable, creation + droit)
+    assert _ecarts(_privileges(base_site_modifiable)) == {
+        "vues_attendues": "comptes_complets (vue non lue)"
+    }
+
+
+@pytest.mark.django_db
+def test_ca17_security_barrier_exige(base_site_modifiable):
+    simulation.executer(
+        admin(),
+        base_site_modifiable,
+        "ALTER VIEW mafoa_ro.profils RESET (security_barrier);"
+        "ALTER VIEW mafoa_ro.identifiants_pieces SET (security_barrier = false);",
+    )
+    assert _ecarts(_privileges(base_site_modifiable)) == {
+        "security_barrier": "identifiants_pieces, profils"
+    }
+
+
+@pytest.mark.django_db
+def test_ca17_security_definer_dans_mafoa_ro(base_site_modifiable):
+    """mafoa_ro n'est pas exclu : une fonction SECURITY DEFINER y est aussi un écart (les
+    fonctions du §4 ne le sont pas, la simulation reste conforme : CA16)."""
+    simulation.executer(
+        admin(),
+        base_site_modifiable,
+        "CREATE FUNCTION mafoa_ro.mafoa_verif_definer() RETURNS int LANGUAGE sql "
+        "SECURITY DEFINER AS 'SELECT 1'",
+    )
+    assert _ecarts(_privileges(base_site_modifiable)) == {
+        "fonctions_security_definer": "mafoa_ro.mafoa_verif_definer"
+    }
+
+
+@pytest.mark.django_db
+def test_ca23_piece_a_cle_refusee_signalee(base_site_modifiable):
+    """Clé refusée (préfixe hors liste blanche) : pièce non importée, comptée à part, anomalie
+    sur la candidature ; clé jamais journalisée. Clé NFD : importée, lue telle quelle."""
+    from apps.evaluation.models import Anomalie
+
+    simulation.executer(
+        admin(),
+        base_site_modifiable,
+        "UPDATE condidat_candidateprofile SET resume = 'profile_picture/u-fictif/photo.jpg' "
+        "WHERE id = 504;"
+        "UPDATE condidat_candidateprofile SET resume = 'cv/u-fictif/e\u0301te\u0301.pdf' "
+        "WHERE id = 505;",
+    )
+    with connexion_site(base_site_modifiable) as c:
+        lecteur = LecteurFictif()
+        source = DatabaseSource(connexion=c, lecteur=lecteur)
+        report = sync_from_source(source)
+        assert [p.split("-cv-")[0] for p in report.pieces_cle_refusee] == ["JA-2001"]
+        assert report.pieces_ignorees == []
+        assert not Piece.objects.filter(candidature__source_id="JA-2001").exists()
+        anomalie = Anomalie.objects.get(candidature__source_id="JA-2001")
+        assert anomalie.type == "piece_emplacement_non_autorise"
+        assert anomalie.gravite == "moyenne" and anomalie.cle.startswith("piece_cle_refusee:")
+        for texte in (anomalie.description, anomalie.cle, str(anomalie.details)):
+            assert "profile_picture" not in texte and "JA-2001" not in texte
+        nfd = "media/cv/u-fictif/e\u0301te\u0301.pdf"
+        assert nfd in lecteur.lectures  # clé d'origine, non normalisée
+        assert Piece.objects.get(candidature__source_id="JA-2002").storage_key == nfd
+        # Seconde synchronisation : pas de nouvelle anomalie.
+        sync_from_source(source)
+        assert Anomalie.objects.filter(candidature__source_id="JA-2001").count() == 1
+    entree = JournalAudit.objects.filter(action=AuditAction.SYNC).latest("id")
+    assert entree.metadata["pieces_cle_refusee"] == 1
+    for e in JournalAudit.objects.all():
+        assert "profile_picture" not in str(e.metadata) + str(e.after) + e.object_repr

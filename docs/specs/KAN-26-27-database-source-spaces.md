@@ -69,14 +69,22 @@ candidatures et pièces directement depuis la base et le stockage du site, **san
    hors de cette story.
 6. **Pièces dans Spaces (KAN-27)** : client `boto3` dédié ; seules `HeadObject` et `GetObject`
    sont appelées (droit `s3:GetObject`), jamais `ListBucket`, aucune URL signée, aucune écriture.
-   Avant tout appel : `cle_objet_autorisee` (liste blanche de préfixes, refus de `..`, `//`,
-   segment `.`, caractères de contrôle ou non imprimables, clé non normalisée en NFC,
-   `profile_picture/`, `tmp/`) ; taille bornée par `min(max_bytes, SPACES_LECTURE_MAX_BYTES)`
-   (taille annoncée, puis lecture du corps limitée à borne + 1 octet) ; délai total
-   `min(timeout, SPACES_TIMEOUT)` ; lecture bornée par l'appelant (visionneuse, relecture, IA) :
-   chaque appel passe par un client à une seule tentative dont le délai de lecture est le temps
-   restant ; identifiant et clé secrète jamais affichés (`repr`) ; empreinte SHA-256 vérifiée si connue (`EmpreinteDivergente`) ; contenu en
-   mémoire seulement, jamais écrit sur disque. Les messages d'erreur ne contiennent jamais la clé
+   Avant tout appel : `cle_objet_autorisee`, contrôlée sur la forme **NFC** de la clé (liste
+   blanche de préfixes, refus de `..`, `//`, segment `.`, `profile_picture/`, `tmp/`) ; seuls
+   sont refusés les caractères des catégories Unicode Cc, Cf, Cs, Co, Cn, Zl et Zp (les espaces
+   Zs comme U+00A0 et U+202F sont admis) ; une clé NFD est acceptée et la clé d'origine,
+   **inchangée**, sert à `HeadObject` et `GetObject`. Taille bornée par
+   `min(max_bytes, SPACES_LECTURE_MAX_BYTES)` (taille annoncée, puis lecture du corps limitée à
+   borne + 1 octet) ; délai total `min(timeout, SPACES_TIMEOUT)`, ou `SPACES_TIMEOUT` sans
+   `timeout` ; **toute** lecture (visionneuse, relecture, IA, synchronisation) passe, pour
+   chaque appel, par un client à une seule tentative dont le délai de lecture ne dépasse pas le
+   temps restant (clients réutilisés par paliers de 0,5 s arrondis vers le bas) ; identifiant
+   et clé secrète jamais affichés (`repr`) ; empreinte SHA-256 vérifiée si connue
+   (`EmpreinteDivergente`) ; contenu en mémoire seulement, jamais écrit sur disque. Pièce du
+   site dont la clé est refusée : non importée, comptée à part (`pieces_cle_refusee`, compteur
+   seul dans le journal) et signalée par une anomalie `piece_emplacement_non_autorise`
+   (« Pièce présente mais illisible (emplacement non autorisé) », gravité moyenne, une par
+   pièce, sans clé, nom de fichier ni identifiant du site). Les messages d'erreur ne contiennent jamais la clé
    de l'objet (elle peut contenir une CIN dans les anciens chemins).
 7. **Configuration par l'environnement** : `SITE_DATABASE_URL`, `SPACES_ENDPOINT_URL`,
    `SPACES_BUCKET`, `SPACES_REGION`, `SPACES_ACCESS_KEY_ID`, `SPACES_SECRET_ACCESS_KEY`,
@@ -92,13 +100,14 @@ candidatures et pièces directement depuis la base et le stockage du site, **san
    `TEMPORARY`), droit `USAGE` sur `mafoa_ro`, aucune appartenance à un rôle, aucun droit hors
    de `SELECT` sur `mafoa_ro` sur les tables **ni sur les colonnes** (`has_any_column_privilege`
    : `SELECT`, `INSERT`, `UPDATE`, `REFERENCES`), aucune séquence utilisable (`USAGE`,
-   `UPDATE`), aucune fonction `SECURITY DEFINER` exécutable hors de `pg_catalog`,
-   `information_schema` et `mafoa_ro`, vues aux colonnes **exactement** égales à
-   `COLONNES_LUES`, aucune colonne sensible, clés effectivement présentes dans
+   `UPDATE`), aucune fonction `SECURITY DEFINER` exécutable hors de `pg_catalog` et
+   `information_schema` (`mafoa_ro` compris), vues aux colonnes **exactement** égales à
+   `COLONNES_LUES` et aucune vue ni table non lue dans `mafoa_ro`, `security_barrier=true` (lu
+   dans `pg_class.reloptions`) sur les vues filtrées (`VUES_SECURITY_BARRIER`), aucune colonne sensible, clés effectivement présentes dans
    `profile_snapshot` (échantillon de 500 par vue, sous-listes comprises) toutes dans la liste
    blanche `CLES_SNAPSHOT`, et **tentatives d'écriture réelles** (même après `SET TRANSACTION
    READ WRITE`), chacune dans une transaction annulée : toutes doivent échouer. Tout écart fait
-   échouer la commande. Le résultat est journalisé dans l'audit (action
+   échouer la commande. Seul l'alias `site` est accepté (`--database` autre : refus). Le résultat est journalisé dans l'audit (action
    `verification_acces_site`, acteur système, codes des contrôles conformes et en écart, type
    d'erreur de connexion ; jamais le détail : noms d'objets, réglages, messages du pilote).
 9. **Base du site simulée** (`integrations/site_source/simulation/`) : `schema_site.sql` (tables
@@ -157,23 +166,29 @@ candidatures et pièces directement depuis la base et le stockage du site, **san
   (codes seulement).
 - **CA17** — Avec un rôle qui peut écrire (droit `INSERT`, `TEMPORARY`, sans lecture seule par
   défaut), un droit sur **une seule colonne**, une séquence utilisable, une fonction `SECURITY
-  DEFINER` exécutable, une vue à colonne non lue, un snapshot à clé hors liste blanche ou un
-  schéma `mafoa_ro` absent, la commande échoue et liste les écarts ; sans alias ou base
-  injoignable, elle échoue ; le journal ne contient ni détail ni message du pilote.
+  DEFINER` exécutable (y compris dans `mafoa_ro`), une vue à colonne non lue, une vue non lue,
+  une vue filtrée sans `security_barrier`, un snapshot à clé hors liste blanche ou un schéma
+  `mafoa_ro` absent, la commande échoue et liste les écarts ; sans alias ou base
+  injoignable, elle échoue ; un alias autre que `site` est refusé ; le journal ne contient ni
+  détail ni message du pilote.
 - **CA18** — Une lecture autorisée n'appelle que `HeadObject` et `GetObject` ; le code ne contient
   ni liste, ni écriture, ni URL signée, ni écriture disque.
-- **CA19** — Préfixes refusés, `..`, `//`, segment `.`, caractère de contrôle ou invisible, clé
-  en NFD, clé vide : `CleNonAutorisee` sans aucun appel réseau.
+- **CA19** — Préfixes refusés, `..`, `//`, segment `.`, caractère des catégories Cc, Cf, Cs, Co,
+  Cn, Zl ou Zp, clé vide : `CleNonAutorisee` sans aucun appel réseau. Clé NFD, espaces
+  U+00A0 et U+202F : acceptés ; la clé NFD est lue telle quelle.
 - **CA20** — Taille annoncée trop grande, plafond global, objet grossi entre les deux appels :
   `PieceTooLarge`, jamais plus de borne + 1 octet lus.
 - **CA21** — Empreinte connue différente : `EmpreinteDivergente`, sans la clé dans le message.
 - **CA22** — Objet absent → `FileNotFoundError` ; accès refusé → `SpacesIndisponible` ; délai →
   `TimeoutError` ; messages sans la clé ; configuration incomplète → `SpacesNonConfigure` ;
-  `.env.example` sans valeur ; `read_piece` passe par la garde ; lecture bornée par l'appelant :
-  une seule tentative par appel, délai de lecture = temps restant ; clés jamais dans `repr`.
+  `.env.example` sans valeur ; `read_piece` passe par la garde ; toute lecture (avec ou sans
+  `timeout`) : une seule tentative par appel, délai de lecture au plus égal au temps restant ;
+  clés jamais dans `repr`.
 - **CA23** — Une synchronisation complète `sync.py` depuis `DatabaseSource` (empreintes calculées
   par un `LecteurSpaces` stubbé) importe tout le jeu simulé sans refus, journalise sans donnée
-  personnelle ; une seconde synchronisation (complète puis incrémentale) ne crée rien.
+  personnelle ; une seconde synchronisation (complète puis incrémentale) ne crée rien. Une
+  pièce à clé refusée n'est pas importée, est comptée `pieces_cle_refusee` et produit une
+  seule anomalie `piece_emplacement_non_autorise` (aucune clé dans l'anomalie ni le journal).
 - **CA24** — Retraits sur la base simulée (candidature supprimée, compte désactivé, compte
   supprimé, CV retiré) : marques posées à la synchronisation complète, rien n'est supprimé.
 - **CA25** — `sync_site` sur une base du site injoignable échoue par `CommandError` sans

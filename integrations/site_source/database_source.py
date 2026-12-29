@@ -168,6 +168,18 @@ def cles_hors_liste_blanche(snapshot) -> set[str]:
     return hors
 
 
+#: Vues filtrées sur des données personnelles : ``WITH (security_barrier)`` exigé (le filtre de
+#: périmètre est appliqué avant toute fonction de la requête appelante).
+VUES_SECURITY_BARRIER = (
+    "profils",
+    "experiences",
+    "formations",
+    "langues",
+    "certificats",
+    "identifiants_profils",
+    "identifiants_pieces",
+)
+
 #: Colonnes qui ne doivent figurer dans **aucune** vue ``mafoa_ro`` (règle 44).
 COLONNES_INTERDITES = frozenset(
     {

@@ -978,8 +978,13 @@ def test_synchro_ignore_une_piece_hors_liste_blanche():
 
     candidats, candidatures = volume(1)
     report = sync_from_source(AvecPhoto(candidats, candidatures), compute_hashes=True)
-    assert report.pieces_ignorees == ["JA-1-cv-0123456789ab"]
+    # KAN-27 : comptée à part (clé refusée) et signalée par une anomalie sur la candidature.
+    assert report.pieces_cle_refusee == ["JA-1-cv-0123456789ab"]
+    assert report.pieces_ignorees == []
     assert not Piece.objects.exists()
+    from apps.evaluation.models import Anomalie
+
+    assert Anomalie.objects.get().type == "piece_emplacement_non_autorise"
 
 
 # --- Lots : seuls les avertissements montrés à la préparation sont confirmés -----------

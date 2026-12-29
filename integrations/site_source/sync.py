@@ -92,6 +92,9 @@ class SyncReport:
     conflits_type: list[dict] = field(default_factory=list)
     souhaits_ignores: list[str] = field(default_factory=list)
     pieces_ignorees: list[str] = field(default_factory=list)
+    # KAN-27 : pièces présentes au site dont la clé de stockage est refusée à la lecture
+    # (identifiants côté site, jamais la clé) ; une anomalie par pièce sur sa candidature.
+    pieces_cle_refusee: list[str] = field(default_factory=list)
     # KAN-42, règle 22 : état de la détection d'anomalies mise en file après validation
     # (``programmee`` tant que la transaction n'est pas validée ; rapport joint en mode immédiat).
     detection: dict = field(default_factory=dict)
@@ -189,6 +192,7 @@ class SyncReport:
             self.conflits_type,
             self.souhaits_ignores,
             self.pieces_ignorees,
+            self.pieces_cle_refusee,
             self.pieces_nouvelles_ou_modifiees,
             self.empreintes_differentes,
             self.pieces_trop_volumineuses,
@@ -219,6 +223,8 @@ class SyncReport:
             "souhaits_ignores": len(self.souhaits_ignores),
             "souhaits_ignores_detail": self.souhaits_ignores[:MAX_IDS_AUDIT],
             "pieces_ignorees": len(self.pieces_ignorees),
+            # Compteur seul : ni clé de stockage ni identifiant du site.
+            "pieces_cle_refusee": len(self.pieces_cle_refusee),
             "lecture_ia_en_file": self.lecture_ia_en_file,
             "empreintes_differentes": len(self.empreintes_differentes),
             "empreintes_differentes_detail": self.empreintes_differentes[:MAX_IDS_AUDIT],
@@ -757,12 +763,14 @@ def _sync_pieces(
             # Pièce d'une candidature refusée (règle 12) : non importée, comptée.
             report.pieces_ignorees.append(f.source_id)
             continue
-        if not source.cle_autorisee(f.storage_key):
-            # Règle 78 : clé hors de la liste blanche (photo, fichier temporaire…) : non
-            # importée ni lue, comptée ; la clé n'est jamais journalisée.
-            report.pieces_ignorees.append(f.source_id)
-            continue
         candidature = candidatures[f.candidature_source_id]
+        if not source.cle_autorisee(f.storage_key):
+            # Règle 78 : clé hors de la liste blanche (photo, fichier temporaire, caractère
+            # refusé…) : non importée ni lue, comptée à part et signalée par une anomalie sur
+            # la candidature (KAN-27) ; la clé n'est jamais journalisée.
+            report.pieces_cle_refusee.append(f.source_id)
+            _signaler_cle_refusee(source, candidature, f)
+            continue
         values = {
             "candidature": candidature,
             "type": f.type,
@@ -841,6 +849,40 @@ def _sync_pieces(
         source_id__contains="-ancien-",
         absente_du_site_le__isnull=True,
     ).update(absente_du_site_le=now, source_synced_at=now)
+
+
+def _signaler_cle_refusee(source, candidature: Candidature, f) -> None:
+    """KAN-27 : anomalie « pièce présente mais illisible (emplacement non autorisé) », une par
+    pièce du site (clé d'idempotence sans donnée du site : empreinte de l'identifiant). Ni la
+    clé de stockage, ni le nom du fichier, ni l'identifiant du site ne sont enregistrés."""
+    from apps.evaluation.models import Anomalie
+
+    cle = "piece_cle_refusee:" + hashlib.sha256(f.source_id.encode()).hexdigest()[:24]
+    anomalie, creee = Anomalie.objects.get_or_create(
+        candidature=candidature,
+        cle=cle,
+        defaults={
+            "type": Anomalie.Type.PIECE_EMPLACEMENT_NON_AUTORISE,
+            "gravite": Anomalie.Gravite.MOYENNE,
+            "description": (
+                "Une pièce de type « "
+                + str(Piece.Type(f.type).label if f.type in Piece.Type.values else f.type)
+                + " » est présente sur le site mais n’a pas été importée : son emplacement de "
+                "stockage n’est pas autorisé à la lecture. À vérifier avec le site."
+            ),
+            "details": {"type_piece": f.type},
+        },
+    )
+    if not creee:
+        return
+    log(
+        AuditAction.CREATE,
+        obj=anomalie,
+        actor_repr=f"synchronisation ({source.name})",
+        object_repr=f"Anomalie #{anomalie.pk} (Candidature #{candidature.pk})",
+        after={"type": anomalie.type, "gravite": anomalie.gravite},
+        metadata={"operation": "piece_cle_refusee", "candidature_id": candidature.pk},
+    )
 
 
 def _signaler_empreinte_differente(

@@ -24,7 +24,9 @@ _MOTS_INTERDITS = re.compile(
 # appelées dans un ``SELECT`` : réglages, arrêt de sessions, grands objets, connexions distantes.
 _FONCTIONS_INTERDITES = re.compile(
     r"\b(SET_CONFIG|PG_TERMINATE_BACKEND|PG_CANCEL_BACKEND|PG_RELOAD_CONF|PG_ROTATE_LOGFILE|"
-    r"LO_\w+|DBLINK\w*|PG_ADVISORY\w*|PG_READ_\w*FILE|PG_LS_DIR|NEXTVAL|SETVAL)\b"
+    r"LO_\w+|DBLINK\w*|PG_ADVISORY\w*|PG_READ_\w*FILE|PG_LS_DIR|NEXTVAL|SETVAL|"
+    # query_to_xml, table_to_xml, cursor_to_xml… : exécutent une requête passée en texte.
+    r"\w*_TO_XML\w*)\b"
 )
 _CHAINES = re.compile(r"'(?:[^']|'')*'|\"(?:[^\"]|\"\")*\"")
 _COMMENTAIRES = re.compile(r"--[^\n]*|/\*.*?\*/", re.DOTALL)

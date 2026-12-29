@@ -23,7 +23,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .configuration import lecture_seule_imposee
-from .database_source import COLONNES_INTERDITES, COLONNES_LUES, cles_hors_liste_blanche
+from .database_source import (
+    COLONNES_INTERDITES,
+    COLONNES_LUES,
+    VUES_SECURITY_BARRIER,
+    cles_hors_liste_blanche,
+)
 from .router import SITE_ALIAS
 
 
@@ -216,12 +221,12 @@ def verifier_privileges(alias: str = SITE_ALIAS, *, connexion=None) -> list[Cont
             "SELECT n.nspname, p.proname FROM pg_catalog.pg_proc p "
             "JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace "
             "WHERE p.prosecdef "
-            "AND n.nspname NOT IN ('pg_catalog', 'information_schema', 'mafoa_ro') "
+            "AND n.nspname NOT IN ('pg_catalog', 'information_schema') "
             "AND has_function_privilege(current_user, p.oid, 'EXECUTE') ORDER BY 1, 2",
         )
         ajouter(
             "fonctions_security_definer",
-            "Aucune fonction SECURITY DEFINER exécutable hors des schémas système et mafoa_ro",
+            "Aucune fonction SECURITY DEFINER exécutable hors des schémas système",
             not fonctions,
             ", ".join(f"{s}.{f}" for s, f in fonctions[:MAX_DETAIL]),
         )
@@ -232,6 +237,16 @@ def verifier_privileges(alias: str = SITE_ALIAS, *, connexion=None) -> list[Cont
             "WHERE table_schema = 'mafoa_ro'",
         ):
             colonnes.setdefault(vue, set()).add(colonne)
+        # Tous les objets du schéma (vues, tables, vues matérialisées…) et options des vues.
+        objets_mafoa_ro = {
+            nom: (genre, options or [])
+            for nom, genre, options in _lignes(
+                cursor,
+                "SELECT c.relname, c.relkind, c.reloptions FROM pg_catalog.pg_class c "
+                "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
+                "WHERE n.nspname = 'mafoa_ro' AND c.relkind IN ('r', 'v', 'm', 'p', 'f')",
+            )
+        }
         hors_liste: set[str] = set()
         for vue, ordre in VUES_SNAPSHOT:
             if "profile_snapshot" not in colonnes.get(vue, set()):
@@ -254,11 +269,26 @@ def verifier_privileges(alias: str = SITE_ALIAS, *, connexion=None) -> list[Cont
             ecarts.append(f"{vue} : manquantes {', '.join(absentes)}")
         if en_trop:
             ecarts.append(f"{vue} : non lues {', '.join(en_trop)}")
+    ecarts += [f"{nom} (vue non lue)" for nom in sorted(set(objets_mafoa_ro) - set(COLONNES_LUES))]
     ajouter(
         "vues_attendues",
-        "Vues et colonnes exactement celles lues (COLONNES_LUES)",
+        "Vues et colonnes exactement celles lues (COLONNES_LUES), aucune vue non lue",
         not ecarts,
         "; ".join(ecarts),
+    )
+    sans_barriere = sorted(
+        vue
+        for vue in VUES_SECURITY_BARRIER
+        if vue in objets_mafoa_ro
+        and not (
+            objets_mafoa_ro[vue][0] == "v" and "security_barrier=true" in objets_mafoa_ro[vue][1]
+        )
+    )
+    ajouter(
+        "security_barrier",
+        "Vues filtrées sur des données personnelles en security_barrier",
+        not sans_barriere,
+        ", ".join(sans_barriere),
     )
     exposees = sorted(
         f"{vue}.{c}" for vue, cols in colonnes.items() for c in cols & COLONNES_INTERDITES

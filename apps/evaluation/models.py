@@ -522,6 +522,12 @@ class Anomalie(models.Model):
             "dossier_modifie_source",
             "Dossier modifié sur le site après son dépôt",
         )
+        # KAN-27 : pièce présente sur le site, mais sa clé de stockage est refusée à la lecture
+        # (préfixe hors liste blanche, caractère refusé…) : non importée, à vérifier.
+        PIECE_EMPLACEMENT_NON_AUTORISE = (
+            "piece_emplacement_non_autorise",
+            "Pièce présente mais illisible (emplacement non autorisé)",
+        )
         AUTRE = "autre", "Autre"
 
     class Gravite(models.TextChoices):

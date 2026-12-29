@@ -35,10 +35,16 @@ class Command(BaseCommand):
     )
 
     def add_arguments(self, parser):
-        parser.add_argument("--database", default=SITE_ALIAS, help="Alias (défaut : site).")
+        parser.add_argument(
+            "--database", default=SITE_ALIAS, help="Alias (seul « site » est accepté)."
+        )
 
     def handle(self, *args, **options):
         alias = options["database"]
+        if alias != SITE_ALIAS:
+            # Jamais la base de l'application ni une autre : les tentatives d'écriture du
+            # contrôle n'ont de sens (et ne sont sûres) que sur l'accès en lecture au site.
+            raise CommandError(f"Seul l'alias « {SITE_ALIAS} » peut être vérifié.")
         try:
             controles = verifier_privileges(alias)
         except Exception as exc:  # noqa: BLE001 — connexion impossible : écart bloquant
