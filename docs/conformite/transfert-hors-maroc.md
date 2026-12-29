@@ -4,9 +4,9 @@
 - **Responsable du traitement** : Mafoa Management, Marrakech
 - **Application** : Mafoa AI, outil interne réservé au top management (rôles `admin` et
   `direction`)
-- **Statut** : document de travail, préparé par l'équipe technique ; **à valider par le DPO
-  ou le conseil juridique, puis par la CNDP le cas échéant**, avant toute mise en production avec
-  des données réelles
+- **Statut** : document de travail, préparé par l'équipe technique. **Validation par un DPO
+  non requise pour l'instant** (décision du PO, 2026-12-29). Les points du §9 restent ouverts :
+  ils relèvent du responsable du traitement (Mafoa Management) et, le cas échéant, de la CNDP
 
 > Ce document décrit des faits techniques vérifiables dans le dépôt. Il ne tranche aucune
 > question juridique : tout ce qui relève de l'interprétation de la loi 09-08, des procédures
@@ -146,7 +146,7 @@ choix du PO (« réponses recommandées par défaut ») **à confirmer** par le 
   l'application.
 - **Export du droit d'accès** : fichier hors de l'application une fois téléchargé (§3).
 
-## 9. Points à faire valider par la CNDP ou le DPO
+## 9. Points ouverts (responsable du traitement, CNDP le cas échéant)
 
 1. Qualification du transfert vers l'Allemagne (Spaces, base de l'application) et vers le pays de
    traitement de l'API Claude ; régime applicable (déclaration, autorisation préalable) — **à

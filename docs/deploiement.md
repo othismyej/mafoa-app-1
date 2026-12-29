@@ -558,6 +558,8 @@ Toujours dans une base **vide** (jamais par-dessus la base en service) :
 
 À valider, et à tracer dans **KAN-45** (conformité CNDP), avant d'importer le moindre dossier
 réel. Tant qu'elle n'est pas complète : `SITE_SOURCE=fixture`, aucune clé `ANTHROPIC_API_KEY`.
+Validation par un DPO non requise pour l'instant (décision du PO, 2026-12-29) : les points
+ci-dessous sont validés par le PO.
 
 **Conformité**
 
