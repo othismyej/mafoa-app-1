@@ -21,6 +21,7 @@ from django.conf import settings
 from django.utils import timezone
 
 from ai.schemas import LectureCV
+from apps.documents.lecture import texte_segment
 from apps.documents.models import Extraction
 from apps.documents.services import DocumentLu, documents_de, est_courante
 from apps.evaluation.eligibility.levels import normalize_text
@@ -371,7 +372,6 @@ ECHEC_LECTURE = "echec_lecture"  # dernière lecture en échec ou ignorée
 LU = "lu"
 
 TYPES_CV = (Piece.Type.CV, Piece.Type.DOSSIER)
-_PAGE = re.compile(r"^=== Page (\d+) ===$", re.MULTILINE)
 
 
 @dataclass
@@ -400,20 +400,13 @@ class CVUtilise:
         return str(a) if a == b else f"{a}-{b}"
 
     def texte(self) -> str:
-        """Texte du CV lu (segment de pages pour un dossier combiné)."""
+        """Texte du CV lu (segment de pages pour un dossier combiné). Les repères de page sont
+        reconstruits ; un repère forgé dans le contenu est neutralisé et ne peut pas déplacer
+        le segment (même règle que la notation sur grille, KAN-47)."""
         if self.extraction is None:
             return ""
-        texte = self.extraction.texte or ""
-        if not (self.document and self.document.pages):
-            return texte
-        a, b = self.document.pages
-        morceaux = _PAGE.split(texte)
-        if len(morceaux) < 3:
-            return texte
-        pages = {int(morceaux[i]): morceaux[i + 1] for i in range(1, len(morceaux) - 1, 2)}
-        return "\n".join(
-            f"=== Page {p} ===\n{pages[p].strip()}" for p in range(a, b + 1) if p in pages
-        )
+        pages = self.document.pages if self.document and self.document.pages else None
+        return texte_segment(self.extraction.texte or "", pages)
 
 
 _ORIGINE = datetime(1900, 1, 1, tzinfo=UTC)

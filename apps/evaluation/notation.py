@@ -54,7 +54,8 @@ from apps.documents.lecture import (
     etats_lecture,
     neutraliser_balises,
     noms_connus_candidat,
-    retirer_reperes,
+    pages_de,
+    texte_segment,
 )
 from apps.documents.models import Extraction
 from apps.documents.services import TYPES_LUS, documents_de, est_courante
@@ -318,7 +319,6 @@ def candidature_notable(candidature: Candidature) -> Notabilite:
 # Dossier : documents lus, données déclarées, empreinte (règles 27, 28, 31, 37)
 # --------------------------------------------------------------------------------------
 
-_PAGE = re.compile(r"^=== Page (\d+) ===$", re.MULTILINE)
 #: Balises de délimitation de la consigne neutralisées dans tout contenu inséré (injection) :
 #: sans borne de longueur, sur plusieurs lignes, ouverture seule si jamais refermée.
 _BALISES = re.compile(
@@ -330,53 +330,6 @@ _BALISES = re.compile(
 
 def neutraliser(texte: str) -> str:
     return _BALISES.sub("[balise retirée]", neutraliser_balises(texte or ""))
-
-
-def _reperes_retenus(texte: str) -> list[re.Match]:
-    """Vrais repères ``=== Page N ===`` (1, 2, 3… dans l'ordre). Un repère forgé dans le
-    contenu d'une page annonce une page suivante **avant** son vrai repère : pour chaque
-    numéro, le dernier repère compatible avec l'ordre des suivants est retenu."""
-    par_numero: dict[int, list[re.Match]] = {}
-    for m in _PAGE.finditer(texte):
-        par_numero.setdefault(int(m.group(1)), []).append(m)
-    n = 0
-    while n + 1 in par_numero:
-        n += 1
-    retenus: list[re.Match] = []
-    limite = len(texte) + 1
-    for numero in range(n, 0, -1):
-        avant = [m for m in par_numero[numero] if m.start() < limite]
-        if not avant:  # ordre incohérent : premier repère de chaque page, dans l’ordre
-            retenus = []
-            for m in _PAGE.finditer(texte):
-                if int(m.group(1)) == len(retenus) + 1:
-                    retenus.append(m)
-            return retenus
-        retenus.append(avant[-1])
-        limite = avant[-1].start()
-    return retenus[::-1]
-
-
-def pages_de(texte: str) -> dict[int, str]:
-    """Pages d'un texte lu (repères ``=== Page N ===``) ; tout autre repère du contenu est
-    neutralisé (repère forgé)."""
-    texte = texte or ""
-    coupes = _reperes_retenus(texte)
-    pages = {}
-    for i, m in enumerate(coupes):
-        fin = coupes[i + 1].start() if i + 1 < len(coupes) else len(texte)
-        pages[i + 1] = retirer_reperes(texte[m.end() : fin]).strip()
-    return pages
-
-
-def texte_segment(texte: str, pages: tuple[int, int] | None) -> str:
-    """Texte d'un document : tout le texte d'une pièce simple, les pages du segment pour un
-    dossier combiné. Les repères de page sont reconstruits ; ceux du contenu sont neutralisés."""
-    par_page = pages_de(texte)
-    if not par_page:
-        return retirer_reperes(texte)
-    a, b = pages or (1, max(par_page))
-    return "\n".join(f"=== Page {p} ===\n{par_page[p]}" for p in range(a, b + 1) if p in par_page)
 
 
 def donnees_declarees_envoyees(donnees: dict | None) -> dict:
