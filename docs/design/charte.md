@@ -259,3 +259,20 @@ sont dans `templates/components/`.
   et `static/js/**/*.js`.
 - CSP : aucune origine externe (`script-src 'self'`, `font-src 'self'`). Aucun script ni
   gestionnaire d'événement en ligne ; pas d'attribut `style`.
+
+## 10. Documents imprimés (PDF, KAN-49)
+
+- Listes officielles et courriers : `templates/exports/pdf/<thème>/` et
+  `static/exports/<thème>/impression.css`, thème `mafoa` par défaut (`EXPORTS_PDF_THEME`).
+- Thème `mafoa` **neutre** : A4 portrait, marges 18 mm, Roboto (texte) et Poppins 600 (titres),
+  anthracite `#262626` / `#424242`, gris `#5c5d61` pour les métadonnées, fonds de tableau
+  `#f1f3f5`, filets `#e4e6e9`. **Ni rouge de marque, ni logo** (Mafoa ou client) : le document
+  est émis au nom de l'entité organisatrice ; seule la mention « Document généré par Mafoa AI »
+  figure en pied de page.
+- Listes : en-tête répété sur chaque page (entité, concours, poste, intitulé, date d'édition),
+  en-tête de tableau répété, aucune ligne coupée, pied « Page x / y ».
+- Courriers : expéditeur en haut à gauche, date à droite, destinataire décalé (fenêtre
+  d'enveloppe), objet en gras, encadré gris pour la date, l'heure et le lieu d'une convocation.
+- Le modèle officiel d'un client public (logo, mentions) s'ajoute comme **nouveau thème**, sans
+  modifier le thème neutre ni les vues.
+

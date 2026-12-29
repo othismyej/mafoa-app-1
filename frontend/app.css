@@ -110,6 +110,8 @@
 .btn-primary { @apply btn border-brand-600 bg-brand-600 text-white shadow-sm hover:border-brand-700 hover:bg-brand-700 active:bg-brand-800; }
 .btn-secondary { @apply btn border-ink-400 bg-white text-ink-800 hover:bg-ink-100 active:bg-ink-200; }
 .btn-ghost { @apply btn border-transparent bg-transparent text-ink-700 hover:bg-ink-100; }
+/* Lien-bouton pendant une génération de document (KAN-49, static/js/generation.js). */
+a.btn[aria-disabled="true"] { @apply pointer-events-none cursor-not-allowed opacity-60; }
 .btn-sm { @apply min-h-9 px-3 py-1.5; }
 
 /* --- Formulaires -------------------------------------------------------------------- */

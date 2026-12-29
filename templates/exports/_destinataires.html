@@ -1,0 +1,25 @@
+{% load i18n %}{% comment %}
+Destinataires d'un courrier (KAN-49, règle 18), à l'intérieur du formulaire de génération : un bouton « PDF » par destinataire (unitaire, name="candidature") et un bouton de lot (ZIP).
+Paramètres : destinataires (candidatures, candidat chargé), libelle_lot, vide.
+{% endcomment %}{% if destinataires %}
+<div class="flex flex-wrap items-center justify-between gap-3">
+  <p class="text-sm font-medium text-ink-800" data-nb-destinataires>{% blocktranslate count n=destinataires|length %}{{ n }} destinataire{% plural %}{{ n }} destinataires{% endblocktranslate %}</p>
+  <button type="submit" class="btn-primary" data-lot>{% include "components/icon.html" with name="file" size="h-4 w-4" %}{{ libelle_lot }}</button>
+</div>
+<div class="table-wrap">
+<table class="table-data">
+  <thead><tr><th class="w-24 text-start">{% translate "N° de dossier" %}</th><th class="text-start">{% translate "Nom et prénom" %}</th><th class="text-end"><span class="sr-only">{% translate "Courrier individuel" %}</span></th></tr></thead>
+  <tbody>
+  {% for c in destinataires %}
+    <tr data-destinataire="{{ c.pk }}">
+      <td class="tabular-nums text-ink-700">{{ c.pk }}</td>
+      <td class="font-medium"><a href="{% url 'recruitment:candidature_detail' c.pk %}" class="link">{{ c.candidat.nom_affiche }}</a></td>
+      <td class="text-end"><button type="submit" name="candidature" value="{{ c.pk }}" class="btn-secondary btn-sm" aria-label="{% blocktranslate with nom=c.candidat.nom_affiche %}Courrier PDF de {{ nom }}{% endblocktranslate %}">{% translate "PDF" %}</button></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<p class="text-sm text-ink-600" data-aucun-destinataire>{{ vide }}</p>
+{% endif %}

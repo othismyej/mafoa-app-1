@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-17 00:32+0000\n"
+"POT-Creation-Date: 2026-12-29 22:22+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -246,8 +246,9 @@ msgstr ""
 msgid "Candidat"
 msgstr ""
 
-#: apps/audit/filters.py:36 apps/recruitment/models.py:615
-#: templates/dashboard/index.html:37 templates/dashboard/index.html:42
+#: apps/audit/filters.py:36 apps/exports/listes.py:154
+#: apps/recruitment/models.py:615 templates/dashboard/index.html:37
+#: templates/dashboard/index.html:42
 #: templates/evaluation/grille_editeur.html:31
 msgid "Concours"
 msgstr ""
@@ -1286,12 +1287,17 @@ msgstr ""
 msgid "Le concours est terminé : aucune décision n'est possible."
 msgstr ""
 
-#: apps/exports/candidatures.py:80
+#: apps/exports/candidatures.py:80 apps/exports/listes.py:151
+#: templates/exports/_destinataires.html:11
+#: templates/exports/pdf/mafoa/liste.html:16
 msgid "N° de dossier"
 msgstr ""
 
-#: apps/exports/candidatures.py:81
+#: apps/exports/candidatures.py:81 apps/exports/listes.py:155
 #: templates/evaluation/_grilles_concours.html:24
+#: templates/exports/pdf/mafoa/convocation.html:10
+#: templates/exports/pdf/mafoa/liste.html:10
+#: templates/exports/pdf/mafoa/non_retenue.html:10
 msgid "Poste"
 msgstr ""
 
@@ -1302,7 +1308,9 @@ msgstr ""
 msgid "Date de candidature"
 msgstr ""
 
-#: apps/exports/candidatures.py:84
+#: apps/exports/candidatures.py:84 apps/exports/listes.py:151
+#: templates/exports/_destinataires.html:11
+#: templates/exports/pdf/mafoa/liste.html:16
 #: templates/recruitment/candidature_detail.html:193
 msgid "Nom et prénom"
 msgstr ""
@@ -1443,7 +1451,7 @@ msgid "Intitulé du poste"
 msgstr ""
 
 #: apps/exports/candidatures.py:140 templates/recruitment/offre_detail.html:19
-#: templates/recruitment/poste_candidatures.html:14
+#: templates/recruitment/poste_candidatures.html:17
 msgid "Postes à pourvoir"
 msgstr ""
 
@@ -1452,7 +1460,7 @@ msgstr ""
 #: templates/recruitment/concours_detail.html:24
 #: templates/recruitment/concours_detail.html:44
 #: templates/recruitment/offre_detail.html:20
-#: templates/recruitment/poste_candidatures.html:15
+#: templates/recruitment/poste_candidatures.html:18
 msgid "Date limite"
 msgstr ""
 
@@ -1529,11 +1537,139 @@ msgstr ""
 msgid "Total"
 msgstr ""
 
-#: apps/exports/views.py:40
+#: apps/exports/courriers.py:45
+msgid "Convocation à l’oral"
+msgstr ""
+
+#: apps/exports/courriers.py:53
+msgid "Lettre de non-retenue"
+msgstr ""
+
+#: apps/exports/forms.py:14
+msgid "Date de l’oral"
+msgstr ""
+
+#: apps/exports/forms.py:16
+msgid "La date de l’oral est obligatoire."
+msgstr ""
+
+#: apps/exports/forms.py:19 templates/exports/pdf/mafoa/convocation.html:16
+msgid "Heure"
+msgstr ""
+
+#: apps/exports/forms.py:21
+msgid "L’heure de l’oral est obligatoire."
+msgstr ""
+
+#: apps/exports/forms.py:24 templates/exports/pdf/mafoa/convocation.html:17
+msgid "Lieu"
+msgstr ""
+
+#: apps/exports/forms.py:28
+msgid "Le lieu de l’oral est obligatoire."
+msgstr ""
+
+#: apps/exports/forms.py:35
+msgid "La date de l’oral ne peut pas être antérieure à aujourd’hui."
+msgstr ""
+
+#: apps/exports/listes.py:52
+msgid "Liste des candidats éligibles"
+msgstr ""
+
+#: apps/exports/listes.py:53 templates/recruitment/concours_detail.html:46
+msgid "Éligibles"
+msgstr ""
+
+#: apps/exports/listes.py:54
+msgid "Décision en vigueur : éligible, présélectionnée, convoquée ou retenue."
+msgstr ""
+
+#: apps/exports/listes.py:59
+msgid "Liste des candidats convoqués à l’oral"
+msgstr ""
+
+#: apps/exports/listes.py:60
+msgid "Convoqués"
+msgstr ""
+
+#: apps/exports/listes.py:61
+msgid "Décision en vigueur : convoquée ou retenue."
+msgstr ""
+
+#: apps/exports/listes.py:66
+msgid "Liste des candidats retenus (résultats)"
+msgstr ""
+
+#: apps/exports/listes.py:67 apps/recruitment/models.py:1020
+#: templates/conformite/droits_recherche.html:26
+msgid "Résultats"
+msgstr ""
+
+#: apps/exports/listes.py:68
+msgid "Décision en vigueur : retenue."
+msgstr ""
+
+#: apps/exports/listes.py:151 templates/exports/pdf/mafoa/liste.html:16
+msgid "N° d’ordre"
+msgstr ""
+
+#: apps/exports/listes.py:153
+msgid "Entité organisatrice"
+msgstr ""
+
+#: apps/exports/listes.py:156
+msgid "Liste"
+msgstr ""
+
+#: apps/exports/listes.py:157
+msgid "Date d’édition"
+msgstr ""
+
+#: apps/exports/listes.py:158
+msgid "Nombre de candidats"
+msgstr ""
+
+#: apps/exports/listes.py:175 templates/exports/pdf/mafoa/liste.html:23
+msgid "Aucun candidat dans cette liste."
+msgstr ""
+
+#: apps/exports/pdf.py:33
+msgid "Document généré par Mafoa AI"
+msgstr ""
+
+#: apps/exports/pdf.py:148
+msgid "Page"
+msgstr ""
+
+#: apps/exports/views.py:50
 #, python-format
 msgid ""
 "L’export est limité à %(max)s candidatures (%(n)s correspondent) : "
 "restreignez les filtres."
+msgstr ""
+
+#: apps/exports/views.py:188
+msgid ""
+"Une génération de document est déjà en cours pour ce poste : attendez la fin "
+"du téléchargement avant d’en lancer une autre."
+msgstr ""
+
+#: apps/exports/views.py:214
+#, python-format
+msgid ""
+"La liste PDF est limitée à %(max)s candidats (%(n)s dans cette liste) : "
+"utilisez l’export Excel."
+msgstr ""
+
+#: apps/exports/views.py:334
+msgid "Aucun destinataire pour ce courrier."
+msgstr ""
+
+#: apps/exports/views.py:340
+#, python-format
+msgid ""
+"La génération en lot est limitée à %(max)s courriers (%(n)s destinataires)."
 msgstr ""
 
 #: apps/recruitment/acceptation_empreinte.py:80
@@ -2028,11 +2164,6 @@ msgstr ""
 
 #: apps/recruitment/models.py:630 templates/components/badge_presence.html:6
 msgid "CV retiré du site"
-msgstr ""
-
-#: apps/recruitment/models.py:1020
-#: templates/conformite/droits_recherche.html:26
-msgid "Résultats"
 msgstr ""
 
 #: apps/recruitment/models.py:1021
@@ -3886,6 +4017,185 @@ msgstr ""
 msgid "Confirmer l’initialisation"
 msgstr ""
 
+#: templates/exports/_destinataires.html:6
+#, python-format
+msgid "%(n)s destinataire"
+msgid_plural "%(n)s destinataires"
+msgstr[0] ""
+msgstr[1] ""
+msgstr[2] ""
+msgstr[3] ""
+msgstr[4] ""
+msgstr[5] ""
+
+#: templates/exports/_destinataires.html:11
+msgid "Courrier individuel"
+msgstr ""
+
+#: templates/exports/_destinataires.html:17
+#, python-format
+msgid "Courrier PDF de %(nom)s"
+msgstr ""
+
+#: templates/exports/_destinataires.html:17
+#: templates/exports/listes_courriers.html:30
+msgid "PDF"
+msgstr ""
+
+#: templates/exports/listes_courriers.html:5
+#: templates/exports/listes_courriers.html:8
+#: templates/recruitment/poste_candidatures.html:15
+msgid "Listes et courriers"
+msgstr ""
+
+#: templates/exports/listes_courriers.html:17
+msgid ""
+"Seules les décisions humaines en vigueur sont prises en compte : un verdict "
+"du moteur d’éligibilité n’est jamais une décision. Les documents ne "
+"contiennent ni CIN, ni date de naissance, ni coordonnées."
+msgstr ""
+
+#: templates/exports/listes_courriers.html:20
+msgid "Listes officielles"
+msgstr ""
+
+#: templates/exports/listes_courriers.html:26
+msgid "Tri alphabétique."
+msgstr ""
+
+#: templates/exports/listes_courriers.html:29
+#, python-format
+msgid "%(n)s candidat"
+msgid_plural "%(n)s candidats"
+msgstr[0] ""
+msgstr[1] ""
+msgstr[2] ""
+msgstr[3] ""
+msgstr[4] ""
+msgstr[5] ""
+
+#: templates/exports/listes_courriers.html:31
+msgid "Excel"
+msgstr ""
+
+#: templates/exports/listes_courriers.html:39
+msgid "Convocations à l’oral"
+msgstr ""
+
+#: templates/exports/listes_courriers.html:41
+msgid ""
+"Destinataires : candidatures dont la décision en vigueur est « convoquée ». "
+"La date, l’heure et le lieu valent pour toutes les convocations générées."
+msgstr ""
+
+#: templates/exports/listes_courriers.html:60
+msgid "Générer toutes les convocations (ZIP)"
+msgstr ""
+
+#: templates/exports/listes_courriers.html:60
+msgid "Aucune candidature convoquée par une décision humaine."
+msgstr ""
+
+#: templates/exports/listes_courriers.html:66
+msgid "Lettres de non-retenue"
+msgstr ""
+
+#: templates/exports/listes_courriers.html:68
+msgid ""
+"Destinataires : candidatures dont la décision en vigueur est « non éligible "
+"» ou « rejetée ». La lettre indique un motif générique, jamais le motif "
+"interne de la décision."
+msgstr ""
+
+#: templates/exports/listes_courriers.html:69
+msgid "Générer toutes les lettres (ZIP)"
+msgstr ""
+
+#: templates/exports/listes_courriers.html:69
+msgid "Aucune candidature non retenue par une décision humaine."
+msgstr ""
+
+#: templates/exports/pdf/mafoa/_courrier_entete.html:4
+#, python-format
+msgid "Le %(d)s"
+msgstr ""
+
+#: templates/exports/pdf/mafoa/_courrier_entete.html:5
+#, python-format
+msgid "Dossier n° %(n)s"
+msgstr ""
+
+#: templates/exports/pdf/mafoa/convocation.html:9
+msgid "Objet : convocation à l’épreuve orale"
+msgstr ""
+
+#: templates/exports/pdf/mafoa/convocation.html:11
+#: templates/exports/pdf/mafoa/non_retenue.html:11
+msgid "Madame, Monsieur,"
+msgstr ""
+
+#: templates/exports/pdf/mafoa/convocation.html:12
+#, python-format
+msgid ""
+"Nous avons le plaisir de vous informer qu’à l’issue de l’examen des "
+"dossiers, votre candidature au poste « %(poste)s » du concours "
+"« %(concours)s » organisé par %(org)s a été retenue pour l’épreuve orale."
+msgstr ""
+
+#: templates/exports/pdf/mafoa/convocation.html:13
+msgid "Vous êtes convoqué(e) à cette épreuve :"
+msgstr ""
+
+#: templates/exports/pdf/mafoa/convocation.html:15
+msgid "Date"
+msgstr ""
+
+#: templates/exports/pdf/mafoa/convocation.html:19
+msgid ""
+"Nous vous prions de vous présenter un quart d’heure avant l’heure indiquée, "
+"muni(e) d’une pièce d’identité en cours de validité et de la présente "
+"convocation."
+msgstr ""
+
+#: templates/exports/pdf/mafoa/convocation.html:20
+#: templates/exports/pdf/mafoa/non_retenue.html:15
+msgid ""
+"Veuillez agréer, Madame, Monsieur, l’expression de nos salutations "
+"distinguées."
+msgstr ""
+
+#: templates/exports/pdf/mafoa/convocation.html:21
+#: templates/exports/pdf/mafoa/non_retenue.html:16
+#, python-format
+msgid "Pour %(org)s,<br>le comité de sélection"
+msgstr ""
+
+#: templates/exports/pdf/mafoa/liste.html:12
+#, python-format
+msgid "Éditée le %(d)s · %(n)s candidat(s) · "
+msgstr ""
+
+#: templates/exports/pdf/mafoa/non_retenue.html:9
+msgid "Objet : suite donnée à votre candidature"
+msgstr ""
+
+#: templates/exports/pdf/mafoa/non_retenue.html:12
+#, python-format
+msgid ""
+"Nous vous remercions de l’intérêt que vous avez porté au poste « %(poste)s » "
+"du concours « %(concours)s » organisé par %(org)s."
+msgstr ""
+
+#: templates/exports/pdf/mafoa/non_retenue.html:13
+msgid ""
+"Après examen, nous sommes au regret de vous informer que votre candidature "
+"n’a pas été retenue à l’issue de la procédure de sélection."
+msgstr ""
+
+#: templates/exports/pdf/mafoa/non_retenue.html:14
+msgid "Nous vous souhaitons pleine réussite dans vos projets professionnels."
+msgstr ""
+
 #: templates/mfa/authenticate.html:9
 msgid ""
 "Saisissez le code à 6 chiffres affiché par votre application "
@@ -5407,16 +5717,12 @@ msgstr ""
 msgid "Intitulé"
 msgstr ""
 
-#: templates/recruitment/concours_detail.html:46
-msgid "Éligibles"
-msgstr ""
-
 #: templates/recruitment/concours_detail.html:47
 msgid "Non éligibles"
 msgstr ""
 
 #: templates/recruitment/concours_detail.html:58
-#: templates/recruitment/poste_candidatures.html:16
+#: templates/recruitment/poste_candidatures.html:19
 msgid "(date du concours)"
 msgstr ""
 
@@ -5524,32 +5830,32 @@ msgstr ""
 msgid "Pièce non affichable"
 msgstr ""
 
-#: templates/recruitment/poste_candidatures.html:21
+#: templates/recruitment/poste_candidatures.html:25
 msgid "Poste et calendrier"
 msgstr ""
 
-#: templates/recruitment/poste_candidatures.html:24
+#: templates/recruitment/poste_candidatures.html:28
 msgid "Niveau d’études exigé"
 msgstr ""
 
-#: templates/recruitment/poste_candidatures.html:24
+#: templates/recruitment/poste_candidatures.html:28
 msgid "Aucun niveau exigé"
 msgstr ""
 
-#: templates/recruitment/poste_candidatures.html:25
+#: templates/recruitment/poste_candidatures.html:29
 msgid "Fonction"
 msgstr ""
 
-#: templates/recruitment/poste_candidatures.html:25
+#: templates/recruitment/poste_candidatures.html:29
 #, python-format
 msgid "id site %(id)s"
 msgstr ""
 
-#: templates/recruitment/poste_candidatures.html:26
+#: templates/recruitment/poste_candidatures.html:30
 msgid "Secteur"
 msgstr ""
 
-#: templates/recruitment/poste_candidatures.html:27
+#: templates/recruitment/poste_candidatures.html:31
 msgid "Types de diplôme acceptés (indicatif)"
 msgstr ""
 

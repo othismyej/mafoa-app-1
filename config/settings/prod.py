@@ -146,5 +146,9 @@ LOGGING = {
         "celery.app.trace": {"level": "WARNING"},
         # Requêtes SQL et paramètres : jamais écrits, même avec LOG_LEVEL=DEBUG.
         "django.db.backends": {"level": "INFO"},
+        # Rendu PDF (KAN-49) : au niveau INFO, fontTools écrit les glyphes de chaque police,
+        # donc les lettres des noms imprimés. Seuls les avertissements sont écrits.
+        "weasyprint": {"level": "WARNING"},
+        "fontTools": {"level": "WARNING"},
     },
 }

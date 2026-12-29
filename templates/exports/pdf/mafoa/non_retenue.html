@@ -1,0 +1,18 @@
+{% extends "exports/pdf/mafoa/_base.html" %}{% load i18n %}
+{% comment %}Lettre de non-retenue (KAN-49, règle 16) : motif générique, jamais le motif interne de la décision, le verdict, la note ni les anomalies.{% endcomment %}
+{% block titre %}{{ type.titre }}{% endblock %}
+{% block contenu %}
+{% for item in courriers %}{% with c=item.candidature %}
+<section class="courrier" id="{{ item.ancre }}">
+  {% include "exports/pdf/mafoa/_courrier_entete.html" %}
+  <p class="objet">{% translate "Objet : suite donnée à votre candidature" %}</p>
+  <p class="reference">{% translate "Poste" %} : {{ poste }}</p>
+  <p>{% translate "Madame, Monsieur," %}</p>
+  <p>{% blocktranslate with poste=poste.intitule concours=concours.intitule org=organisation.nom %}Nous vous remercions de l’intérêt que vous avez porté au poste « {{ poste }} » du concours « {{ concours }} » organisé par {{ org }}.{% endblocktranslate %}</p>
+  <p>{% translate "Après examen, nous sommes au regret de vous informer que votre candidature n’a pas été retenue à l’issue de la procédure de sélection." %}</p>
+  <p>{% translate "Nous vous souhaitons pleine réussite dans vos projets professionnels." %}</p>
+  <p>{% translate "Veuillez agréer, Madame, Monsieur, l’expression de nos salutations distinguées." %}</p>
+  <p class="signature">{% blocktranslate with org=organisation.nom %}Pour {{ org }},<br>le comité de sélection{% endblocktranslate %}</p>
+</section>
+{% endwith %}{% endfor %}
+{% endblock %}

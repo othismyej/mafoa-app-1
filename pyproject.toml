@@ -20,6 +20,7 @@ dependencies = [
     "reportlab>=4.2",
     "boto3>=1.35",
     "openpyxl>=3.1",
+    "weasyprint>=66",
     "gunicorn>=23.0",
     "whitenoise>=6.7",
     "cryptography>=44",
