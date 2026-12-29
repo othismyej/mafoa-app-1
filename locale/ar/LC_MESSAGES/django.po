@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-29 23:15+0000\n"
+"POT-Creation-Date: 2026-12-29 23:31+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -2466,42 +2466,42 @@ msgstr ""
 msgid "Lecture peu fiable : vérifiez la pièce dans la visionneuse"
 msgstr ""
 
-#: apps/evaluation/notation.py:925
+#: apps/evaluation/notation.py:927
 #, python-format
 msgid ""
 "Grille non conforme : corrigez le critère « %(libelle)s » avant de noter."
 msgstr ""
 
-#: apps/evaluation/notation.py:1436 apps/evaluation/notation.py:1446
+#: apps/evaluation/notation.py:1438 apps/evaluation/notation.py:1448
 #, python-format
 msgid "Saisissez une note entre 0 et %(max)s, avec 2 décimales au plus."
 msgstr ""
 
-#: apps/evaluation/notation.py:1442
+#: apps/evaluation/notation.py:1444
 msgid "Note invalide."
 msgstr ""
 
-#: apps/evaluation/notation.py:1466
+#: apps/evaluation/notation.py:1468
 #, python-format
 msgid "Le motif est obligatoire (%(min)d à %(max)d caractères)."
 msgstr ""
 
-#: apps/evaluation/notation.py:1517
+#: apps/evaluation/notation.py:1519
 msgid ""
 "Seule la notation courante (terminée) peut être corrigée : une notation "
 "antérieure, échouée ou écartée ne se corrige pas."
 msgstr ""
 
-#: apps/evaluation/notation.py:1528
+#: apps/evaluation/notation.py:1530
 msgid "Critère inconnu pour cette notation."
 msgstr ""
 
-#: apps/evaluation/notation.py:1543
+#: apps/evaluation/notation.py:1545
 msgid ""
 "Une autre correction a été enregistrée entre-temps : vérifiez la note à jour."
 msgstr ""
 
-#: apps/evaluation/notation.py:1549
+#: apps/evaluation/notation.py:1551
 msgid "Aucune modification."
 msgstr ""
 
@@ -6920,6 +6920,10 @@ msgstr ""
 
 #: templates/recruitment/_lot_barre.html:17
 msgid "Enregistrer une décision"
+msgstr ""
+
+#: templates/recruitment/_lot_barre.html:22
+msgid "candidature(s) sélectionnée(s)"
 msgstr ""
 
 #: templates/recruitment/_lot_barre.html:22

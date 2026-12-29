@@ -10,7 +10,12 @@
   // Libellé traduit du compteur (KAN-50) : catalogue JavaScript de Django (``/i18n/js/``,
   // chargé avant ce fichier). ``ngettext`` applique la règle de pluriel de la langue (six formes
   // en arabe) ; en français, 0 s'accorde au singulier, comme le filtre de gabarit « accord ».
-  function libelleCompteur(n) {
+  // Catalogue absent (erreur réseau) : repli sur le nombre suivi du libellé neutre
+  // « candidature(s) sélectionnée(s) », traduit par le gabarit (``data-repli``).
+  function libelleCompteur(compteur, n) {
+    if (typeof window.ngettext !== "function" || typeof window.interpolate !== "function") {
+      return String(n) + " " + (compteur.getAttribute("data-repli") || "");
+    }
     var langue = (document.documentElement.getAttribute("lang") || "fr").toLowerCase();
     var forme = n === 0 && langue.indexOf("fr") === 0 ? 1 : n;
     var modele = window.ngettext(
@@ -26,9 +31,7 @@
     var n = 0;
     for (var i = 0; i < liste.length; i++) if (liste[i].checked) n++;
     var compteur = document.querySelector("[data-lot-compteur]");
-    if (compteur && typeof window.ngettext === "function") {
-      compteur.textContent = libelleCompteur(n);
-    }
+    if (compteur) compteur.textContent = libelleCompteur(compteur, n);
     var tout = document.querySelector("input[data-lot-tout]");
     if (tout) {
       tout.checked = liste.length > 0 && n === liste.length;

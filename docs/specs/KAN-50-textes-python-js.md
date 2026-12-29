@@ -60,15 +60,20 @@ Inchangés : aucune vue ni permission modifiée. Une seule URL ajoutée, le cata
    traduisibles, tout ce qui est **stocké, envoyé à l’IA ou sert d’empreinte** est produit dans
    la **langue de stockage** (`LANGUAGE_CODE`, le français), quelle que soit la langue de
    l’utilisateur (`apps/langue.py` : `langue_de_stockage()`, `@en_langue_de_stockage`) :
-   - journal d’audit : `object_repr` (y compris `str(obj)`), acteur, avant / après et
-     métadonnées (libellés traduisibles figés en texte) ;
+   - journal d’audit : `object_repr` (y compris `str(obj)` et `consultation_repr`, qui
+     utilise le `verbose_name`), acteur, avant / après et métadonnées (libellés traduisibles
+     figés en texte, clés comprises) ;
+   - export CSV (en flux, consommé après la vue) et Excel du journal d’audit : colonnes
+     « Action » et « Type d’objet » en français (`row_for`) ;
    - consultation d’une liste de l’administration (« Administration : <modèle> ») ;
    - export du droit d’accès remis au candidat (KAN-22) ;
    - exports Excel des candidatures (KAN-37, poste et concours) : documents remis aux clients,
      générés sous `translation.override("fr")` comme les listes et courriers PDF de KAN-49 ;
    - descriptions des anomalies détectées (KAN-42), y compris l’anomalie « pièce présente mais
      illisible (emplacement non autorisé) » créée par la synchronisation (KAN-27) ;
-   - entrée de l’IA : poste envoyé à la notation (KAN-47), exigences de l’offre et leur
+   - entrée de l’IA : poste et critères envoyés à la notation (KAN-47 : `poste_envoye`,
+     `criteres_envoyes`), valeurs propres au candidat interdites en sortie
+     (`valeurs_candidat` : libellé du sexe comparé à la réponse de l’IA), exigences de l’offre et leur
      empreinte (KAN-43), analyse d’adéquation stockée, préparation de la lecture d’une pièce
      (KAN-41).
 9. Explications fixes des moteurs, stockées en français : traduites **à l’affichage** si elles
@@ -128,8 +133,9 @@ Inchangés : aucune vue ni permission modifiée. Une seule URL ajoutée, le cata
 ## Cas limites et erreurs
 
 - `gettext("")` renvoie l’en-tête du catalogue : un texte stocké vide n’est jamais traduit.
-- Catalogue JavaScript non chargé (erreur réseau) : le compteur garde le texte rendu par le
-  serveur au lieu d’échouer.
+- Catalogue JavaScript non chargé (erreur réseau) : le compteur reste juste, en repli sur le
+  nombre suivi du libellé neutre « candidature(s) sélectionnée(s) », traduit par le gabarit
+  (attribut `data-repli`) ; aucun texte en dur dans le JavaScript. Testé avec node (si présent).
 - Exceptions techniques (gardes `ValueError` des modèles, erreurs de configuration, contrôles
   système, journaux applicatifs) : non affichées à l’utilisateur, non traduites.
 

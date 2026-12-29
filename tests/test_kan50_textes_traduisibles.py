@@ -16,7 +16,9 @@ from __future__ import annotations
 
 import ast
 import re
+import shutil
 import struct
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -340,6 +342,8 @@ def test_lot_js_utilise_ngettext_et_le_catalogue():
     code = (JS / "lot.js").read_text(encoding="utf-8")
     assert "window.ngettext(" in code and "window.interpolate(" in code
     assert "data-singulier" not in code and "data-pluriel" not in code
+    # Repli sans catalogue : nombre + libellé neutre traduit par le gabarit.
+    assert 'typeof window.ngettext !== "function"' in code and "data-repli" in code
 
 
 # --------------------------------------------------------------------------------------
@@ -368,6 +372,7 @@ def test_pages_des_lots_chargent_le_catalogue_avant_lot_js(client, admin_user, s
     assert catalogue in html
     assert html.index(catalogue) < html.index("js/lot.js")
     assert "data-singulier" not in html
+    assert 'data-repli="candidature(s) sélectionnée(s)"' in html
     # CSP inchangée : scripts de la même origine uniquement.
     assert settings.CONTENT_SECURITY_POLICY["DIRECTIVES"]["script-src"] == ["'self'"]
 
@@ -424,6 +429,9 @@ FAUX = {
     "Statut": "[ar] الحالة",
     "Diplôme": "[ar] شهادة",
     "Pièce présente mais illisible (emplacement non autorisé)": "[ar] قطعة غير مقروءة",
+    "concours": "[ar] مباراة",
+    "Consultation": "[ar] اطلاع",
+    "Femme": "[ar] امرأة",
 }
 FAUX_JS = {
     ("%(n)s candidature sélectionnée", "%(n)s candidatures sélectionnées"): [
@@ -580,13 +588,18 @@ def test_arabe_valeurs_stockees_restent_en_francais(catalogue_factice, admin_use
         entry = log(
             AuditAction.VIEW,
             obj=invitation,
-            metadata={"statut": Role.DIRECTION.label, "liste": [Role.DIRECTION.label]},
+            metadata={
+                "statut": Role.DIRECTION.label,
+                "liste": [Role.DIRECTION.label],
+                Role.DIRECTION.label: "clé paresseuse",
+            },
         )
     entry.refresh_from_db()
     assert entry.object_repr == "Invitation invite@example.com (Direction (associés et directeurs))"
     assert entry.metadata == {
         "statut": "Direction (associés et directeurs)",
         "liste": ["Direction (associés et directeurs)"],
+        "Direction (associés et directeurs)": "clé paresseuse",
     }
     assert entree_ia["fonction"] == "Chef de service"
 
@@ -657,3 +670,133 @@ def test_arabe_anomalie_emplacement_non_autorise_stockee_en_francais(catalogue_f
     )
     assert anomalie.description.startswith("Une pièce de type « Diplôme » est présente")
     assert "[ar]" not in anomalie.description
+
+
+def test_arabe_consultation_repr_en_francais(catalogue_factice, admin_user, synced):
+    """CA6 : ``log_consultation`` d'un objet sans libellé dédié : ``verbose_name`` en français."""
+    from django.test import RequestFactory
+
+    from apps.audit.services import consultation_repr, log_consultation
+    from apps.recruitment.models import Concours
+
+    concours = Concours.objects.order_by("pk").first()
+    request = RequestFactory().get("/")
+    request.user = admin_user
+    with translation.override("ar"):
+        assert str(Concours._meta.verbose_name) == FAUX["concours"]
+        assert consultation_repr(concours) == f"Concours #{concours.pk}"
+        entry = log_consultation(request, concours, "fiche")
+    entry.refresh_from_db()
+    assert entry.object_repr == f"Concours #{concours.pk}"
+
+
+def _journal_arabe(client, admin_user, synced):
+    """Une consultation de concours (action « Consultation », type « concours ») à exporter."""
+    from django.test import RequestFactory
+
+    from apps.audit.services import log_consultation
+    from apps.recruitment.models import Concours
+
+    request = RequestFactory().get("/")
+    request.user = admin_user
+    log_consultation(request, Concours.objects.order_by("pk").first(), "fiche")
+    client.force_login(admin_user)
+    client.cookies[settings.LANGUAGE_COOKIE_NAME] = "ar"
+
+
+def test_arabe_export_csv_du_journal_en_francais(client, catalogue_factice, admin_user, synced):
+    """Export CSV en flux du journal : action et type d'objet en français, même consommé après
+    la vue, langue arabe active."""
+    _journal_arabe(client, admin_user, synced)
+    response = client.get(reverse("audit:journal_export", args=["csv"]))
+    assert response.status_code == 200
+    with translation.override("ar"):  # flux consommé hors de la vue, en arabe
+        contenu = b"".join(response.streaming_content).decode("utf-8")
+    assert "[ar]" not in contenu
+    assert ";Consultation;concours;" in contenu
+
+
+def test_arabe_export_xlsx_du_journal_en_francais(client, catalogue_factice, admin_user, synced):
+    import io
+
+    from openpyxl import load_workbook
+
+    _journal_arabe(client, admin_user, synced)
+    response = client.get(reverse("audit:journal_export", args=["xlsx"]))
+    assert response.status_code == 200
+    lignes = list(load_workbook(io.BytesIO(response.content)).active.iter_rows(values_only=True))
+    textes = [str(v) for ligne in lignes for v in ligne if v is not None]
+    assert all("[ar]" not in t for t in textes)
+    assert any(ligne[2] == "Consultation" and ligne[3] == "concours" for ligne in lignes[1:])
+
+
+def test_arabe_entrees_ia_notation_et_confidentialite_en_francais(catalogue_factice):
+    """Critères envoyés à l'IA et valeurs interdites du candidat : libellés en français."""
+    from apps.adequation.confidentialite import valeurs_candidat
+    from apps.evaluation.models import Critere
+    from apps.evaluation.notation import criteres_envoyes
+    from apps.recruitment.models import Candidat
+
+    critere = Critere(code="C1", libelle="Critère fictif", sources_attendues=["diplome"])
+    candidat = Candidat(nom_complet="Personne Fictive", sexe=Candidat.Sexe.FEMME)
+    with translation.override("ar"):
+        assert str(Candidat.Sexe.FEMME.label) == FAUX["Femme"]
+        envoyes = criteres_envoyes([critere])
+        valeurs = valeurs_candidat(candidat)
+    assert envoyes[0]["sources_attendues"] == ["Diplôme"]
+    assert valeurs == ["Femme"]
+
+
+_HARNAIS_NODE = r"""
+const fs = require("fs");
+const [catalogue, lot, lang, n] = process.argv.slice(2);
+const handlers = {};
+const compteur = {
+  textContent: "",
+  getAttribute: (k) => (k === "data-repli" ? "candidature(s) sélectionnée(s)" : null),
+};
+const cases = Array.from({ length: 3 }, (_, i) => ({ checked: i < Number(n) }));
+globalThis.window = globalThis;
+globalThis.document = {
+  documentElement: { getAttribute: () => lang },
+  addEventListener: (type, fn) => { handlers[type] = fn; },
+  querySelector: (sel) => (sel === "[data-lot-compteur]" ? compteur : null),
+  querySelectorAll: () => cases,
+};
+if (catalogue) (function () { eval(fs.readFileSync(catalogue, "utf8")); }).call(globalThis);
+eval(fs.readFileSync(lot, "utf8"));
+handlers.DOMContentLoaded();
+process.stdout.write(compteur.textContent);
+"""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node absent")
+@pytest.mark.parametrize(
+    "avec_catalogue, n, attendu",
+    [
+        (True, 0, "0 candidature sélectionnée"),
+        (True, 1, "1 candidature sélectionnée"),
+        (True, 2, "2 candidatures sélectionnées"),
+        (False, 0, "0 candidature(s) sélectionnée(s)"),
+        (False, 2, "2 candidature(s) sélectionnée(s)"),
+    ],
+)
+def test_lot_js_compteur_francais_et_repli(client, db, tmp_path, avec_catalogue, n, attendu):
+    """``lot.js`` exécuté par node : pluriel français (0 au singulier) avec le catalogue, et
+    repli « candidature(s) sélectionnée(s) » sans catalogue."""
+    harnais = tmp_path / "harnais.js"
+    harnais.write_text(_HARNAIS_NODE, encoding="utf-8")
+    catalogue = ""
+    if avec_catalogue:
+        chemin = tmp_path / "catalogue.js"
+        chemin.write_bytes(client.get(reverse("javascript-catalog")).content)
+        catalogue = str(chemin)
+    node = shutil.which("node")
+    sortie = subprocess.run(  # noqa: S603 — arguments produits par le test
+        [node, str(harnais), catalogue, str(JS / "lot.js"), "fr", str(n)],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    assert sortie.stdout == attendu

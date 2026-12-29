@@ -17,7 +17,7 @@ from django.utils.functional import Promise
 from django.utils.text import capfirst
 from django.views.defaults import permission_denied
 
-from apps.langue import langue_de_stockage
+from apps.langue import en_langue_de_stockage, langue_de_stockage
 
 from .models import AuditAction, JournalAudit
 
@@ -65,7 +65,7 @@ def _figer(value):
     if isinstance(value, Promise):
         return str(value)
     if isinstance(value, dict):
-        return {k: _figer(v) for k, v in value.items()}
+        return {_figer(k): _figer(v) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
         return [_figer(v) for v in value]
     return value
@@ -175,6 +175,8 @@ def _consultation_refs(obj: models.Model) -> dict[str, int]:
     return refs
 
 
+# KAN-50 : libellé stocké en français (``verbose_name`` traduisible).
+@en_langue_de_stockage
 def consultation_repr(obj: models.Model) -> str:
     """Libellé sans nom d'un objet consulté (règle 2) : ``Candidature #42``, ``Pièce #7
     (Candidature #42)``, ``Candidat #3``, ``<Type> #<id>``."""

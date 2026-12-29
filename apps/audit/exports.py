@@ -16,6 +16,8 @@ from django.core.serializers.json import DjangoJSONEncoder
 from django.db.models import QuerySet
 from django.utils import timezone
 
+from apps.langue import en_langue_de_stockage
+
 from .models import AuditAction, JournalAudit
 
 FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
@@ -60,6 +62,9 @@ def sanitize(value: str) -> str:
     return neutralize(_clean(value))
 
 
+# KAN-50 : export du journal en français (libellés d'action et de type d'objet), y compris
+# quand le CSV en flux est consommé après la vue.
+@en_langue_de_stockage
 def row_for(entry: JournalAudit) -> list[str]:
     ct = entry.content_type
     metadata = {k: v for k, v in (entry.metadata or {}).items() if k not in METADATA_NON_EXPORTEES}

@@ -14,6 +14,8 @@ import unicodedata
 from collections.abc import Iterable
 from datetime import date
 
+from apps.langue import en_langue_de_stockage
+
 LEXIQUES_VERSION = "6"
 RETRAIT = "[DONNÉE RETIRÉE]"
 
@@ -732,6 +734,8 @@ def retirer_exigences_discriminatoires(texte: str) -> tuple[str, bool]:
     return "".join(morceaux), retire
 
 
+# KAN-50 : comparées à la sortie de l'IA (en français) : libellé du sexe en français.
+@en_langue_de_stockage
 def valeurs_candidat(candidat) -> list[str]:
     """Valeurs propres au candidat interdites en sortie : libellé du sexe, région, date de
     naissance (JJ/MM/AAAA et AAAA-MM-JJ)."""

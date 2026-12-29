@@ -584,6 +584,8 @@ def poste_envoye(poste) -> dict:
     }
 
 
+# KAN-50 : entrée de l'IA toujours en français (libellés de choix compris).
+@en_langue_de_stockage
 def criteres_envoyes(criteres: Sequence[Critere], concours=None) -> list[dict]:
     """Critères envoyés : jamais la pondération ni la note maximale (l'IA ne connaît pas le
     poids des critères) ; nom de l'organisation retiré des textes saisis."""
