@@ -67,13 +67,36 @@ def check_webhook_secrets(app_configs=None, **kwargs) -> list[checks.CheckMessag
         "SITE_WEBHOOK_TOLERANCE_SECONDES",
         "SITE_WEBHOOK_MAX_OCTETS",
         "SITE_WEBHOOK_LIMITE_PAR_MINUTE",
+        "SITE_WEBHOOK_PLAFOND_NON_SIGNEES_PAR_MINUTE",
         "SITE_SYNC_JOURNAL_JOURS",
+        "SITE_SYNC_TIME_LIMIT",
+        "SITE_SYNC_COMPLETE_TIME_LIMIT",
     ):
-        valeur = getattr(settings, nom, None)
-        if isinstance(valeur, bool) or not isinstance(valeur, int) or valeur < 1:
+        if not _entier(getattr(settings, nom, None), minimum=1):
             erreurs.append(
                 checks.Error(
                     f"{nom} doit être un entier strictement positif.", id="site_source.E004"
                 )
             )
+    for nom in ("SITE_SYNC_MARGE_SECONDES", "SITE_WEBHOOK_DELAI_SECONDES"):
+        if not _entier(getattr(settings, nom, None), minimum=0):
+            erreurs.append(
+                checks.Error(f"{nom} doit être un entier positif ou nul.", id="site_source.E004")
+            )
+    tolerance = getattr(settings, "SITE_WEBHOOK_TOLERANCE_SECONDES", None)
+    jours = getattr(settings, "SITE_SYNC_JOURNAL_JOURS", None)
+    if _entier(tolerance, 1) and _entier(jours, 1) and tolerance > jours * 86400:
+        # L'anti-rejeu s'appuie sur les événements conservés : un horodatage encore admis
+        # après la purge de son événement pourrait être rejoué.
+        erreurs.append(
+            checks.Warning(
+                "SITE_WEBHOOK_TOLERANCE_SECONDES dépasse la conservation du journal technique "
+                "(SITE_SYNC_JOURNAL_JOURS) : un événement purgé pourrait être rejoué.",
+                id="site_source.W002",
+            )
+        )
     return erreurs
+
+
+def _entier(valeur, minimum: int) -> bool:
+    return not isinstance(valeur, bool) and isinstance(valeur, int) and valeur >= minimum

@@ -20,6 +20,21 @@
 }
 
 {$DOMAIN} {
+	# Webhooks du site (KAN-28) : corps de 16 Kio au plus (comme SITE_WEBHOOK_MAX_OCTETS) et
+	# lecture du corps bornée à 10 s (un émetteur lent ne garde pas la connexion ouverte). Le
+	# chemin reste joignable depuis Internet : la signature HMAC le protège.
+	# Option (adresse du site fixe et connue) : décommenter pour n'accepter que le site.
+	# @webhook_hors_site {
+	# 	path /integrations/webhooks/*
+	# 	not remote_ip <adresse IP du serveur du site>
+	# }
+	# respond @webhook_hors_site 404
+	@webhook path /integrations/webhooks/*
+	request_body @webhook {
+		max_size 16KiB
+		read_timeout 10s
+	}
+
 	request_body {
 		max_size 10MB
 	}

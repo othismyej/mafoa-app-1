@@ -2,7 +2,7 @@
 
 from django.contrib import admin
 
-from .models import ExecutionSynchronisation, WebhookRecu
+from .models import ExecutionSynchronisation, RefusWebhookAgrege, WebhookRecu
 
 
 class _LectureSeule(admin.ModelAdmin):
@@ -28,3 +28,10 @@ class WebhookRecuAdmin(_LectureSeule):
     list_display = ("recu_le", "statut", "motif", "type_evenement", "secret_utilise")
     list_filter = ("statut", "motif", "type_evenement", "secret_utilise")
     date_hierarchy = "recu_le"
+
+
+@admin.register(RefusWebhookAgrege)
+class RefusWebhookAgregeAdmin(_LectureSeule):
+    list_display = ("minute", "motif", "nombre")
+    list_filter = ("motif",)
+    date_hierarchy = "minute"

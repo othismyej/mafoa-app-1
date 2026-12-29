@@ -52,7 +52,7 @@ synchronisation manuelle.
    (`v1=<hex>`, plusieurs valeurs séparées par des virgules admises) ; signature =
    HMAC-SHA256(secret, `"<timestamp>." + corps brut`).
 3. **Corps strict, identifiants seulement** : `{"event_id": "<uuid>", "type": "<type>",
-   "object_id": "<source_id>"}` ; `object_id` facultatif ; toute autre clé est refusée (400). Types
+   "object_id": "<source_id>"}` ; `object_id` obligatoire sauf pour `ping` ; toute autre clé est refusée (400). Types
    admis : `candidature.created`, `candidature.updated`, `candidature.deleted`, `piece.created`,
    `piece.updated`, `candidat.updated`, `ping` (test de configuration, aucune synchronisation).
    Un retrait (`candidature.deleted`) n'est vu que par la synchronisation complète quotidienne
@@ -74,17 +74,25 @@ synchronisation manuelle.
    ou ses clés évincées sous pression mémoire), la même table sert de journal technique et
    d'indicateur d'état, et le volume est faible (un événement par dépôt).
 8. **Limitation de débit** : `SITE_WEBHOOK_LIMITE_PAR_MINUTE` (120) requêtes par minute et par
-   adresse IP (cache Redis partagé, clé = empreinte de l'adresse). Au-delà : 429, rien n'est
-   écrit en base (le journal technique ne peut pas être inondé).
+   adresse IPv4, ou par **réseau /64** en IPv6 (un hôte IPv6 dispose d'un /64 entier ; cache
+   Redis partagé, clé = empreinte). Au-delà : 429, rien n'est écrit en base.
+   **Avant une signature valide, aucune ligne par requête** : les refus (type de contenu,
+   taille, signature absente, illisible ou invalide) sont comptés dans `RefusWebhookAgrege`,
+   **une ligne par motif et par minute** ; au-delà de `SITE_WEBHOOK_PLAFOND_NON_SIGNEES_PAR_MINUTE`
+   (300) refus par minute toutes adresses confondues, 429 sans aucune écriture (le journal
+   technique ne peut pas être inondé, même depuis de nombreuses adresses). Un webhook
+   correctement signé n'est jamais bloqué par ce plafond. Seuls les webhooks correctement
+   signés ont une ligne `WebhookRecu` (accepté, hors fenêtre, corps invalide, rejeu).
+   Redis indisponible : 500 (le site renvoie plus tard ; le rattrapage couvre l'événement).
 9. **Réponses sans détail** : corps `{"statut": "accepte"}` ou `{"statut": "refuse"}` ; seul le
    code HTTP distingue les cas ; `Cache-Control: no-store`.
 10. **Aucun traitement lourd dans la requête** : un webhook accepté (202) programme, **après
     validation de la transaction**, la tâche `site_source.sync_webhook` avec un délai de
-    regroupement (`SITE_WEBHOOK_DELAI_SECONDES`, 5 s). Une seule tâche est en file à la fois
-    (marque dans le cache) : une rafale de webhooks donne une seule synchronisation. La marque
-    est retirée au démarrage de la tâche : un webhook reçu pendant une synchronisation en
-    programme une nouvelle. Broker indisponible : erreur journalisée, réponse inchangée, le
-    rattrapage couvre l'événement.
+    regroupement (`SITE_WEBHOOK_DELAI_SECONDES`, 5 s). Une seule tâche est en file à la fois :
+    la marque de regroupement est posée dans le rappel `on_commit` (jamais pour une transaction
+    annulée), retirée si la mise en file échoue, et retirée au démarrage de la tâche (un webhook
+    reçu pendant une synchronisation en programme une nouvelle). Broker indisponible : erreur
+    journalisée, réponse inchangée (202), le rattrapage couvre l'événement.
 11. **Synchronisation déclenchée par webhook** : **incrémentale** (`since`, règle 13) via la source
     configurée (`SITE_SOURCE`). Une synchronisation ciblée sur `object_id` n'est pas possible
     sans élargir l'interface `SiteSource` (lecture par identifiant) : hors périmètre ; l'identifiant
@@ -92,8 +100,10 @@ synchronisation manuelle.
 12. **Rattrapage** : tâche Celery Beat `site_source.rattrapage` toutes les 15 min (minutes 4, 19, 34,
     49), incrémentale ; tâche `site_source.sync_complete_quotidienne` chaque jour à 03 h 41
     (après la purge de 02 h 47), **complète** (marques d'absence et retraits).
-13. **`since`** = début de la dernière synchronisation automatique **réussie** (tout déclencheur)
-    moins `SITE_SYNC_MARGE_SECONDES` (300 s). Aucune réussite encore : synchronisation complète.
+13. **`since`** = début de la dernière synchronisation automatique **réussie de la source
+    courante** (`SITE_SOURCE`, tout déclencheur) moins `SITE_SYNC_MARGE_SECONDES` (300 s).
+    Aucune réussite encore pour cette source (premier passage ou changement de source) :
+    synchronisation complète.
 14. **Verrou** : chaque exécution prend **sans attendre** le verrou commun KAN-22
     (`pg_try_advisory_xact_lock`, même clé que la purge et le droit de suppression). Occupé :
     exécution « ignorée » ; nouvel essai 30 s plus tard pour un webhook (10 fois au plus), 10 min
@@ -106,15 +116,28 @@ synchronisation manuelle.
     `since`, statut (`en_cours`, `reussie`, `echec`, `ignoree`), code d'erreur
     (`verrou_occupe`, `source_indisponible`, `erreur_synchronisation`, `interrompue` ou nom de la
     classe d'exception — jamais le texte), compteurs créés / mis à jour par type d'objet. Une
-    exécution restée « en cours » plus de deux fois `CELERY_TASK_TIME_LIMIT` passe en échec
-    `interrompue`. Conservation : `SITE_SYNC_JOURNAL_JOURS` (30 j, purge à chaque rattrapage ;
+    exécution restée « en cours » plus de deux fois la durée maximale de sa tâche passe en échec
+    `interrompue`. Durées propres aux tâches de synchronisation : `SITE_SYNC_TIME_LIMIT`
+    (15 min, webhook et rattrapage) et `SITE_SYNC_COMPLETE_TIME_LIMIT` (2 h, complète
+    quotidienne), arrêt doux 60 s avant (échec `delai_depasse`). Conservation : `SITE_SYNC_JOURNAL_JOURS` (30 j, purge à chaque rattrapage ;
     la dernière réussite est toujours gardée).
 17. **État** : commande `manage.py etat_synchronisation` (dernières réussites par mode, dernière
-    exécution, dernier webhook accepté, refus par motif et erreurs récentes) et administration
-    Django en lecture seule (« Synchronisations automatiques », « Webhooks reçus »).
+    exécution, dernier webhook accepté, refus par motif et erreurs récentes, avertissement à
+    partir de deux exécutions `interrompue` sur la période) et administration Django en lecture
+    seule (« Synchronisations automatiques », « Webhooks reçus », « Refus de webhooks »).
 18. **Secrets** : facultatifs (aucune valeur obligatoire en production) ; s'ils sont renseignés,
     32 octets minimum (contrôle `site_source.E002`) ; secret précédent sans secret courant refusé
-    (`E003`) ; identiques : avertissement (`W001`).
+    (`E003`) ; identiques : avertissement (`W001`). Réglages numériques : entiers strictement
+    positifs, sauf `SITE_SYNC_MARGE_SECONDES` et `SITE_WEBHOOK_DELAI_SECONDES` (≥ 0) (`E004`) ;
+    fenêtre d'horodatage plus longue que la conservation du journal : avertissement (`W002`,
+    un événement purgé pourrait être rejoué).
+19. **Audit des synchronisations automatiques** : une synchronisation automatique
+    **incrémentale sans aucun changement** (aucun objet créé, aucun candidat, candidature ni
+    pièce lu depuis `since`, aucun refus, aucune marque, aucune exclusion, rien mis en file)
+    n'écrit **pas** d'entrée `sync` au journal d'audit ; elle reste tracée dans
+    `ExecutionSynchronisation` (`compteurs.audit = false`). Les synchronisations manuelles,
+    les complètes (dont la quotidienne) et toute synchronisation qui change quelque chose sont
+    toujours journalisées.
 
 ## Critères d'acceptation
 
@@ -136,7 +159,9 @@ synchronisation manuelle.
 - **CA9** — Corps non conforme (clé hors contrat comme `email` ou `nom`, type inconnu, `event_id`
   non UUID, `object_id` mal formé, JSON invalide) : 400, aucune tâche ; `ping` accepté sans
   synchronisation.
-- **CA10** — Au-delà de la limite par minute et par adresse : 429 et rien n'est écrit en base.
+- **CA10** — Au-delà de la limite par minute et par adresse (réseau /64 en IPv6) : 429 et rien
+  n'est écrit en base. Avant signature valide, aucune ligne par requête (compteur par motif et
+  par minute) ; au-delà du plafond global, 429 sans écriture, un webhook signé passant toujours.
 - **CA11** — Plusieurs webhooks rapprochés : une seule synchronisation programmée ; une fois la
   tâche démarrée, un nouveau webhook en programme une autre.
 - **CA12** — Aucune donnée personnelle journalisée : ni l'identifiant d'objet, ni une valeur
@@ -162,6 +187,11 @@ synchronisation manuelle.
   dans l'administration.
 - **CA22** — Contrôles système des secrets (E002, E003, W001) ; les réglages de production se
   chargent sans secret de webhook.
+- **CA23** — Relecture conformité : changement de source = synchronisation complète ; seul le
+  chemin exact du webhook est public (test qui échoue si une route apparaît sous
+  `/integrations/webhooks/`) ; durées maximales propres aux tâches ; marque de regroupement
+  posée dans `on_commit` et retirée si la mise en file échoue ; `object_id` obligatoire sauf
+  `ping` ; pas d'audit pour une synchronisation automatique sans changement.
 
 ## Cas limites et erreurs
 
@@ -179,7 +209,8 @@ synchronisation manuelle.
 
 - **Journal d'audit** : chaque synchronisation garde son entrée `sync` (compteurs et identifiants
   du site sous les clés déjà inventoriées), complétée par `mode` et `declencheur` (valeurs fixes,
-  non personnelles). La réception d'un webhook n'est **pas** inscrite au journal d'audit : ce n'est
+  non personnelles), sauf une synchronisation automatique incrémentale sans aucun changement
+  (règle 19). La réception d'un webhook n'est **pas** inscrite au journal d'audit : ce n'est
   ni une action d'un utilisateur ni une consultation de dossier, et le journal d'audit est en ajout
   seul et jamais supprimé (des refus en rafale l'encombreraient définitivement). Elle va au
   **journal technique** `WebhookRecu` (purgé après 30 j) et au journal applicatif
@@ -189,8 +220,10 @@ synchronisation manuelle.
   conservé ni journalisé ; l'adresse IP n'est pas conservée (seule son empreinte sert de clé de
   débit, une minute) ; les erreurs sont des codes, jamais des messages. Aucune nouvelle clé n'est
   ajoutée aux métadonnées d'audit qui relèverait de l'inventaire.
-- **IA** : non utilisée par cette story. Une synchronisation automatique met en file, comme une
-  synchronisation manuelle, la lecture IA des pièces nouvelles (KAN-41, `AI_LECTURE_APRES_SYNC`).
+- **IA** : non utilisée par cette story. Mais une synchronisation automatique met en file, comme
+  une synchronisation manuelle, la lecture IA des pièces nouvelles (KAN-41) : des pièces partent
+  vers l'API Claude sans action humaine dès que la clé est renseignée. Désactivable par
+  `AI_LECTURE_APRES_SYNC=false` (voir `docs/deploiement.md`, Supervision).
 - **Biais** : sans objet.
 - **Base du site** : jamais écrite (la synchronisation lit la source ; le webhook ne lit rien).
 

@@ -228,12 +228,15 @@ Dans **`.env.db`** (profil `db` seulement) : `POSTGRES_DB` (`mafoa`), `POSTGRES_
 | Variable | Oblig. | Défaut | Rôle |
 |---|---|---|---|
 | `SITE_SYNC_RATTRAPAGE` | non | `true` (`false` si `SITE_SOURCE=fixture`) | Rattrapage incrémental toutes les 15 min et synchronisation complète quotidienne (Celery Beat) |
-| `SITE_SYNC_MARGE_SECONDES` | non | `300` | Recouvrement du rattrapage (`since` = début de la dernière réussite moins cette marge) |
+| `SITE_SYNC_MARGE_SECONDES` | non | `300` | Recouvrement du rattrapage (`since` = début de la dernière réussite **de la source courante** moins cette marge ; changement de `SITE_SOURCE` = synchronisation complète) |
+| `SITE_SYNC_TIME_LIMIT` | non | `900` (15 min) | Durée maximale d'une synchronisation incrémentale (webhook, rattrapage) ; arrêt doux 60 s avant |
+| `SITE_SYNC_COMPLETE_TIME_LIMIT` | non | `7200` (2 h) | Durée maximale de la synchronisation complète quotidienne ; arrêt doux 60 s avant |
 | `SITE_WEBHOOK_SECRET` | non | vide = webhooks désactivés (404) | Secret HMAC-SHA256 partagé avec le site, 32 octets minimum (`python -c "import secrets; print(secrets.token_urlsafe(48))"`) |
 | `SITE_WEBHOOK_SECRET_PRECEDENT` | non | vide | Ancien secret, accepté pendant une rotation |
 | `SITE_WEBHOOK_TOLERANCE_SECONDES` | non | `300` | Fenêtre d'horodatage (±) |
 | `SITE_WEBHOOK_MAX_OCTETS` | non | `16384` | Taille maximale du corps |
-| `SITE_WEBHOOK_LIMITE_PAR_MINUTE` | non | `120` | Requêtes admises par minute et par adresse IP |
+| `SITE_WEBHOOK_LIMITE_PAR_MINUTE` | non | `120` | Requêtes admises par minute et par adresse IP (réseau /64 en IPv6) |
+| `SITE_WEBHOOK_PLAFOND_NON_SIGNEES_PAR_MINUTE` | non | `300` | Requêtes refusées avant signature valide, toutes adresses, par minute ; au-delà : 429 sans écriture |
 | `SITE_WEBHOOK_DELAI_SECONDES` | non | `5` | Regroupement des webhooks avant synchronisation |
 | `SITE_SYNC_JOURNAL_JOURS` | non | `30` | Conservation du journal technique (webhooks reçus, synchronisations) |
 
@@ -481,17 +484,37 @@ Toujours dans une base **vide** (jamais par-dessus la base en service) :
   pourra ajouter dans le Caddyfile un `@sante path /sante/` + `remote_ip` et refuser le reste.
 - **Synchronisation du site (KAN-28)** : `./deploy/compose.sh exec web python manage.py
   etat_synchronisation` (dernières synchronisations réussies, dernier webhook accepté, refus
-  par motif, erreurs des dernières 24 h) ; même information en lecture seule dans
-  l'administration (« Synchronisations automatiques », « Webhooks reçus »).
+  par motif, erreurs des dernières 24 h, avertissement si plusieurs synchronisations ont été
+  **interrompues** : worker arrêté ou durée dépassée, voir `SITE_SYNC_TIME_LIMIT` et
+  `SITE_SYNC_COMPLETE_TIME_LIMIT`) ; même information en lecture seule dans l'administration
+  (« Synchronisations automatiques », « Webhooks reçus », « Refus de webhooks »). Une
+  synchronisation automatique incrémentale **sans aucun changement** n'écrit pas d'entrée
+  `sync` au journal d'audit (elle reste dans « Synchronisations automatiques ») ; les
+  synchronisations manuelles et complètes, et toute synchronisation qui change quelque chose,
+  y sont toujours.
+- **Lecture IA automatique après synchronisation** : chaque synchronisation, **y compris les
+  synchronisations automatiques** (rattrapage toutes les 15 min, complète quotidienne,
+  webhooks), met en file la lecture IA des pièces nouvelles ou modifiées (KAN-41). Une fois
+  `ANTHROPIC_API_KEY` renseignée, des pièces partent donc vers l'API Claude sans action
+  humaine. Pour l'empêcher : `AI_LECTURE_APRES_SYNC=false` (la lecture se lance alors à la
+  main depuis la fiche ou en lot) ; ou `SITE_SYNC_RATTRAPAGE=false` et aucun
+  `SITE_WEBHOOK_SECRET` pour arrêter les synchronisations automatiques elles-mêmes.
 - **Webhooks du site (KAN-28)** : `/integrations/webhooks/site/` doit rester **joignable depuis
-  le serveur du site** : aucune restriction dans Caddy (le Caddyfile actuel n'en pose aucune),
-  aucune authentification par session ; la signature HMAC, l'horodatage, l'anti-rejeu, la
-  taille maximale (16 Kio, sous la limite Caddy de 10 Mo) et la limitation de débit protègent
-  l'endpoint. Il répond 404 tant que `SITE_WEBHOOK_SECRET` est vide. Le site doit appeler
-  l'URL en `https://` (la redirection HTTPS transformerait le POST en GET). Si le site a une
-  adresse fixe, on pourra ajouter dans le Caddyfile un `@webhook path /integrations/webhooks/*`
-  + `not remote_ip <adresse du site>` → `respond 404`. Contrat à transmettre au développeur du
-  site : `docs/site/webhooks-a-ajouter.md`.
+  le serveur du site**, sans authentification par session (seul ce chemin exact est public).
+  Dans `deploy/Caddyfile`, les chemins `/integrations/webhooks/*` ont un corps limité à
+  16 Kio (`request_body` `max_size 16KiB`, comme `SITE_WEBHOOK_MAX_OCTETS`) et une lecture du
+  corps bornée à 10 s (`read_timeout 10s`) ; aucune restriction d'adresse par défaut. Côté
+  Django : signature HMAC, horodatage, anti-rejeu, limitation par adresse (réseau /64 en IPv6)
+  et plafond global des requêtes non signées (au-delà : 429, rien n'est écrit en base). Il
+  répond 404 tant que `SITE_WEBHOOK_SECRET` est vide, et 500 si Redis est indisponible (le
+  site renvoie plus tard ; le rattrapage couvre l'événement). Le site doit appeler l'URL en
+  `https://` (la redirection HTTPS transformerait le POST en GET).
+  **Option, liste blanche IP du site** : si le serveur du site a une adresse fixe et connue,
+  décommenter dans `deploy/Caddyfile` le bloc `@webhook_hors_site` (`path
+  /integrations/webhooks/*` + `not remote_ip <adresse du site>` → `respond 404`). À éviter
+  si l'adresse du site peut changer (les webhooks seraient perdus en silence ; le rattrapage
+  continuerait). Contrat à transmettre au développeur du site :
+  `docs/site/webhooks-a-ajouter.md`.
 - **Conteneurs** : `./deploy/compose.sh ps` (sondes intégrées : web via `/sante/`, worker via
   `celery inspect ping`, Redis, PostgreSQL, Caddy). `restart: unless-stopped` relance un
   service arrêté.

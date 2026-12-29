@@ -40,7 +40,7 @@ X-Mafoa-Signature: v1=5f0c…(64 caractères hexadécimaux)
 | `X-Mafoa-Signature` | `v1=<hex>` ; plusieurs valeurs séparées par des virgules admises (rotation) |
 | `event_id` | UUID **généré une fois par événement** et **réutilisé à chaque nouvelle tentative** (anti-rejeu : un même `event_id` n'est traité qu'une fois, les renvois reçoivent 200) |
 | `type` | un des types ci-dessous (sinon 400) |
-| `object_id` | identifiant de l'objet, au format ci-dessous ; facultatif pour `ping` |
+| `object_id` | identifiant de l'objet, au format ci-dessous ; **obligatoire** pour tout type sauf `ping` (sinon 400) |
 
 ### Types d'événements et identifiants
 
@@ -49,7 +49,9 @@ X-Mafoa-Signature: v1=5f0c…(64 caractères hexadécimaux)
 | `ConcourApplication` créée | `candidature.created` | `CA-<uuid de la candidature>` |
 | `ConcourApplication` modifiée (snapshot, documents) | `candidature.updated` | `CA-<uuid>` |
 | `ConcourApplication` supprimée | `candidature.deleted` | `CA-<uuid>` |
-| `JobApplication` créée / supprimée | `candidature.created` / `candidature.deleted` | `JA-<id>` |
+| `JobApplication` créée | `candidature.created` | `JA-<id>` |
+| `JobApplication` modifiée | `candidature.updated` | `JA-<id>` |
+| `JobApplication` supprimée | `candidature.deleted` | `JA-<id>` |
 | `CandidateProfile` modifié (dont CV remplacé) | `candidat.updated` | `U-<id du compte>` (`user_id`, pas l'id du profil) |
 | Test de configuration | `ping` | — |
 

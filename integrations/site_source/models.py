@@ -2,8 +2,10 @@
 
 Deux tables, sans aucune donnée personnelle :
 
-- ``WebhookRecu`` : chaque webhook reçu (accepté ou refusé, avec le motif). Sert aussi à
-  l'anti-rejeu : un identifiant d'événement accepté est unique (contrainte en base).
+- ``WebhookRecu`` : chaque webhook **correctement signé** (accepté, ou refusé après la
+  signature : horodatage hors fenêtre, corps invalide, rejeu). Sert aussi à l'anti-rejeu : un
+  identifiant d'événement accepté est unique (contrainte en base).
+- ``RefusWebhookAgrege`` : refus antérieurs à la signature, comptés par motif et par minute.
 - ``ExecutionSynchronisation`` : chaque synchronisation automatique (webhook, rattrapage,
   quotidienne), son mode, son statut et ses compteurs ; ``since`` du rattrapage suivant.
 
@@ -61,6 +63,27 @@ class WebhookRecu(models.Model):
 
     def __str__(self) -> str:
         return f"{self.recu_le:%Y-%m-%d %H:%M:%S} {self.statut} {self.motif or self.type_evenement}"
+
+
+class RefusWebhookAgrege(models.Model):
+    """Refus **avant** une signature valide (type de contenu, taille, signature absente,
+    illisible ou invalide), comptés par motif et par minute : une seule ligne par couple, pour
+    que des requêtes anonymes ne puissent pas remplir la base (KAN-28)."""
+
+    minute = models.DateTimeField("minute", db_index=True)
+    motif = models.CharField("motif", max_length=30, choices=WebhookRecu.Motif.choices)
+    nombre = models.PositiveIntegerField("nombre", default=0)
+
+    class Meta:
+        verbose_name = "refus de webhook (agrégé par minute)"
+        verbose_name_plural = "refus de webhooks (agrégés par minute)"
+        ordering = ["-minute", "motif"]
+        constraints = [
+            models.UniqueConstraint(fields=["minute", "motif"], name="webhook_refus_minute_motif")
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.minute:%Y-%m-%d %H:%M} {self.motif} × {self.nombre}"
 
 
 class ExecutionSynchronisation(models.Model):

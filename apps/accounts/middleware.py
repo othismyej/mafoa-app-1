@@ -14,15 +14,11 @@ from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils.cache import add_never_cache_headers, patch_cache_control
 
-# ``/integrations/webhooks/`` (KAN-28) : appelé par le serveur du site, sans session ;
-# authentifié par signature HMAC (``integrations.site_source.webhooks``).
-PUBLIC_PREFIXES = (
-    "/accounts/",
-    "/invitation/",
-    "/i18n/",
-    "/admin/login/",
-    "/integrations/webhooks/",
-)
+PUBLIC_PREFIXES = ("/accounts/", "/invitation/", "/i18n/", "/admin/login/")
+# Chemins exacts publics (KAN-28) : webhook appelé par le serveur du site, sans session,
+# authentifié par signature HMAC (``integrations.site_source.webhooks``). Chemin exact et non
+# préfixe : toute autre route ajoutée sous ``/integrations/`` exige une session.
+PUBLIC_PATHS = frozenset({"/integrations/webhooks/site/"})
 
 
 def _static_prefix() -> str:
@@ -38,6 +34,7 @@ class LoginRequiredMiddleware:
         if (
             not request.user.is_authenticated
             and not path.startswith(PUBLIC_PREFIXES)
+            and path not in PUBLIC_PATHS
             and not path.startswith(_static_prefix())
         ):
             return redirect_to_login(request.get_full_path(), reverse(settings.LOGIN_URL))

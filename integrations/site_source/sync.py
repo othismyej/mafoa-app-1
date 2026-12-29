@@ -158,10 +158,47 @@ class SyncReport:
     #: Identifiants bruts refusés (jamais journalisés : un identifiant invalide peut contenir
     #: n'importe quoi), pour écarter les objets qui en dépendent.
     refuses_bruts: set = field(default_factory=set, repr=False)
+    #: KAN-28 : faux si l'entrée d'audit ``sync`` n'a pas été écrite (synchronisation
+    #: automatique incrémentale sans aucun changement, voir ``sans_changement``).
+    audit_ecrit: bool = True
 
     def count(self, model: str, created: bool) -> None:
         bucket = self.created if created else self.updated
         bucket[model] = bucket.get(model, 0) + 1
+
+    def sans_changement(self) -> bool:
+        """Vrai si une synchronisation **incrémentale** n'a rien apporté : aucun objet créé,
+        aucun candidat, candidature ni pièce lu depuis ``since``, aucun refus, aucune marque,
+        aucune exclusion, rien mis en file. Organisations, concours, postes, offres,
+        référentiels et publications sont relus en entier à chaque passage : leurs mises à
+        jour ne comptent pas comme un changement (seules leurs créations et retraits)."""
+        if any(self.created.values()):
+            return False
+        if any(self.updated.get(m, 0) for m in ("Candidat", "Candidature", "Piece")):
+            return False
+        listes = (
+            self.refusees,
+            self.conflits_type,
+            self.souhaits_ignores,
+            self.pieces_ignorees,
+            self.pieces_nouvelles_ou_modifiees,
+            self.empreintes_differentes,
+            self.pieces_trop_volumineuses,
+            self.objets_refuses,
+            self.cv_remplaces_detail,
+            self.dossiers_modifies_source,
+            self.eligibilite_relancee,
+            self.absences_detail,
+        )
+        if any(listes) or self.cv_remplaces or self.pieces_anciennes_retirees:
+            return False
+        if self.lecture_ia_en_file or self.forcer_disparitions:
+            return False
+        if self.referentiels["crees"] or self.referentiels["desactives"]:
+            return False
+        if self.publications["retirees"]:
+            return False
+        return not any(self.spontanees.values()) and not any(self.exclusions.values())
 
     def audit_metadata(self) -> dict:
         """Compteurs et identifiants seulement : aucun nom, email, téléphone ni CIN."""
@@ -628,6 +665,12 @@ def sync_from_source(
     report.lecture_ia_en_file = len(rapport_lecture.en_file) if rapport_lecture else 0
 
     _programmer_detection(source, report, [c.pk for c in candidatures.values()], actor)
+    if declencheur and since is not None and report.sans_changement():
+        # KAN-28 : rattrapage ou webhook sans aucun changement, toutes les 15 min au moins :
+        # pas d'entrée d'audit (l'exécution reste tracée dans ExecutionSynchronisation).
+        # Synchronisations manuelles et complètes : toujours journalisées.
+        report.audit_ecrit = False
+        return report
     log(
         AuditAction.SYNC,
         actor=actor,

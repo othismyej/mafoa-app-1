@@ -12,13 +12,15 @@ from __future__ import annotations
 import logging
 from datetime import datetime, timedelta
 
+from celery.exceptions import SoftTimeLimitExceeded
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from apps.conformite.verrous import essayer_verrouiller_sync_suppression
 
-from .models import ExecutionSynchronisation, WebhookRecu
+from .models import ExecutionSynchronisation, RefusWebhookAgrege, WebhookRecu
 
 logger = logging.getLogger("mafoa.site_source.synchronisation")
 
@@ -28,36 +30,56 @@ VERROU_OCCUPE = "verrou_occupe"
 SOURCE_INDISPONIBLE = "source_indisponible"
 ERREUR_SYNCHRONISATION = "erreur_synchronisation"
 INTERROMPUE = "interrompue"
+DELAI_DEPASSE = "delai_depasse"
 
 
 class _VerrouOccupe(Exception):
     pass
 
 
-def derniere_reussie() -> ExecutionSynchronisation | None:
-    return Exe.objects.filter(statut=Exe.Statut.REUSSIE).order_by("-debut", "-id").first()
+def _source(source_name: str | None) -> str:
+    return (source_name or settings.SITE_SOURCE)[:20]
 
 
-def calculer_depuis() -> datetime | None:
+def derniere_reussie(source_name: str | None = None) -> ExecutionSynchronisation | None:
+    """Dernière synchronisation automatique réussie **de la source courante** (une réussite
+    d'une autre source ne dit rien des objets de celle-ci)."""
+    return (
+        Exe.objects.filter(statut=Exe.Statut.REUSSIE, source=_source(source_name))
+        .order_by("-debut", "-id")
+        .first()
+    )
+
+
+def calculer_depuis(source_name: str | None = None) -> datetime | None:
     """``since`` d'une synchronisation incrémentale : début de la dernière synchronisation
-    automatique réussie, moins ``SITE_SYNC_MARGE_SECONDES``. ``None`` (aucune) : complète."""
-    derniere = derniere_reussie()
+    automatique réussie de la source, moins ``SITE_SYNC_MARGE_SECONDES``. ``None`` (aucune,
+    ou changement de source) : complète."""
+    derniere = derniere_reussie(source_name)
     if derniere is None:
         return None
     return derniere.debut - timedelta(seconds=settings.SITE_SYNC_MARGE_SECONDES)
 
 
 def marquer_interrompues() -> int:
-    """Exécutions restées « en cours » au-delà de deux fois la durée maximale d'une tâche
-    (worker arrêté) : passées en échec ``interrompue``."""
-    limite = timezone.now() - timedelta(seconds=2 * settings.CELERY_TASK_TIME_LIMIT)
-    return Exe.objects.filter(statut=Exe.Statut.EN_COURS, debut__lt=limite).update(
-        statut=Exe.Statut.ECHEC, erreur=INTERROMPUE, fin=timezone.now()
-    )
+    """Exécutions restées « en cours » au-delà de deux fois la durée maximale de leur tâche
+    (``SITE_SYNC_TIME_LIMIT``, ``SITE_SYNC_COMPLETE_TIME_LIMIT`` ; tâche tuée, worker arrêté) :
+    passées en échec ``interrompue``."""
+    now = timezone.now()
+    incr = now - timedelta(seconds=2 * settings.SITE_SYNC_TIME_LIMIT)
+    comp = now - timedelta(seconds=2 * settings.SITE_SYNC_COMPLETE_TIME_LIMIT)
+    return Exe.objects.filter(
+        Q(mode=Exe.Mode.INCREMENTALE, debut__lt=incr) | Q(mode=Exe.Mode.COMPLETE, debut__lt=comp),
+        statut=Exe.Statut.EN_COURS,
+    ).update(statut=Exe.Statut.ECHEC, erreur=INTERROMPUE, fin=now)
 
 
 def _compteurs(report) -> dict:
-    return {"crees": dict(report.created), "mis_a_jour": dict(report.updated)}
+    return {
+        "crees": dict(report.created),
+        "mis_a_jour": dict(report.updated),
+        "audit": report.audit_ecrit,
+    }
 
 
 def executer_synchronisation(
@@ -71,11 +93,11 @@ def executer_synchronisation(
     from .sync import SyncError, sync_from_source
 
     marquer_interrompues()
-    depuis = None if complete else calculer_depuis()
+    depuis = None if complete else calculer_depuis(source_name)
     exe = Exe.objects.create(
         declencheur=declencheur,
         mode=Exe.Mode.COMPLETE if depuis is None else Exe.Mode.INCREMENTALE,
-        source=(source_name or settings.SITE_SOURCE)[:20],
+        source=_source(source_name),
         debut=timezone.now(),
         depuis=depuis,
         statut=Exe.Statut.EN_COURS,
@@ -92,6 +114,8 @@ def executer_synchronisation(
         exe.statut, exe.erreur = Exe.Statut.ECHEC, SOURCE_INDISPONIBLE
     except SyncError:
         exe.statut, exe.erreur = Exe.Statut.ECHEC, ERREUR_SYNCHRONISATION
+    except SoftTimeLimitExceeded:
+        exe.statut, exe.erreur = Exe.Statut.ECHEC, DELAI_DEPASSE
     except Exception as exc:  # tracé, jamais propagé : le rattrapage suivant réessaiera
         exe.statut, exe.erreur = Exe.Statut.ECHEC, type(exc).__name__[:80]
     else:
@@ -113,14 +137,16 @@ def executer_synchronisation(
 
 
 def purger_journal_technique() -> dict[str, int]:
-    """Supprime les webhooks reçus et les exécutions plus anciens que
+    """Supprime les webhooks reçus, les refus agrégés et les exécutions plus anciens que
     ``SITE_SYNC_JOURNAL_JOURS`` (journal technique, sans donnée personnelle). La dernière
-    exécution réussie est toujours gardée (``since`` du rattrapage suivant)."""
+    exécution réussie de chaque source est toujours gardée (``since`` du rattrapage suivant)."""
     limite = timezone.now() - timedelta(days=settings.SITE_SYNC_JOURNAL_JOURS)
     webhooks, _ = WebhookRecu.objects.filter(recu_le__lt=limite).delete()
+    refus, _ = RefusWebhookAgrege.objects.filter(minute__lt=limite).delete()
     anciennes = Exe.objects.filter(debut__lt=limite).exclude(statut=Exe.Statut.EN_COURS)
-    garder = derniere_reussie()
-    if garder is not None:
-        anciennes = anciennes.exclude(pk=garder.pk)
+    for source in Exe.objects.values_list("source", flat=True).distinct():
+        garder = derniere_reussie(source)
+        if garder is not None:
+            anciennes = anciennes.exclude(pk=garder.pk)
     executions, _ = anciennes.delete()
-    return {"webhooks": webhooks, "executions": executions}
+    return {"webhooks": webhooks, "refus_agreges": refus, "executions": executions}

@@ -34,7 +34,14 @@ def sync_site_task(source_name: str | None = None) -> dict:
     return {"created": report.created, "updated": report.updated}
 
 
-@shared_task(name="site_source.sync_webhook", bind=True, max_retries=WEBHOOK_REESSAIS)
+def _limites(complete: bool = False) -> dict:
+    """Durées maximales propres aux synchronisations (au lieu de ``CELERY_TASK_TIME_LIMIT``) :
+    arrêt doux 60 s avant la limite dure (échec tracé ``delai_depasse``)."""
+    limite = settings.SITE_SYNC_COMPLETE_TIME_LIMIT if complete else settings.SITE_SYNC_TIME_LIMIT
+    return {"time_limit": limite, "soft_time_limit": max(1, limite - 60)}
+
+
+@shared_task(name="site_source.sync_webhook", bind=True, max_retries=WEBHOOK_REESSAIS, **_limites())
 def sync_webhook_task(self) -> dict:
     """Synchronisation incrémentale après un ou plusieurs webhooks acceptés.
 
@@ -48,7 +55,7 @@ def sync_webhook_task(self) -> dict:
     return _resultat(exe)
 
 
-@shared_task(name="site_source.rattrapage")
+@shared_task(name="site_source.rattrapage", **_limites())
 def rattrapage_task() -> dict:
     """Rattrapage incrémental (Celery Beat, toutes les 15 min) ; purge du journal technique.
 
@@ -61,7 +68,10 @@ def rattrapage_task() -> dict:
 
 
 @shared_task(
-    name="site_source.sync_complete_quotidienne", bind=True, max_retries=QUOTIDIENNE_REESSAIS
+    name="site_source.sync_complete_quotidienne",
+    bind=True,
+    max_retries=QUOTIDIENNE_REESSAIS,
+    **_limites(complete=True),
 )
 def sync_complete_quotidienne_task(self) -> dict:
     """Synchronisation complète quotidienne (retraits, KAN-46 règles 65 à 71). Verrou occupé

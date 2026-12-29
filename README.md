@@ -257,10 +257,15 @@ téléphones `0600…`, CIN `ZZ…`. Elles contiennent volontairement des cas pi
   avec `SITE_SOURCE=fixture`** (développement).
 - **Webhooks** : `POST /integrations/webhooks/site/`, signé HMAC-SHA256 (`SITE_WEBHOOK_SECRET`,
   rotation avec `SITE_WEBHOOK_SECRET_PRECEDENT`), horodatage ± 5 min, anti-rejeu en base,
-  16 Kio au plus, `application/json`, limitation de débit. Corps limité aux identifiants (aucune
+  16 Kio au plus, `application/json`, limitation de débit (réseau /64 en IPv6) et plafond
+  global des requêtes non signées (aucune ligne en base par requête non signée). Corps limité aux identifiants (aucune
   donnée personnelle). Désactivé (404) tant qu'aucun secret n'est configuré. Un webhook accepté
   programme une synchronisation incrémentale regroupée (aucun traitement dans la requête).
   Contrat pour le développeur du site : `docs/site/webhooks-a-ajouter.md`.
+- **Audit** : une synchronisation automatique incrémentale sans aucun changement n'écrit pas
+  d'entrée `sync` (elle reste dans le journal technique). Chaque synchronisation automatique
+  lance la lecture IA des pièces nouvelles (KAN-41) : `AI_LECTURE_APRES_SYNC=false` pour
+  l'éviter.
 - **État** : `python manage.py etat_synchronisation` (dernières synchronisations, dernier webhook,
   refus et erreurs récents) ; journal technique en lecture seule dans l'administration.
 

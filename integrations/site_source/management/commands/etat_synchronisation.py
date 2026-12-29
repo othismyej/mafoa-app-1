@@ -5,10 +5,18 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.core.management.base import BaseCommand
-from django.db.models import Count
+from django.db.models import Count, Sum
 from django.utils import timezone
 
-from integrations.site_source.models import ExecutionSynchronisation, WebhookRecu
+from integrations.site_source.models import (
+    ExecutionSynchronisation,
+    RefusWebhookAgrege,
+    WebhookRecu,
+)
+from integrations.site_source.rattrapage import INTERROMPUE
+
+#: À partir de ce nombre d'exécutions interrompues sur la période, un avertissement est affiché.
+SEUIL_INTERRUPTIONS = 2
 
 Exe = ExecutionSynchronisation
 
@@ -58,15 +66,23 @@ class Command(BaseCommand):
             "Dernier webhook accepté : "
             + (f"{_date(recu.recu_le)} ({recu.type_evenement})" if recu else "jamais")
         )
-        refus = (
+        refus: dict[str, int] = {}
+        for r in (
             WebhookRecu.objects.filter(statut=WebhookRecu.Statut.REFUSE, recu_le__gte=depuis)
             .values("motif")
             .annotate(n=Count("id"))
-            .order_by("motif")
-        )
+        ):
+            refus[r["motif"]] = refus.get(r["motif"], 0) + r["n"]
+        # Refus antérieurs à la signature : comptés par minute (aucune ligne par requête).
+        for r in (
+            RefusWebhookAgrege.objects.filter(minute__gte=depuis)
+            .values("motif")
+            .annotate(n=Sum("nombre"))
+        ):
+            refus[r["motif"]] = refus.get(r["motif"], 0) + r["n"]
         w(
             f"Webhooks refusés ({options['heures']} h) : "
-            + (", ".join(f"{r['motif']} : {r['n']}" for r in refus) or "aucun")
+            + (", ".join(f"{m} : {n}" for m, n in sorted(refus.items())) or "aucun")
         )
 
         erreurs = Exe.objects.filter(statut=Exe.Statut.ECHEC, debut__gte=depuis)[:5]
@@ -74,3 +90,15 @@ class Command(BaseCommand):
         for exe in erreurs:
             line = f"  {_date(exe.debut)} — {exe.get_declencheur_display()} : {exe.erreur}"
             self.stdout.write(self.style.WARNING(line))
+        interrompues = Exe.objects.filter(
+            statut=Exe.Statut.ECHEC, erreur=INTERROMPUE, debut__gte=depuis
+        ).count()
+        if interrompues >= SEUIL_INTERRUPTIONS:
+            self.stdout.write(
+                self.style.ERROR(
+                    f"ATTENTION : {interrompues} synchronisations interrompues "
+                    f"({options['heures']} h) — tâche tuée ou worker arrêté. Vérifier le worker "
+                    "et, si la synchronisation est simplement longue, augmenter "
+                    "SITE_SYNC_TIME_LIMIT ou SITE_SYNC_COMPLETE_TIME_LIMIT."
+                )
+            )

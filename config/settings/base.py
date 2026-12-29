@@ -275,17 +275,27 @@ SITE_SYNC_RATTRAPAGE = (
 # Recouvrement du rattrapage (secondes) : ``since`` = début de la dernière synchronisation
 # réussie moins cette marge (horloges, transactions du site encore ouvertes).
 SITE_SYNC_MARGE_SECONDES = env.int("SITE_SYNC_MARGE_SECONDES", default=300)
+# Durée maximale (secondes) d'une synchronisation automatique : incrémentale (webhook,
+# rattrapage) et complète quotidienne. Arrêt « doux » 60 s avant (échec tracé) ; au-delà, le
+# worker tue la tâche (exécution marquée « interrompue » au passage suivant).
+SITE_SYNC_TIME_LIMIT = env.int("SITE_SYNC_TIME_LIMIT", default=15 * 60)
+SITE_SYNC_COMPLETE_TIME_LIMIT = env.int("SITE_SYNC_COMPLETE_TIME_LIMIT", default=2 * 3600)
 # Webhooks du site (KAN-28) : secret HMAC-SHA256 partagé avec le site. Vide = endpoint
 # désactivé (404). Rotation : l'ancien secret dans SITE_WEBHOOK_SECRET_PRECEDENT, le temps que
 # le site bascule. 32 octets minimum (contrôle système site_source.E002).
 SITE_WEBHOOK_SECRET = env("SITE_WEBHOOK_SECRET", default="").strip()
 SITE_WEBHOOK_SECRET_PRECEDENT = env("SITE_WEBHOOK_SECRET_PRECEDENT", default="").strip()
 # Fenêtre d'horodatage (± secondes), taille maximale du corps (octets), requêtes admises par
-# minute et par adresse IP, délai de regroupement des webhooks avant synchronisation (s),
+# minute et par adresse IP (réseau /64 en IPv6), délai de regroupement des webhooks avant synchronisation (s),
 # conservation du journal technique des webhooks et des synchronisations (jours).
 SITE_WEBHOOK_TOLERANCE_SECONDES = env.int("SITE_WEBHOOK_TOLERANCE_SECONDES", default=300)
 SITE_WEBHOOK_MAX_OCTETS = env.int("SITE_WEBHOOK_MAX_OCTETS", default=16 * 1024)
 SITE_WEBHOOK_LIMITE_PAR_MINUTE = env.int("SITE_WEBHOOK_LIMITE_PAR_MINUTE", default=120)
+# Plafond global (toutes adresses) des requêtes refusées avant une signature valide, par
+# minute : au-delà, 429 sans aucune écriture en base.
+SITE_WEBHOOK_PLAFOND_NON_SIGNEES_PAR_MINUTE = env.int(
+    "SITE_WEBHOOK_PLAFOND_NON_SIGNEES_PAR_MINUTE", default=300
+)
 SITE_WEBHOOK_DELAI_SECONDES = env.int("SITE_WEBHOOK_DELAI_SECONDES", default=5)
 SITE_SYNC_JOURNAL_JOURS = env.int("SITE_SYNC_JOURNAL_JOURS", default=30)
 # Actions en lot (KAN-15) : plafond d'un lot, seuil de la relance synchrone, durée du jeton.

@@ -24,7 +24,11 @@ from django.utils import timezone
 from apps.audit.models import AuditAction, JournalAudit
 from apps.conformite import verrous
 from integrations.site_source import checks, rattrapage, tasks, webhooks
-from integrations.site_source.models import ExecutionSynchronisation, WebhookRecu
+from integrations.site_source.models import (
+    ExecutionSynchronisation,
+    RefusWebhookAgrege,
+    WebhookRecu,
+)
 
 Exe = ExecutionSynchronisation
 URL = "/integrations/webhooks/site/"
@@ -77,7 +81,16 @@ def envoyer(
 
 
 def motifs():
+    """Lignes du journal des webhooks signés (une par requête)."""
     return list(WebhookRecu.objects.order_by("id").values_list("statut", "motif"))
+
+
+def agreges():
+    """Refus antérieurs à la signature, agrégés par motif (toutes minutes confondues)."""
+    total: dict[str, int] = {}
+    for motif, n in RefusWebhookAgrege.objects.values_list("motif", "nombre"):
+        total[motif] = total.get(motif, 0) + n
+    return total
 
 
 # --------------------------------------------------------------------------------------
@@ -123,7 +136,8 @@ def test_ca2_signature_invalide(client, file_celery):
     r = envoyer(client, corps(), secret="autre-secret-de-test-pas-le-bon-0000000000")
     assert r.status_code == 401
     assert r.json() == {"statut": "refuse"}
-    assert motifs() == [("refuse", "signature_invalide")]
+    assert agreges() == {"signature_invalide": 1}
+    assert motifs() == []
     file_celery.assert_not_called()
 
 
@@ -134,21 +148,24 @@ def test_ca2_corps_modifie_apres_signature(client, file_celery):
     sig = webhooks.signer(SECRET, ts, brut)
     r = envoyer(client, brut.replace(b"created", b"updated"), signature=f"v1={sig}", horodatage=ts)
     assert r.status_code == 401
-    assert motifs() == [("refuse", "signature_invalide")]
+    assert agreges() == {"signature_invalide": 1}
+    assert motifs() == []
 
 
 @pytest.mark.django_db
 @pytest.mark.parametrize("signature", ["sha256=abc", "v1=" + "0" * 64, "v1=", "n'importe quoi"])
 def test_ca2_signature_mal_formee(client, file_celery, signature):
     assert envoyer(client, corps(), signature=signature).status_code == 401
-    assert motifs() == [("refuse", "signature_invalide")]
+    assert agreges() == {"signature_invalide": 1}
+    assert motifs() == []
 
 
 @pytest.mark.django_db
 def test_ca2_signature_absente(client, file_celery):
     r = envoyer(client, corps(), sans_signature=True)
     assert r.status_code == 401
-    assert motifs() == [("refuse", "signature_absente")]
+    assert agreges() == {"signature_absente": 1}
+    assert motifs() == []
     file_celery.assert_not_called()
 
 
@@ -182,7 +199,8 @@ def test_ca3_horodatage_dans_la_fenetre(client, file_celery, decalage):
 @pytest.mark.django_db
 def test_ca3_horodatage_illisible(client, file_celery):
     assert envoyer(client, corps(), horodatage="2026-12-29T10:00:00").status_code == 401
-    assert motifs() == [("refuse", "horodatage_invalide")]
+    assert agreges() == {"horodatage_invalide": 1}
+    assert motifs() == []
 
 
 @pytest.mark.django_db
@@ -213,7 +231,8 @@ def test_ca5_corps_trop_gros(client, file_celery, settings):
     settings.SITE_WEBHOOK_MAX_OCTETS = 256
     r = envoyer(client, corps(object_id="CA-" + "a" * 60, type_="ping") | {"x": "y" * 400})
     assert r.status_code == 413
-    assert motifs() == [("refuse", "taille")]
+    assert agreges() == {"taille": 1}
+    assert motifs() == []
 
 
 @pytest.mark.django_db
@@ -231,7 +250,8 @@ def test_ca5_taille_absente_refusee(rf, file_celery):
 def test_ca6_mauvais_type_de_contenu(client, file_celery, content_type):
     r = envoyer(client, corps(), content_type=content_type)
     assert r.status_code == 415
-    assert motifs() == [("refuse", "type_contenu")]
+    assert agreges() == {"type_contenu": 1}
+    assert motifs() == []
 
 
 @pytest.mark.django_db
@@ -320,7 +340,8 @@ def test_ca10_limitation_de_debit(client, file_celery, settings):
     codes = [envoyer(client, corps(), sans_signature=True).status_code for _ in range(5)]
     assert codes == [401, 401, 401, 429, 429]
     # Les requêtes au-delà de la limite ne remplissent pas le journal technique.
-    assert WebhookRecu.objects.count() == 3
+    assert agreges() == {"signature_absente": 3}
+    assert RefusWebhookAgrege.objects.count() <= 2  # une ligne par motif et par minute
 
 
 @pytest.mark.django_db
@@ -386,7 +407,7 @@ def test_ca12_verification_signature_a_temps_constant():
 
 
 def _rapport():
-    return mock.Mock(created={"Candidature": 2}, updated={"Piece": 1})
+    return mock.Mock(created={"Candidature": 2}, updated={"Piece": 1}, audit_ecrit=True)
 
 
 @pytest.fixture
@@ -404,7 +425,11 @@ def test_ca13_premier_rattrapage_complet_puis_incremental(settings, sync_simulee
     assert premier["statut"] == "reussie" and premier["mode"] == "complete"
     assert sync_simulee.call_args.kwargs["since"] is None
     exe1 = Exe.objects.get(pk=premier["id"])
-    assert exe1.compteurs == {"crees": {"Candidature": 2}, "mis_a_jour": {"Piece": 1}}
+    assert exe1.compteurs == {
+        "crees": {"Candidature": 2},
+        "mis_a_jour": {"Piece": 1},
+        "audit": True,
+    }
 
     second = tasks.rattrapage_task.apply().get()
     assert second["mode"] == "incrementale"
@@ -619,21 +644,64 @@ def test_ca18_execution_interrompue_marquee(settings):
     assert recente.statut == "en_cours"
 
 
+def _source_calme():
+    """Source fictive dont les lectures incrémentales ne renvoient rien (aucune modification
+    depuis ``since``), comme un site sans nouveau dépôt."""
+    from integrations.site_source.fixture_source import FixtureSource
+
+    class SourceCalme(FixtureSource):
+        def list_candidats(self, since=None):
+            return [] if since else super().list_candidats()
+
+        def list_candidatures(self, since=None):
+            return [] if since else super().list_candidatures()
+
+        def list_pieces(self, since=None):
+            return [] if since else super().list_pieces()
+
+    return SourceCalme(seed=1234)
+
+
 @pytest.mark.django_db
 def test_ca19_synchronisation_reelle_fictive_audit_avec_declencheur(settings):
-    """Bout en bout avec la source fictive : complète, puis incrémentale ; l'audit ``sync``
-    porte le mode et le déclencheur."""
+    """Bout en bout : complète (audit ``sync`` avec mode et déclencheur), puis incrémentale
+    sans changement (aucune entrée d'audit, exécution tracée)."""
     settings.SITE_SYNC_RATTRAPAGE = True
-    settings.SITE_SOURCE = "fixture"
-    complete = rattrapage.executer_synchronisation("quotidienne", complete=True)
-    assert complete.statut == "reussie", complete.erreur
-    incr = rattrapage.executer_synchronisation("webhook")
+    with mock.patch("integrations.site_source.base.get_source", return_value=_source_calme()):
+        complete = rattrapage.executer_synchronisation("quotidienne", complete=True)
+        assert complete.statut == "reussie", complete.erreur
+        assert complete.compteurs["audit"] is True
+        incr = rattrapage.executer_synchronisation("rattrapage")
     assert (incr.statut, incr.mode) == ("reussie", "incrementale")
+    assert incr.compteurs["audit"] is False
     entrees = JournalAudit.objects.filter(action=AuditAction.SYNC).order_by("id")
     assert [(e.metadata["mode"], e.metadata["declencheur"]) for e in entrees] == [
         ("complete", "quotidienne"),
-        ("incrementale", "webhook"),
     ]
+
+
+@pytest.mark.django_db
+def test_ca19_audit_garde_les_manuelles_et_les_changements(settings):
+    from integrations.site_source.fixture_source import FixtureSource
+    from integrations.site_source.sync import sync_from_source
+
+    calme = _source_calme()
+    sync_from_source(calme, compute_hashes=False)
+    recent = timezone.now() - timedelta(minutes=1)
+    base = JournalAudit.objects.filter(action=AuditAction.SYNC).count()
+    # Automatique, rien de nouveau : pas d'entrée.
+    r1 = sync_from_source(calme, compute_hashes=False, since=recent, declencheur="webhook")
+    assert r1.sans_changement() and r1.audit_ecrit is False
+    # Manuelle (sans déclencheur), même sans changement : journalisée.
+    r2 = sync_from_source(calme, compute_hashes=False, since=recent)
+    assert r2.audit_ecrit is True
+    # Automatique avec des dossiers lus depuis ``since`` : journalisée.
+    r3 = sync_from_source(
+        FixtureSource(seed=1234), compute_hashes=False, since=recent, declencheur="rattrapage"
+    )
+    assert not r3.sans_changement() and r3.audit_ecrit is True
+    entrees = JournalAudit.objects.filter(action=AuditAction.SYNC).order_by("id")[base:]
+    assert [e.metadata["declencheur"] for e in entrees] == ["manuel", "rattrapage"]
 
 
 @pytest.mark.django_db
@@ -647,7 +715,13 @@ def test_ca20_purge_du_journal_technique(settings):
     seule_reussie = Exe.objects.create(**commun, debut=vieux, statut="reussie")
     Exe.objects.create(**commun, debut=vieux - timedelta(days=1), statut="reussie")
     Exe.objects.create(**commun, debut=vieux, statut="echec")
-    assert rattrapage.purger_journal_technique() == {"webhooks": 1, "executions": 2}
+    RefusWebhookAgrege.objects.create(minute=vieux, motif="taille", nombre=4)
+    RefusWebhookAgrege.objects.create(minute=timezone.now(), motif="taille", nombre=1)
+    assert rattrapage.purger_journal_technique() == {
+        "webhooks": 1,
+        "refus_agreges": 1,
+        "executions": 2,
+    }
     assert list(Exe.objects.values_list("pk", flat=True)) == [seule_reussie.pk]
 
 
@@ -714,3 +788,213 @@ def test_ca22_secret_facultatif_en_production():
     )
     assert sortie.returncode == 0, sortie.stderr[-500:]
     assert sortie.stdout.strip() == "''"
+
+
+# --------------------------------------------------------------------------------------
+# Relecture conformité (points 1 à 10)
+# --------------------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_r1_aucune_ligne_par_requete_avant_signature(client, file_celery):
+    for _ in range(5):
+        envoyer(client, corps(), secret="mauvais-secret-de-test-0000000000000000")
+        envoyer(client, corps(), content_type="text/plain")
+    assert not WebhookRecu.objects.exists()
+    assert agreges() == {"signature_invalide": 5, "type_contenu": 5}
+    assert RefusWebhookAgrege.objects.count() <= 4  # au plus 2 minutes × 2 motifs
+
+
+@pytest.mark.django_db
+def test_r1_debit_ipv6_compte_par_reseau_64(client, file_celery, settings):
+    settings.SITE_WEBHOOK_LIMITE_PAR_MINUTE = 2
+
+    def depuis(adresse):
+        brut = json.dumps(corps()).encode()
+        return client.generic(
+            "POST", URL, brut, content_type="application/json", REMOTE_ADDR=adresse
+        ).status_code
+
+    # Même /64, adresses différentes : comptées ensemble.
+    codes = [depuis(f"2001:db8:1:2::{i:x}") for i in range(1, 5)]
+    assert codes == [401, 401, 429, 429]
+    # Autre /64 : compteur distinct.
+    assert depuis("2001:db8:1:3::1") == 401
+    # IPv4 : adresse par adresse.
+    assert [depuis("192.0.2.1"), depuis("192.0.2.1"), depuis("192.0.2.2")] == [401, 401, 401]
+
+
+def test_r1_cle_reseau():
+    assert webhooks.cle_reseau("2001:db8:1:2:aaaa:bbbb:cccc:dddd") == "2001:db8:1:2::/64"
+    assert webhooks.cle_reseau("192.0.2.7") == "192.0.2.7"
+    assert webhooks.cle_reseau(None) == webhooks.cle_reseau("pas une ip") == "inconnue"
+
+
+@pytest.mark.django_db
+def test_r1_plafond_global_des_requetes_non_signees(client, file_celery, settings):
+    settings.SITE_WEBHOOK_PLAFOND_NON_SIGNEES_PAR_MINUTE = 3
+
+    def non_signee(i):
+        return client.generic(
+            "POST", URL, b"{}", content_type="application/json", REMOTE_ADDR=f"198.51.100.{i}"
+        ).status_code
+
+    assert [non_signee(i) for i in range(1, 6)] == [401, 401, 401, 429, 429]
+    assert agreges() == {"signature_absente": 3}  # rien d'écrit au-delà du plafond
+    # Un webhook correctement signé passe toujours.
+    assert envoyer(client, corps()).status_code == 202
+
+
+@pytest.mark.django_db
+def test_r2_changement_de_source_synchronisation_complete(settings, sync_simulee):
+    settings.SITE_SYNC_MARGE_SECONDES = 0
+    settings.SITE_SOURCE = "fixture"
+    rattrapage.executer_synchronisation("rattrapage")
+    assert rattrapage.executer_synchronisation("rattrapage").mode == "incrementale"
+    settings.SITE_SOURCE = "api"
+    exe = rattrapage.executer_synchronisation("rattrapage")
+    assert (exe.mode, exe.source) == ("complete", "api")
+    assert sync_simulee.call_args.kwargs["since"] is None
+    assert rattrapage.calculer_depuis("fixture") is not None
+    assert rattrapage.derniere_reussie("database") is None
+
+
+@pytest.mark.django_db
+def test_r3_seul_le_chemin_exact_du_webhook_est_public(client):
+    r = client.post("/integrations/webhooks/autre/")
+    assert r.status_code == 302 and "/accounts/login/" in r["Location"]
+    r = client.post("/integrations/")
+    assert r.status_code == 302 and "/accounts/login/" in r["Location"]
+
+
+def test_r3_aucune_autre_route_sous_integrations_webhooks():
+    """Échoue si une route est ajoutée sous ``/integrations/webhooks/`` : elle ne serait pas
+    publique (chemin exact dans ``PUBLIC_PATHS``) et devrait être revue explicitement."""
+    from django.urls import URLPattern, URLResolver, get_resolver
+
+    from apps.accounts.middleware import PUBLIC_PATHS
+
+    def routes(motifs, prefixe=""):
+        for m in motifs:
+            chemin = prefixe + str(m.pattern)
+            if isinstance(m, URLResolver):
+                yield from routes(m.url_patterns, chemin)
+            elif isinstance(m, URLPattern):
+                yield "/" + chemin
+
+    sous_webhooks = sorted(
+        r for r in routes(get_resolver().url_patterns) if r.startswith("/integrations/")
+    )
+    assert sous_webhooks == ["/integrations/webhooks/site/"]
+    assert frozenset(sous_webhooks) == PUBLIC_PATHS
+
+
+def test_r4_limites_de_duree_propres_aux_taches(settings):
+    assert tasks.sync_webhook_task.time_limit == django_settings.SITE_SYNC_TIME_LIMIT
+    assert tasks.rattrapage_task.soft_time_limit == django_settings.SITE_SYNC_TIME_LIMIT - 60
+    assert tasks.sync_complete_quotidienne_task.time_limit == (
+        django_settings.SITE_SYNC_COMPLETE_TIME_LIMIT
+    )
+    assert django_settings.SITE_SYNC_COMPLETE_TIME_LIMIT == 2 * 3600
+    assert django_settings.SITE_SYNC_COMPLETE_TIME_LIMIT > django_settings.SITE_SYNC_TIME_LIMIT
+
+
+@pytest.mark.django_db
+def test_r4_arret_doux_trace_delai_depasse(sync_simulee):
+    from celery.exceptions import SoftTimeLimitExceeded
+
+    sync_simulee.side_effect = SoftTimeLimitExceeded()
+    exe = rattrapage.executer_synchronisation("quotidienne", complete=True)
+    assert (exe.statut, exe.erreur) == ("echec", "delai_depasse")
+
+
+@pytest.mark.django_db
+def test_r4_interruption_selon_la_limite_du_mode(settings):
+    settings.SITE_SYNC_TIME_LIMIT = 900
+    settings.SITE_SYNC_COMPLETE_TIME_LIMIT = 7200
+    il_y_a_1h = timezone.now() - timedelta(hours=1)
+    commun = {"declencheur": "rattrapage", "source": "fixture", "statut": "en_cours"}
+    incr = Exe.objects.create(**commun, mode="incrementale", debut=il_y_a_1h)
+    comp = Exe.objects.create(**commun, mode="complete", debut=il_y_a_1h)
+    assert rattrapage.marquer_interrompues() == 1
+    incr.refresh_from_db()
+    comp.refresh_from_db()
+    assert (incr.statut, comp.statut) == ("echec", "en_cours")
+
+
+@pytest.mark.django_db
+def test_r4_etat_signale_les_interruptions_repetees():
+    commun = {"declencheur": "rattrapage", "mode": "incrementale", "source": "fixture"}
+    Exe.objects.create(**commun, debut=timezone.now(), statut="echec", erreur="interrompue")
+    sortie = StringIO()
+    call_command("etat_synchronisation", stdout=sortie)
+    assert "ATTENTION" not in sortie.getvalue()
+    Exe.objects.create(**commun, debut=timezone.now(), statut="echec", erreur="interrompue")
+    sortie = StringIO()
+    call_command("etat_synchronisation", stdout=sortie)
+    assert "ATTENTION : 2 synchronisations interrompues" in sortie.getvalue()
+    assert "SITE_SYNC_TIME_LIMIT" in sortie.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("reglages", "ids"),
+    [
+        ({"SITE_SYNC_MARGE_SECONDES": -1}, ["site_source.E004"]),
+        ({"SITE_WEBHOOK_DELAI_SECONDES": -5}, ["site_source.E004"]),
+        ({"SITE_SYNC_MARGE_SECONDES": 0, "SITE_WEBHOOK_DELAI_SECONDES": 0}, []),
+        ({"SITE_WEBHOOK_DELAI_SECONDES": "5"}, ["site_source.E004"]),
+        ({"SITE_SYNC_TIME_LIMIT": 0}, ["site_source.E004"]),
+        ({"SITE_WEBHOOK_TOLERANCE_SECONDES": 31 * 86400}, ["site_source.W002"]),
+        ({"SITE_WEBHOOK_TOLERANCE_SECONDES": 86400, "SITE_SYNC_JOURNAL_JOURS": 1}, []),
+    ],
+)
+def test_r5_controles_des_reglages(settings, reglages, ids):
+    settings.SITE_SYNC_JOURNAL_JOURS = reglages.pop("SITE_SYNC_JOURNAL_JOURS", 30)
+    for nom, valeur in reglages.items():
+        setattr(settings, nom, valeur)
+    assert [m.id for m in checks.check_webhook_secrets()] == ids
+
+
+@pytest.mark.django_db
+def test_r6_marque_posee_dans_on_commit_et_retiree_si_echec(
+    client, django_capture_on_commit_callbacks
+):
+    with mock.patch.object(
+        tasks.sync_webhook_task, "apply_async", side_effect=ConnectionError("broker")
+    ):
+        with django_capture_on_commit_callbacks(execute=False) as rappels:
+            assert envoyer(client, corps()).status_code == 202
+        # Rien n'est posé avant la validation de la transaction.
+        assert cache.get(tasks.CLE_WEBHOOK_EN_ATTENTE) is None
+        with pytest.raises(ConnectionError):
+            rappels[0]()
+    assert cache.get(tasks.CLE_WEBHOOK_EN_ATTENTE) is None  # retirée : pas de blocage
+    assert WebhookRecu.objects.get().tache_enfilee is False
+    with (
+        mock.patch.object(tasks.sync_webhook_task, "apply_async") as apply_async,
+        django_capture_on_commit_callbacks(execute=True),
+    ):
+        envoyer(client, corps())
+    apply_async.assert_called_once()
+    assert cache.get(tasks.CLE_WEBHOOK_EN_ATTENTE) == 1
+
+
+@pytest.mark.django_db
+def test_r6_echec_de_mise_en_file_sans_effet_sur_la_reponse(
+    client, django_capture_on_commit_callbacks
+):
+    with (
+        mock.patch.object(tasks.sync_webhook_task, "apply_async", side_effect=ConnectionError),
+        django_capture_on_commit_callbacks(execute=True),
+    ):
+        assert envoyer(client, corps()).status_code == 202  # ``robust`` : erreur journalisée
+
+
+@pytest.mark.django_db
+def test_r9_object_id_obligatoire_sauf_ping(client, file_celery):
+    sans_objet = {"event_id": str(uuid.uuid4()), "type": "candidature.created"}
+    assert envoyer(client, sans_objet).status_code == 400
+    ping = {"event_id": str(uuid.uuid4()), "type": "ping"}
+    assert envoyer(client, ping).status_code == 202
+    nul = {"event_id": str(uuid.uuid4()), "type": "piece.updated", "object_id": None}
+    assert envoyer(client, nul).status_code == 400
