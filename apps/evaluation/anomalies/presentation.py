@@ -111,7 +111,7 @@ def libelle_code(a: Anomalie) -> str:
             if (a.details or {}).get("source") == "segments"
             else PIECE_MANQUANTE
         )
-        return _(modele) % {"piece": _(TYPES_PIECE.get(a.code, a.code))}
+        return _(modele) % {"piece": str(TYPES_PIECE.get(a.code, a.code))}
     libelle = CODE_LIBELLES.get((a.type, a.code))
     return _(libelle) if libelle else ""
 

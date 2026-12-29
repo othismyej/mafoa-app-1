@@ -1,4 +1,5 @@
 from django.contrib import admin
+from django.utils.translation import gettext_lazy as _
 
 from apps.audit.admin_mixins import ConsultationLoggingAdminMixin
 from apps.audit.models import AuditAction
@@ -138,7 +139,7 @@ class PosteConcoursAdmin(PiecesObligatoiresAuditMixin, admin.ModelAdmin):
             },
         ),
         (
-            "Référentiels du site (KAN-46)",
+            _("Référentiels du site (KAN-46)"),
             {
                 "fields": (
                     "niveau_etudes_code_site",
@@ -150,9 +151,9 @@ class PosteConcoursAdmin(PiecesObligatoiresAuditMixin, admin.ModelAdmin):
                 )
             },
         ),
-        ("Contenu", {"fields": ("description", "missions")}),
+        (_("Contenu"), {"fields": ("description", "missions")}),
         (
-            "Critères d'éligibilité",
+            _("Critères d'éligibilité"),
             {
                 "fields": (
                     "niveau_etudes_min",
@@ -163,8 +164,8 @@ class PosteConcoursAdmin(PiecesObligatoiresAuditMixin, admin.ModelAdmin):
                 )
             },
         ),
-        ("Pièces obligatoires (KAN-42)", {"fields": ("pieces_obligatoires",)}),
-        ("Synchronisation", {"fields": SOURCE_FIELDS}),
+        (_("Pièces obligatoires (KAN-42)"), {"fields": ("pieces_obligatoires",)}),
+        (_("Synchronisation"), {"fields": SOURCE_FIELDS}),
     )
 
 
@@ -274,7 +275,7 @@ class CandidatureAdmin(
     )
     inlines = [DetailsSpontaneeInline, PieceInline]
 
-    @admin.display(description="Poste / offre")
+    @admin.display(description=_("Poste / offre"))
     def cible_display(self, obj):
         return obj.cible_libelle
 

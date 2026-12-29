@@ -1,6 +1,7 @@
 """Modèles de la conformité CNDP (loi 09-08) : KAN-22 et KAN-31."""
 
 from django.db import models
+from django.utils.translation import gettext_lazy as _
 
 
 class ExclusionSynchronisation(models.Model):
@@ -11,21 +12,21 @@ class ExclusionSynchronisation(models.Model):
     """
 
     class TypeObjet(models.TextChoices):
-        CANDIDAT = "candidat", "Candidat"
-        CANDIDATURE = "candidature", "Candidature"
+        CANDIDAT = "candidat", _("Candidat")
+        CANDIDATURE = "candidature", _("Candidature")
 
     class Motif(models.TextChoices):
-        PURGE = "purge", "Purge (durée de conservation dépassée)"
-        SUPPRESSION = "suppression", "Droit de suppression"
+        PURGE = "purge", _("Purge (durée de conservation dépassée)")
+        SUPPRESSION = "suppression", _("Droit de suppression")
 
-    type_objet = models.CharField("type d'objet", max_length=20, choices=TypeObjet.choices)
-    empreinte = models.CharField("empreinte HMAC-SHA256 de l'identifiant site", max_length=64)
-    motif = models.CharField("motif", max_length=20, choices=Motif.choices)
-    created_at = models.DateTimeField("exclu le", auto_now_add=True)
+    type_objet = models.CharField(_("type d'objet"), max_length=20, choices=TypeObjet.choices)
+    empreinte = models.CharField(_("empreinte HMAC-SHA256 de l'identifiant site"), max_length=64)
+    motif = models.CharField(_("motif"), max_length=20, choices=Motif.choices)
+    created_at = models.DateTimeField(_("exclu le"), auto_now_add=True)
 
     class Meta:
-        verbose_name = "exclusion de la synchronisation"
-        verbose_name_plural = "exclusions de la synchronisation"
+        verbose_name = _("exclusion de la synchronisation")
+        verbose_name_plural = _("exclusions de la synchronisation")
         constraints = [
             models.UniqueConstraint(
                 fields=["type_objet", "empreinte"], name="uniq_exclusion_sync_empreinte"
@@ -49,12 +50,12 @@ class VersionCleExclusion(models.Model):
     synchronisation refuse alors de tourner plutôt que de réimporter des dossiers purgés.
     """
 
-    empreinte_version = models.CharField("empreinte de la version de clé", max_length=64)
-    created_at = models.DateTimeField("enregistrée le", auto_now_add=True)
+    empreinte_version = models.CharField(_("empreinte de la version de clé"), max_length=64)
+    created_at = models.DateTimeField(_("enregistrée le"), auto_now_add=True)
 
     class Meta:
-        verbose_name = "version de la clé d'exclusion"
-        verbose_name_plural = "versions de la clé d'exclusion"
+        verbose_name = _("version de la clé d'exclusion")
+        verbose_name_plural = _("versions de la clé d'exclusion")
         constraints = [
             models.CheckConstraint(condition=models.Q(pk=1), name="version_cle_exclusion_unique"),
             models.CheckConstraint(

@@ -7,10 +7,10 @@ from django.utils.translation import gettext_lazy as _
 
 
 class AcceptInvitationForm(forms.Form):
-    full_name = forms.CharField(label="Nom complet", max_length=150)
-    password1 = forms.CharField(label="Mot de passe", widget=forms.PasswordInput, strip=False)
+    full_name = forms.CharField(label=_("Nom complet"), max_length=150)
+    password1 = forms.CharField(label=_("Mot de passe"), widget=forms.PasswordInput, strip=False)
     password2 = forms.CharField(
-        label="Confirmation du mot de passe", widget=forms.PasswordInput, strip=False
+        label=_("Confirmation du mot de passe"), widget=forms.PasswordInput, strip=False
     )
 
     def __init__(self, *args, invitation, **kwargs):
@@ -21,7 +21,7 @@ class AcceptInvitationForm(forms.Form):
         data = super().clean()
         p1, p2 = data.get("password1"), data.get("password2")
         if p1 and p2 and p1 != p2:
-            self.add_error("password2", "Les deux mots de passe ne correspondent pas.")
+            self.add_error("password2", _("Les deux mots de passe ne correspondent pas."))
         if p1:
             from .models import User
 

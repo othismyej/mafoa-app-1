@@ -9,6 +9,7 @@ from django.shortcuts import get_object_or_404, redirect
 from django.template.response import TemplateResponse
 from django.urls import path, reverse
 from django.utils.decorators import method_decorator
+from django.utils.translation import gettext_lazy as _
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_http_methods
@@ -34,26 +35,30 @@ ROLE_CHOICES = [(r.value, r.label) for r in ACTIVE_ROLES]
 
 class ReinitialisationTOTPForm(forms.Form):
     motif = forms.CharField(
-        label="Motif",
+        label=_("Motif"),
         max_length=MOTIF_MAX,
         widget=forms.Textarea(attrs={"rows": 3}),
-        help_text="Obligatoire, inscrit au journal d'audit (ex. « téléphone perdu, "
-        "demande reçue par téléphone le … »).",
+        help_text=_(
+            "Obligatoire, inscrit au journal d'audit (ex. « téléphone perdu, "
+            "demande reçue par téléphone le … »)."
+        ),
     )
     confirmation = forms.BooleanField(
-        label="Je confirme : l'utilisateur sera déconnecté partout et devra réactiver sa "
-        "double authentification à sa prochaine connexion.",
+        label=_(
+            "Je confirme : l'utilisateur sera déconnecté partout et devra réactiver sa "
+            "double authentification à sa prochaine connexion."
+        ),
     )
 
     def clean_motif(self):
         motif = self.cleaned_data["motif"].strip()
         if not motif:
-            raise forms.ValidationError("Le motif est obligatoire.")
+            raise forms.ValidationError(_("Le motif est obligatoire."))
         return motif
 
 
 class UserChangeForm(forms.ModelForm):
-    role = forms.ChoiceField(label="Rôle", choices=ROLE_CHOICES)
+    role = forms.ChoiceField(label=_("Rôle"), choices=ROLE_CHOICES)
 
     class Meta:
         model = User
@@ -72,17 +77,17 @@ class UserAdmin(BaseUserAdmin):
     readonly_fields = ("last_login", "date_joined", "double_authentification")
     fieldsets = (
         (None, {"fields": ("email", "full_name")}),
-        ("Accès", {"fields": ("role", "is_active", "double_authentification")}),
-        ("Dates", {"fields": ("last_login", "date_joined")}),
+        (_("Accès"), {"fields": ("role", "is_active", "double_authentification")}),
+        (_("Dates"), {"fields": ("last_login", "date_joined")}),
     )
     filter_horizontal = ()
     change_form_template = "admin/accounts/user/change_form.html"
 
-    @admin.display(description="Double authentification")
+    @admin.display(description=_("Double authentification"))
     def double_authentification(self, obj):
         if obj is None or obj.pk is None:
             return "—"
-        return "Activée" if a_une_double_authentification(obj) else "Non activée"
+        return _("Activée") if a_une_double_authentification(obj) else _("Non activée")
 
     def get_urls(self):
         # Hors ``admin_site.admin_view`` : un rôle non admin reçoit un 403 journalisé (et non
@@ -134,14 +139,16 @@ class UserAdmin(BaseUserAdmin):
             else:
                 messages.success(
                     request,
-                    f"Double authentification de {cible.email} réinitialisée : "
-                    f"{resultat.sessions_invalidees} session(s) fermée(s). L'utilisateur devra "
-                    "la réactiver à sa prochaine connexion.",
+                    _(
+                        "Double authentification de %(email)s réinitialisée : %(n)s session(s) "
+                        "fermée(s). L'utilisateur devra la réactiver à sa prochaine connexion."
+                    )
+                    % {"email": cible.email, "n": resultat.sessions_invalidees},
                 )
                 return redirect(fiche)
         context = {
             **self.admin_site.each_context(request),
-            "title": "Réinitialiser la double authentification",
+            "title": _("Réinitialiser la double authentification"),
             "opts": self.model._meta,
             "original": cible,
             "cible": cible,
@@ -183,12 +190,12 @@ class InvitationAdmin(admin.ModelAdmin):
     fields = ("email", "role", "expires_at", "invitation_link", "accepted_at")
     readonly_fields = ("invitation_link", "accepted_at")
 
-    @admin.display(description="Lien d'invitation")
+    @admin.display(description=_("Lien d'invitation"))
     def invitation_link(self, obj):
         if not obj.pk:
-            return "Généré à l'enregistrement."
+            return _("Généré à l'enregistrement.")
         if not obj.is_usable:
-            return "Invitation utilisée ou expirée."
+            return _("Invitation utilisée ou expirée.")
         return reverse("accept_invitation", args=[obj.token])
 
     def has_change_permission(self, request, obj=None):
@@ -207,4 +214,7 @@ class InvitationAdmin(admin.ModelAdmin):
                 request=request,
             )
             link = request.build_absolute_uri(reverse("accept_invitation", args=[obj.token]))
-            messages.info(request, f"Lien à transmettre à {obj.email} : {link}")
+            messages.info(
+                request,
+                _("Lien à transmettre à %(email)s : %(lien)s") % {"email": obj.email, "lien": link},
+            )

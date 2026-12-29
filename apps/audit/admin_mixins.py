@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from django.contrib.admin.views.main import IGNORED_PARAMS, PAGE_VAR, SEARCH_VAR
 
+from apps.langue import langue_de_stockage
+
 from .services import log_consultation
 
 # Paramètres d'affichage ou techniques non retenus comme filtres.
@@ -54,11 +56,14 @@ class ConsultationLoggingAdminMixin:
                 for key in request.GET
                 if key not in _NON_FILTRES
             }
+            # KAN-50 : libellé stocké en français, quelle que soit la langue de l'interface.
+            with langue_de_stockage():
+                libelle = f"Administration : {self.model._meta.verbose_name_plural}"
             log_consultation(
                 request,
                 None,
                 self.consultation_vue_liste,
-                object_repr=f"Administration : {self.model._meta.verbose_name_plural}",
+                object_repr=libelle,
                 modele=self.model._meta.label_lower,
                 recherche=cl.query,
                 filtres=filtres,

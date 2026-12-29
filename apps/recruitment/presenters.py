@@ -10,8 +10,14 @@ from dataclasses import dataclass
 from datetime import date
 
 from django.utils.translation import gettext as _
+from django.utils.translation import gettext_noop, pgettext
 
-SOURCE_LABELS = {"donnees_declarees": "Données déclarées", "extraction": "Pièces extraites"}
+from apps.evaluation.libelles_stockes import traduire
+
+SOURCE_LABELS = {
+    "donnees_declarees": gettext_noop("Données déclarées"),
+    "extraction": gettext_noop("Pièces extraites"),
+}
 
 
 @dataclass
@@ -94,10 +100,11 @@ def source_labels(sources) -> list[str]:
             label = _("Pièce n° %(n)s") % {"n": s["piece_id"]}
             if isinstance(s.get("pages"), list) and len(s["pages"]) == 2:
                 a, b = s["pages"]
-                label += f" p. {a}" if a == b else f" p. {a}-{b}"
+                pages = f"{a}" if a == b else f"{a}-{b}"
+                label += " " + pgettext("page", "p. %(pages)s") % {"pages": pages}
             labels.append(f"{label} ({type_label})" if type_label else label)
             continue
-        labels.append(SOURCE_LABELS.get(str(key), str(key)))
+        labels.append(_(SOURCE_LABELS[str(key)]) if str(key) in SOURCE_LABELS else str(key))
     return labels
 
 
@@ -111,6 +118,10 @@ def criteres(details) -> list[dict]:
     return [
         {
             **{k: _text(d, k) for k in CRITERE_KEYS},
+            # KAN-50 : libellé et raison stockés en français, traduits à l'affichage (textes
+            # fixes seulement ; les phrases composées de valeurs restent telles quelles).
+            "libelle": traduire(_text(d, "libelle")),
+            "raison": traduire(_text(d, "raison")),
             # Mentions de la lecture des pièces (KAN-41) : expérience déclarative, extrait
             # non sourcé.
             "declaratif_cv_seul": d.get("declaratif_cv_seul") is True,

@@ -13,8 +13,11 @@ from django.core.exceptions import PermissionDenied
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db import models
 from django.forms.models import model_to_dict
+from django.utils.functional import Promise
 from django.utils.text import capfirst
 from django.views.defaults import permission_denied
+
+from apps.langue import langue_de_stockage
 
 from .models import AuditAction, JournalAudit
 
@@ -57,6 +60,17 @@ def client_ip(request) -> str | None:
     return remote
 
 
+def _figer(value):
+    """Rend en texte (langue de stockage) les libellés traduisibles d'une valeur JSON (KAN-50)."""
+    if isinstance(value, Promise):
+        return str(value)
+    if isinstance(value, dict):
+        return {k: _figer(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_figer(v) for v in value]
+    return value
+
+
 def log(
     action: str,
     *,
@@ -73,19 +87,22 @@ def log(
         actor = request.user
     if actor is not None and not getattr(actor, "is_authenticated", False):
         actor = None
-    return JournalAudit.objects.create(
-        actor=actor,
-        actor_repr=actor_repr or (actor.email if actor else "système"),
-        action=action,
-        content_type=ContentType.objects.get_for_model(obj) if obj is not None else None,
-        object_id=str(obj.pk) if obj is not None and obj.pk is not None else "",
-        object_repr=(object_repr or (str(obj) if obj is not None else ""))[:255],
-        before=before,
-        after=after,
-        ip_address=client_ip(request),
-        user_agent=(request.META.get("HTTP_USER_AGENT", "")[:255] if request else ""),
-        metadata=metadata or {},
-    )
+    # KAN-50 : valeurs stockées toujours en français, quelle que soit la langue de l'interface
+    # (``str(obj)`` peut contenir un libellé de choix traduisible).
+    with langue_de_stockage():
+        return JournalAudit.objects.create(
+            actor=actor,
+            actor_repr=str(actor_repr or (actor.email if actor else "système")),
+            action=action,
+            content_type=ContentType.objects.get_for_model(obj) if obj is not None else None,
+            object_id=str(obj.pk) if obj is not None and obj.pk is not None else "",
+            object_repr=str(object_repr or (str(obj) if obj is not None else ""))[:255],
+            before=_figer(before),
+            after=_figer(after),
+            ip_address=client_ip(request),
+            user_agent=(request.META.get("HTTP_USER_AGENT", "")[:255] if request else ""),
+            metadata=_figer(metadata or {}),
+        )
 
 
 # --------------------------------------------------------------------------------------
