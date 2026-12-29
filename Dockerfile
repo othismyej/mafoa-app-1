@@ -2,6 +2,7 @@
 #
 # Étapes :
 #   css   : compile le CSS Tailwind (Node, uniquement à la construction) ;
+#   runtime : image Python + bibliothèques système de WeasyPrint (PDF, KAN-49) ;
 #   deps  : dépendances Python (uv) dans /opt/venv ;
 #   dev   : image de développement (docker-compose.yml : code monté, dépendances de dev) ;
 #   build : code, CSS compilé, traductions compilées, collectstatic (manifeste WhiteNoise) ;
@@ -27,8 +28,17 @@ COPY apps ./apps
 COPY static/js ./static/js
 RUN npm run build:css
 
+# --- Bibliothèques système (WeasyPrint : listes et courriers PDF, KAN-49) ---------
+# Pango (mise en page du texte), HarfBuzz-Subset (sous-ensembles de polices) et une police de
+# repli (DejaVu) pour les caractères absents des polices auto-hébergées.
+FROM ${PYTHON_IMAGE} AS runtime
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/*
+
 # --- Dépendances Python ----------------------------------------------------------
-FROM ${PYTHON_IMAGE} AS deps
+FROM runtime AS deps
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     UV_COMPILE_BYTECODE=1 \
@@ -68,11 +78,12 @@ RUN export DJANGO_SETTINGS_MODULE=config.settings.prod \
         tailwind.config.js .env* docker-compose*.yml deploy
 
 # --- Image de production ------------------------------------------------------------
-FROM ${PYTHON_IMAGE} AS prod
+FROM runtime AS prod
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH="/opt/venv/bin:$PATH" \
-    DJANGO_SETTINGS_MODULE=config.settings.prod
+    DJANGO_SETTINGS_MODULE=config.settings.prod \
+    XDG_CACHE_HOME=/tmp/.cache
 RUN useradd --create-home --uid 1000 --shell /usr/sbin/nologin mafoa
 WORKDIR /app
 COPY --from=deps /opt/venv /opt/venv
