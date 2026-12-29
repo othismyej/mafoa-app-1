@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-29 22:22+0000\n"
+"POT-Creation-Date: 2026-12-29 23:04+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -25,50 +25,411 @@ msgid ""
 "l’application (un code déjà utilisé n’est plus accepté)."
 msgstr ""
 
+#: apps/accounts/admin.py:38
+msgid "Motif"
+msgstr ""
+
+#: apps/accounts/admin.py:42
+msgid ""
+"Obligatoire, inscrit au journal d'audit (ex. « téléphone perdu, demande "
+"reçue par téléphone le … »)."
+msgstr ""
+
+#: apps/accounts/admin.py:48
+msgid ""
+"Je confirme : l'utilisateur sera déconnecté partout et devra réactiver sa "
+"double authentification à sa prochaine connexion."
+msgstr ""
+
+#: apps/accounts/admin.py:56 apps/accounts/mfa_reset.py:106
+#: apps/conformite/forms.py:52
+msgid "Le motif est obligatoire."
+msgstr ""
+
+#: apps/accounts/admin.py:61
+msgid "Rôle"
+msgstr ""
+
+#: apps/accounts/admin.py:80
+msgid "Accès"
+msgstr ""
+
+#: apps/accounts/admin.py:81
+msgid "Dates"
+msgstr ""
+
+#: apps/accounts/admin.py:86 templates/base.html:56
+#: templates/mfa/authenticate.html:6 templates/mfa/authenticate.html:8
+msgid "Double authentification"
+msgstr ""
+
+#: apps/accounts/admin.py:90
+msgid "Activée"
+msgstr ""
+
+#: apps/accounts/admin.py:90
+msgid "Non activée"
+msgstr ""
+
+#: apps/accounts/admin.py:143
+#, python-format
+msgid ""
+"Double authentification de %(email)s réinitialisée : %(n)s session(s) "
+"fermée(s). L'utilisateur devra la réactiver à sa prochaine connexion."
+msgstr ""
+
+#: apps/accounts/admin.py:151 templates/admin/accounts/user/change_form.html:7
+#: templates/admin/accounts/user/reinitialiser_totp.html:43
+msgid "Réinitialiser la double authentification"
+msgstr ""
+
+#: apps/accounts/admin.py:193
+msgid "Lien d'invitation"
+msgstr ""
+
+#: apps/accounts/admin.py:196
+msgid "Généré à l'enregistrement."
+msgstr ""
+
+#: apps/accounts/admin.py:198
+msgid "Invitation utilisée ou expirée."
+msgstr ""
+
+#: apps/accounts/admin.py:219
+#, python-format
+msgid "Lien à transmettre à %(email)s : %(lien)s"
+msgstr ""
+
+#: apps/accounts/apps.py:8
+msgid "Utilisateurs et invitations"
+msgstr ""
+
+#: apps/accounts/forms.py:10
+msgid "Nom complet"
+msgstr ""
+
+#: apps/accounts/forms.py:11
+msgid "Mot de passe"
+msgstr ""
+
+#: apps/accounts/forms.py:13
+msgid "Confirmation du mot de passe"
+msgstr ""
+
+#: apps/accounts/forms.py:24
+msgid "Les deux mots de passe ne correspondent pas."
+msgstr ""
+
 #: apps/accounts/forms.py:59
 msgid "Code à 6 chiffres affiché par l’application"
 msgstr ""
 
-#: apps/adequation/models.py:18
+#: apps/accounts/mfa_reset.py:51
+msgid ""
+"Vous ne pouvez pas réinitialiser votre propre double authentification. Vous "
+"êtes le seul administrateur : utilisez la commande serveur « manage.py "
+"reinitialiser_totp --email … --acteur … --motif … »."
+msgstr ""
+
+#: apps/accounts/mfa_reset.py:58
+msgid ""
+"Vous ne pouvez pas réinitialiser votre propre double authentification : "
+"demandez-le à un autre administrateur."
+msgstr ""
+
+#: apps/accounts/mfa_reset.py:64 apps/accounts/mfa_reset.py:113
+msgid ""
+"Ce compte n’a aucune double authentification active : rien à réinitialiser."
+msgstr ""
+
+#: apps/accounts/mfa_reset.py:109 apps/conformite/droits.py:353
+#, python-format
+msgid "Le motif ne doit pas dépasser %(n)s caractères."
+msgstr ""
+
+#: apps/accounts/models.py:11
+msgid "Administrateur (direction générale)"
+msgstr ""
+
+#: apps/accounts/models.py:12
+msgid "Direction (associés et directeurs)"
+msgstr ""
+
+#: apps/accounts/models.py:14
+msgid "Consultant (vague 2)"
+msgstr ""
+
+#: apps/accounts/models.py:15
+msgid "Client (vague 2)"
+msgstr ""
+
+#: apps/accounts/models.py:40 apps/accounts/models.py:98
+#: apps/evaluation/anomalies/presentation.py:81 apps/recruitment/models.py:521
+msgid "email"
+msgstr ""
+
+#: apps/accounts/models.py:41 apps/recruitment/models.py:504
+msgid "nom complet"
+msgstr ""
+
+#: apps/accounts/models.py:42 apps/accounts/models.py:100
+msgid "rôle"
+msgstr ""
+
+#: apps/accounts/models.py:43
+msgid "actif"
+msgstr ""
+
+#: apps/accounts/models.py:45
+msgid "accès à l'administration"
+msgstr ""
+
+#: apps/accounts/models.py:47 apps/accounts/models.py:52
+msgid "Calculé automatiquement : réservé au rôle administrateur."
+msgstr ""
+
+#: apps/accounts/models.py:50
+msgid "tous les droits"
+msgstr ""
+
+#: apps/accounts/models.py:54
+msgid "date de création"
+msgstr ""
+
+#: apps/accounts/models.py:63
+msgid "utilisateur"
+msgstr ""
+
+#: apps/accounts/models.py:64
+msgid "utilisateurs"
+msgstr ""
+
+#: apps/accounts/models.py:108
+msgid "invité par"
+msgstr ""
+
+#: apps/accounts/models.py:112 apps/adequation/models.py:114
+#: apps/documents/models.py:72 apps/evaluation/models.py:110
+msgid "créée le"
+msgstr ""
+
+#: apps/accounts/models.py:113
+msgid "expire le"
+msgstr ""
+
+#: apps/accounts/models.py:114
+msgid "acceptée le"
+msgstr ""
+
+#: apps/accounts/models.py:125
+msgid "invitation"
+msgstr ""
+
+#: apps/accounts/models.py:126
+msgid "invitations"
+msgstr ""
+
+#: apps/accounts/views.py:57
+msgid "Compte créé. Connectez-vous puis configurez la double authentification."
+msgstr ""
+
+#: apps/adequation/apps.py:8
+msgid "Adéquation CV / offre"
+msgstr ""
+
+#: apps/adequation/models.py:18 apps/documents/models.py:22
+#: apps/evaluation/models.py:273
 msgid "En attente"
 msgstr ""
 
-#: apps/adequation/models.py:19 apps/evaluation/notation_liste.py:56
+#: apps/adequation/models.py:19 apps/documents/models.py:24
+#: apps/evaluation/models.py:274 apps/evaluation/notation_liste.py:56
 msgid "En cours"
 msgstr ""
 
-#: apps/adequation/models.py:20
+#: apps/adequation/models.py:20 apps/documents/models.py:25
+#: apps/evaluation/models.py:275
 msgid "Terminée"
 msgstr ""
 
-#: apps/adequation/models.py:21 apps/documents/presenters.py:25
+#: apps/adequation/models.py:21 apps/documents/models.py:26
+#: apps/documents/presenters.py:25 apps/evaluation/models.py:276
 msgid "Échec"
 msgstr ""
 
-#: apps/adequation/models.py:23
+#: apps/adequation/models.py:23 apps/evaluation/models.py:278
 msgid "Écartée (contrôle de conformité)"
 msgstr ""
 
 #: apps/adequation/models.py:26 apps/documents/presenters.py:100
-#: apps/evaluation/notation_presenters.py:30
-#: templates/adequation/_consulter.html:1
+#: apps/evaluation/models.py:19 apps/evaluation/notation_presenters.py:30
+#: apps/recruitment/models.py:966 templates/adequation/_consulter.html:1
 #: templates/recruitment/_spontanees_resultats.html:44
 msgid "CV"
 msgstr ""
 
 #: apps/adequation/models.py:27 apps/evaluation/anomalies/presentation.py:148
-#: apps/evaluation/notation_presenters.py:75
-#: templates/evaluation/_note_grille.html:110
+#: apps/evaluation/models.py:22 apps/evaluation/notation_presenters.py:75
+#: apps/recruitment/presenters.py:18 templates/evaluation/_note_grille.html:110
 msgid "Données déclarées"
 msgstr ""
 
-#: apps/adequation/presenters.py:28 apps/evaluation/notation_presenters.py:24
+#: apps/adequation/models.py:34 apps/recruitment/models.py:756
+#: apps/recruitment/models.py:871 apps/recruitment/models.py:979
+msgid "candidature"
+msgstr ""
+
+#: apps/adequation/models.py:40 apps/recruitment/models.py:467
+#: apps/recruitment/models.py:672
+msgid "offre d'emploi"
+msgstr ""
+
+#: apps/adequation/models.py:45 apps/documents/models.py:39
+#: apps/evaluation/models.py:72 apps/evaluation/models.py:286
+#: apps/recruitment/models.py:184 apps/recruitment/models.py:456
+#: apps/recruitment/models.py:693
+msgid "statut"
+msgstr ""
+
+#: apps/adequation/models.py:48 apps/evaluation/models.py:289
+msgid "motif d'échec"
+msgstr ""
+
+#: apps/adequation/models.py:50
+msgid "en attente de la lecture du CV"
+msgstr ""
+
+#: apps/adequation/models.py:51
+msgid "score global"
+msgstr ""
+
+#: apps/adequation/models.py:52
+msgid "couverture (%)"
+msgstr ""
+
+#: apps/adequation/models.py:54 apps/evaluation/models.py:220
+msgid "détail par critère"
+msgstr ""
+
+#: apps/adequation/models.py:56
+msgid "points forts"
+msgstr ""
+
+#: apps/adequation/models.py:57
+msgid "écarts"
+msgstr ""
+
+#: apps/adequation/models.py:58
+msgid "questions d'entretien"
+msgstr ""
+
+#: apps/adequation/models.py:60
+msgid "éléments écartés faute de source vérifiable"
+msgstr ""
+
+#: apps/adequation/models.py:63 apps/evaluation/models.py:308
+#: apps/evaluation/models.py:420
+msgid "mentions"
+msgstr ""
+
+#: apps/adequation/models.py:64
+msgid "empreinte de l'offre"
+msgstr ""
+
+#: apps/adequation/models.py:67
+msgid "lecture du CV utilisée"
+msgstr ""
+
+#: apps/adequation/models.py:75
+msgid "pièce CV utilisée"
+msgstr ""
+
+#: apps/adequation/models.py:82
+msgid "pages du CV"
+msgstr ""
+
+#: apps/adequation/models.py:83
+msgid "empreinte du CV"
+msgstr ""
+
+#: apps/adequation/models.py:84
+msgid "confiance de lecture du CV"
+msgstr ""
+
+#: apps/adequation/models.py:86
+msgid "source des dates d'expérience"
+msgstr ""
+
+#: apps/adequation/models.py:93 apps/evaluation/models.py:319
+msgid "appel IA"
+msgstr ""
+
+#: apps/adequation/models.py:99 apps/documents/models.py:45
+#: apps/evaluation/models.py:325
+msgid "modèle IA"
+msgstr ""
+
+#: apps/adequation/models.py:100 apps/documents/models.py:47
+#: apps/evaluation/models.py:326
+msgid "version du prompt"
+msgstr ""
+
+#: apps/adequation/models.py:101
+msgid "version des pondérations"
+msgstr ""
+
+#: apps/adequation/models.py:102 apps/evaluation/models.py:333
+msgid "version du calcul"
+msgstr ""
+
+#: apps/adequation/models.py:103
+msgid "version du moteur d'éligibilité"
+msgstr ""
+
+#: apps/adequation/models.py:106 apps/evaluation/models.py:328
+msgid "version des lexiques"
+msgstr ""
+
+#: apps/adequation/models.py:109
+msgid "lancée par"
+msgstr ""
+
+#: apps/adequation/models.py:113 apps/evaluation/models.py:338
+#: apps/evaluation/models.py:629
+msgid "lot"
+msgstr ""
+
+#: apps/adequation/models.py:115 apps/documents/models.py:73
+#: apps/evaluation/models.py:340
+msgid "démarrée le"
+msgstr ""
+
+#: apps/adequation/models.py:116 apps/documents/models.py:74
+#: apps/evaluation/models.py:341
+msgid "terminée le"
+msgstr ""
+
+#: apps/adequation/models.py:119
+msgid "analyse d'adéquation"
+msgstr ""
+
+#: apps/adequation/models.py:120
+msgid "analyses d'adéquation"
+msgstr ""
+
+#: apps/adequation/models.py:128 apps/adequation/services.py:59
+msgid "Une analyse est déjà en cours pour cette candidature."
+msgstr ""
+
+#: apps/adequation/presenters.py:28 apps/evaluation/models.py:395
+#: apps/evaluation/notation_presenters.py:24
 msgid "Évalué"
 msgstr ""
 
 #: apps/adequation/presenters.py:29 apps/adequation/presenters.py:38
+#: apps/evaluation/models.py:13 apps/evaluation/models.py:397
 #: apps/evaluation/notation_presenters.py:26 apps/recruitment/filters.py:39
-#: apps/recruitment/models.py:604 templates/components/verdict.html:4
+#: apps/recruitment/models.py:627 templates/components/verdict.html:4
 #: templates/recruitment/_offres_tableau.html:8
 #: templates/recruitment/concours_detail.html:48
 msgid "À vérifier"
@@ -82,7 +443,8 @@ msgstr ""
 msgid "Calcul déterministe"
 msgstr ""
 
-#: apps/adequation/presenters.py:32 templates/evaluation/_note_grille.html:99
+#: apps/adequation/presenters.py:32 apps/evaluation/models.py:269
+#: templates/evaluation/_note_grille.html:99
 #: templates/evaluation/_note_grille.html:102
 msgid "Proposition IA"
 msgstr ""
@@ -168,10 +530,6 @@ msgstr ""
 msgid "Aucun CV reçu : l’analyse d’adéquation est impossible."
 msgstr ""
 
-#: apps/adequation/services.py:59
-msgid "Une analyse est déjà en cours pour cette candidature."
-msgstr ""
-
 #: apps/adequation/services.py:62
 msgid ""
 "Le résultat actuel est à jour ; une nouvelle analyse sera créée et "
@@ -233,7 +591,12 @@ msgid ""
 "lancées sur %(t)d ; relancez pour les suivantes."
 msgstr ""
 
-#: apps/audit/filters.py:33 templates/conformite/droits_candidat.html:40
+#: apps/audit/apps.py:8
+msgid "Journal d'audit"
+msgstr ""
+
+#: apps/audit/filters.py:33 apps/conformite/models.py:16
+#: templates/conformite/droits_candidat.html:40
 msgid "Candidature"
 msgstr ""
 
@@ -241,13 +604,14 @@ msgstr ""
 msgid "Pièce"
 msgstr ""
 
-#: apps/audit/filters.py:35 apps/recruitment/spontanee_views.py:27
-#: apps/recruitment/views.py:153 templates/conformite/droits_recherche.html:32
+#: apps/audit/filters.py:35 apps/conformite/models.py:15
+#: apps/recruitment/spontanee_views.py:27 apps/recruitment/views.py:153
+#: templates/conformite/droits_recherche.html:32
 msgid "Candidat"
 msgstr ""
 
 #: apps/audit/filters.py:36 apps/exports/listes.py:154
-#: apps/recruitment/models.py:615 templates/dashboard/index.html:37
+#: apps/recruitment/models.py:638 templates/dashboard/index.html:37
 #: templates/dashboard/index.html:42
 #: templates/evaluation/grille_editeur.html:31
 msgid "Concours"
@@ -257,12 +621,13 @@ msgstr ""
 msgid "Poste de concours"
 msgstr ""
 
-#: apps/audit/filters.py:38 apps/recruitment/models.py:616
+#: apps/audit/filters.py:38 apps/recruitment/models.py:639
 #: templates/recruitment/a_verifier.html:20
 msgid "Offre d’emploi"
 msgstr ""
 
-#: apps/audit/filters.py:39 templates/recruitment/_decisions.html:21
+#: apps/audit/filters.py:39 apps/audit/models.py:28
+#: templates/recruitment/_decisions.html:21
 msgid "Décision"
 msgstr ""
 
@@ -326,6 +691,169 @@ msgstr ""
 msgid "L’adresse IP « %(v)s » est invalide : filtre ignorée."
 msgstr ""
 
+#: apps/audit/models.py:10
+msgid "Connexion"
+msgstr ""
+
+#: apps/audit/models.py:11
+msgid "Échec de connexion"
+msgstr ""
+
+#: apps/audit/models.py:12 templates/base.html:58
+msgid "Déconnexion"
+msgstr ""
+
+#: apps/audit/models.py:13
+msgid "Double authentification activée"
+msgstr ""
+
+#: apps/audit/models.py:14
+msgid "Double authentification désactivée"
+msgstr ""
+
+#: apps/audit/models.py:15
+msgid "Code de double authentification refusé"
+msgstr ""
+
+#: apps/audit/models.py:16
+msgid "Code de récupération utilisé"
+msgstr ""
+
+#: apps/audit/models.py:19
+msgid "Codes de récupération régénérés"
+msgstr ""
+
+#: apps/audit/models.py:21
+msgid "Double authentification réinitialisée"
+msgstr ""
+
+#: apps/audit/models.py:22
+msgid "Invitation créée"
+msgstr ""
+
+#: apps/audit/models.py:23
+msgid "Invitation acceptée"
+msgstr ""
+
+#: apps/audit/models.py:24
+msgid "Consultation"
+msgstr ""
+
+#: apps/audit/models.py:25
+msgid "Création"
+msgstr ""
+
+#: apps/audit/models.py:26
+msgid "Modification"
+msgstr ""
+
+#: apps/audit/models.py:27
+msgid "Suppression"
+msgstr ""
+
+#: apps/audit/models.py:29
+msgid "Synchronisation site"
+msgstr ""
+
+#: apps/audit/models.py:30
+msgid "Export"
+msgstr ""
+
+#: apps/audit/models.py:31
+msgid "Appel IA"
+msgstr ""
+
+#: apps/audit/models.py:32
+msgid "Accès refusé"
+msgstr ""
+
+#: apps/audit/models.py:33 templates/recruitment/_lot_barre.html:12
+#: templates/recruitment/_lot_panneau.html:6
+#: templates/recruitment/lot_page.html:3 templates/recruitment/lot_page.html:6
+msgid "Action en lot"
+msgstr ""
+
+#: apps/audit/models.py:34
+msgid "Détection d'anomalies"
+msgstr ""
+
+#: apps/audit/models.py:36
+msgid "Purge des données personnelles"
+msgstr ""
+
+#: apps/audit/models.py:37
+msgid "Droit d'accès (export des données)"
+msgstr ""
+
+#: apps/audit/models.py:38 apps/conformite/models.py:20
+#: templates/conformite/droits_candidat.html:76
+msgid "Droit de suppression"
+msgstr ""
+
+#: apps/audit/models.py:39
+msgid "Anonymisation du journal"
+msgstr ""
+
+#: apps/audit/models.py:72
+msgid "horodatage"
+msgstr ""
+
+#: apps/audit/models.py:75
+msgid "acteur"
+msgstr ""
+
+#: apps/audit/models.py:81
+msgid "acteur (libellé)"
+msgstr ""
+
+#: apps/audit/models.py:83
+msgid "action"
+msgstr ""
+
+#: apps/audit/models.py:88
+msgid "identifiant objet"
+msgstr ""
+
+#: apps/audit/models.py:89
+msgid "objet"
+msgstr ""
+
+#: apps/audit/models.py:90
+msgid "avant"
+msgstr ""
+
+#: apps/audit/models.py:91
+msgid "après"
+msgstr ""
+
+#: apps/audit/models.py:92
+msgid "adresse IP"
+msgstr ""
+
+#: apps/audit/models.py:93
+msgid "navigateur"
+msgstr ""
+
+#: apps/audit/models.py:95
+msgid "métadonnées"
+msgstr ""
+
+#: apps/audit/models.py:98
+msgid "anonymisée le"
+msgstr ""
+
+#: apps/audit/models.py:102
+msgid "version de l'inventaire appliquée"
+msgstr ""
+
+#: apps/audit/models.py:108
+msgid "entrée du journal d'audit"
+msgstr ""
+
+#: apps/audit/models.py:109
+msgid "journal d'audit"
+msgstr ""
+
 #: apps/audit/views.py:96
 msgid "système"
 msgstr ""
@@ -361,6 +889,52 @@ msgstr ""
 
 #: apps/audit/views.py:251
 msgid "Fiche"
+msgstr ""
+
+#: apps/conformite/apps.py:8
+msgid "Conformité (loi 09-08)"
+msgstr ""
+
+#: apps/conformite/droits.py:64
+msgid "un concours concerné est encore dans le délai de recours"
+msgstr ""
+
+#: apps/conformite/droits.py:66
+msgid "un concours concerné n’est pas marqué « Terminé » (décisions en cours)"
+msgstr ""
+
+#: apps/conformite/droits.py:69
+msgid "une offre d’emploi concernée est encore ouverte (décision en cours)"
+msgstr ""
+
+#: apps/conformite/droits.py:71
+msgid "une lecture, une notation ou une analyse IA est en cours"
+msgstr ""
+
+#: apps/conformite/droits.py:349
+#, python-format
+msgid "Le motif est obligatoire (%(n)s caractères minimum)."
+msgstr ""
+
+#: apps/conformite/droits.py:367
+#, python-format
+msgid ""
+"Suppression refusée : %(blocages)s. Un administrateur peut la forcer avec un "
+"motif renforcé."
+msgstr ""
+
+#: apps/conformite/droits.py:377
+#, python-format
+msgid ""
+"Suppression impossible pour l’instant : %(blocages)s. Réessayez quand le "
+"traitement sera terminé."
+msgstr ""
+
+#: apps/conformite/droits.py:386
+#, python-format
+msgid ""
+"Le forçage exige un motif renforcé (%(n)s caractères minimum) : base légale, "
+"demande reçue, accord du client concerné…"
 msgstr ""
 
 #: apps/conformite/forms.py:10
@@ -403,13 +977,54 @@ msgid ""
 "site."
 msgstr ""
 
-#: apps/conformite/forms.py:52
-msgid "Le motif est obligatoire."
-msgstr ""
-
 #: apps/conformite/forms.py:63
 #, python-format
 msgid "Le forçage exige un motif renforcé de %(n)s caractères minimum."
+msgstr ""
+
+#: apps/conformite/models.py:19
+msgid "Purge (durée de conservation dépassée)"
+msgstr ""
+
+#: apps/conformite/models.py:22
+msgid "type d'objet"
+msgstr ""
+
+#: apps/conformite/models.py:23
+msgid "empreinte HMAC-SHA256 de l'identifiant site"
+msgstr ""
+
+#: apps/conformite/models.py:24 apps/documents/models.py:42
+#: apps/evaluation/models.py:478 apps/evaluation/models.py:627
+msgid "motif"
+msgstr ""
+
+#: apps/conformite/models.py:25
+msgid "exclu le"
+msgstr ""
+
+#: apps/conformite/models.py:28
+msgid "exclusion de la synchronisation"
+msgstr ""
+
+#: apps/conformite/models.py:29
+msgid "exclusions de la synchronisation"
+msgstr ""
+
+#: apps/conformite/models.py:53
+msgid "empreinte de la version de clé"
+msgstr ""
+
+#: apps/conformite/models.py:54
+msgid "enregistrée le"
+msgstr ""
+
+#: apps/conformite/models.py:57
+msgid "version de la clé d'exclusion"
+msgstr ""
+
+#: apps/conformite/models.py:58
+msgid "versions de la clé d'exclusion"
 msgstr ""
 
 #: apps/conformite/views.py:104
@@ -423,102 +1038,198 @@ msgid ""
 "liées. Il ne sera plus réimporté depuis le site."
 msgstr ""
 
-#: apps/documents/lecture.py:65
-msgid "IA non configurée"
+#: apps/documents/apps.py:8
+msgid "Documents"
 msgstr ""
 
 #: apps/documents/lecture.py:66
-msgid "Lecture refusée par l’IA"
+msgid "IA non configurée"
 msgstr ""
 
 #: apps/documents/lecture.py:67
-msgid "Réponse de l’IA invalide"
+msgid "Lecture refusée par l’IA"
 msgstr ""
 
 #: apps/documents/lecture.py:68
-msgid "IA momentanément indisponible"
+msgid "Réponse de l’IA invalide"
 msgstr ""
 
 #: apps/documents/lecture.py:69
-msgid "Erreur lors de l’appel à l’IA"
+msgid "IA momentanément indisponible"
 msgstr ""
 
 #: apps/documents/lecture.py:70
-msgid "Fichier introuvable à la source"
+msgid "Erreur lors de l’appel à l’IA"
 msgstr ""
 
 #: apps/documents/lecture.py:71
-msgid "Emplacement du fichier non autorisé à la lecture"
+msgid "Fichier introuvable à la source"
 msgstr ""
 
 #: apps/documents/lecture.py:72
-msgid "Source des pièces momentanément indisponible"
+msgid "Emplacement du fichier non autorisé à la lecture"
 msgstr ""
 
 #: apps/documents/lecture.py:73
-msgid "Le fichier reçu est vide"
+msgid "Source des pièces momentanément indisponible"
 msgstr ""
 
 #: apps/documents/lecture.py:74
-msgid "Pièce trop volumineuse pour la lecture IA : vérification humaine"
+msgid "Le fichier reçu est vide"
 msgstr ""
 
 #: apps/documents/lecture.py:75
-msgid "Image de plus de 5 Mo : vérification humaine"
+msgid "Pièce trop volumineuse pour la lecture IA : vérification humaine"
 msgstr ""
 
 #: apps/documents/lecture.py:76
-msgid "PDF trop long pour la lecture IA : vérification humaine"
+msgid "Image de plus de 5 Mo : vérification humaine"
 msgstr ""
 
 #: apps/documents/lecture.py:77
-msgid "Texte trop long pour la lecture IA : vérification humaine"
+msgid "PDF trop long pour la lecture IA : vérification humaine"
 msgstr ""
 
 #: apps/documents/lecture.py:78
+msgid "Texte trop long pour la lecture IA : vérification humaine"
+msgstr ""
+
+#: apps/documents/lecture.py:79
 msgid "Format non lu automatiquement : à traiter par un humain"
 msgstr ""
 
-#: apps/documents/lecture.py:80
+#: apps/documents/lecture.py:81
 msgid ""
 "Document Word illisible (endommagé ou trop volumineux une fois décompressé)"
 msgstr ""
 
-#: apps/documents/lecture.py:82
+#: apps/documents/lecture.py:83
 msgid "Image illisible"
 msgstr ""
 
-#: apps/documents/lecture.py:84
+#: apps/documents/lecture.py:85
 msgid ""
 "Image aux dimensions excessives (plus de 8000 × 8000 pixels) : vérification "
 "humaine"
 msgstr ""
 
-#: apps/documents/lecture.py:86
+#: apps/documents/lecture.py:87
 msgid "PDF illisible (protégé ou endommagé)"
 msgstr ""
 
-#: apps/documents/lecture.py:88
+#: apps/documents/lecture.py:89
 msgid ""
 "Scan : lecture IA désactivée (pseudonymisation impossible) — vérification "
 "humaine"
 msgstr ""
 
-#: apps/documents/lecture.py:91
+#: apps/documents/lecture.py:92
 msgid ""
 "Contenu modifié à la source (empreinte différente) : anomalie enregistrée"
 msgstr ""
 
-#: apps/documents/lecture.py:93
+#: apps/documents/lecture.py:94
 msgid "File de traitement indisponible"
 msgstr ""
 
-#: apps/documents/lecture.py:94
+#: apps/documents/lecture.py:95
 msgid "Lecture interrompue (délai dépassé)"
 msgstr ""
 
-#: apps/documents/lecture.py:95
+#: apps/documents/lecture.py:96
 msgid "Lecture des pièces non disponible pour une candidature spontanée."
+msgstr ""
+
+#: apps/documents/models.py:16
+msgid "PDF texte"
+msgstr ""
+
+#: apps/documents/models.py:17
+msgid "Word (texte extrait localement)"
+msgstr ""
+
+#: apps/documents/models.py:18
+msgid "Vision IA (scan/image)"
+msgstr ""
+
+#: apps/documents/models.py:19
+msgid "Saisie manuelle"
+msgstr ""
+
+#: apps/documents/models.py:27 apps/documents/presenters.py:26
+msgid "Ignorée"
+msgstr ""
+
+#: apps/documents/models.py:30
+msgid "Fiche candidature"
+msgstr ""
+
+#: apps/documents/models.py:31
+msgid "Synchronisation du site"
+msgstr ""
+
+#: apps/documents/models.py:34 apps/recruitment/models.py:1003
+msgid "pièce"
+msgstr ""
+
+#: apps/documents/models.py:36
+msgid "type de pièce lu"
+msgstr ""
+
+#: apps/documents/models.py:37
+msgid "méthode"
+msgstr ""
+
+#: apps/documents/models.py:43
+msgid "texte extrait"
+msgstr ""
+
+#: apps/documents/models.py:44
+msgid "données structurées"
+msgstr ""
+
+#: apps/documents/models.py:46 templates/adequation/_section.html:164
+msgid "prompt"
+msgstr ""
+
+#: apps/documents/models.py:48
+msgid "empreinte du contenu lu"
+msgstr ""
+
+#: apps/documents/models.py:49
+msgid "confiance"
+msgstr ""
+
+#: apps/documents/models.py:51
+msgid "pages non lues"
+msgstr ""
+
+#: apps/documents/models.py:55
+msgid "extraits non sourcés"
+msgstr ""
+
+#: apps/documents/models.py:56
+msgid "erreur"
+msgstr ""
+
+#: apps/documents/models.py:60
+msgid "relecture forcée"
+msgstr ""
+
+#: apps/documents/models.py:62 apps/evaluation/models.py:316
+msgid "origine"
+msgstr ""
+
+#: apps/documents/models.py:70
+msgid "déclenchée par"
+msgstr ""
+
+#: apps/documents/models.py:77
+msgid "extraction"
+msgstr ""
+
+#: apps/documents/models.py:78
+msgid "extractions"
 msgstr ""
 
 #: apps/documents/presenters.py:21
@@ -537,10 +1248,6 @@ msgstr ""
 msgid "Obsolète (pièce modifiée depuis la lecture)"
 msgstr ""
 
-#: apps/documents/presenters.py:26
-msgid "Ignorée"
-msgstr ""
-
 #: apps/documents/presenters.py:30
 msgid "Confiance élevée"
 msgstr ""
@@ -553,17 +1260,19 @@ msgstr ""
 msgid "Confiance faible"
 msgstr ""
 
-#: apps/documents/presenters.py:46 apps/recruitment/presenters.py:69
+#: apps/documents/presenters.py:46 apps/recruitment/presenters.py:75
 #: templates/evaluation/_note_liste.html:5
 #: templates/recruitment/_candidatures_resultats.html:47
 msgid "en cours"
 msgstr ""
 
-#: apps/documents/presenters.py:101 apps/evaluation/notation_presenters.py:31
+#: apps/documents/presenters.py:101 apps/evaluation/models.py:20
+#: apps/evaluation/notation_presenters.py:31 apps/recruitment/models.py:967
 msgid "Diplôme"
 msgstr ""
 
-#: apps/documents/presenters.py:102 apps/evaluation/notation_presenters.py:32
+#: apps/documents/presenters.py:102 apps/evaluation/models.py:21
+#: apps/evaluation/notation_presenters.py:32 apps/recruitment/models.py:968
 msgid "Attestation de travail"
 msgstr ""
 
@@ -579,7 +1288,7 @@ msgstr ""
 msgid "Même compte candidat à un autre poste du concours"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:28
+#: apps/evaluation/anomalies/presentation.py:28 apps/evaluation/models.py:532
 msgid "Dossier modifié sur le site après son dépôt"
 msgstr ""
 
@@ -683,11 +1392,7 @@ msgid ""
 "automatique)"
 msgstr ""
 
-#: apps/evaluation/anomalies/presentation.py:81
-msgid "email"
-msgstr ""
-
-#: apps/evaluation/anomalies/presentation.py:82
+#: apps/evaluation/anomalies/presentation.py:82 apps/recruitment/models.py:522
 msgid "téléphone"
 msgstr ""
 
@@ -696,6 +1401,7 @@ msgid "identité"
 msgstr ""
 
 #: apps/evaluation/anomalies/presentation.py:84 apps/exports/candidatures.py:85
+#: apps/recruitment/models.py:524
 #: templates/recruitment/candidature_detail.html:194
 msgid "CIN"
 msgstr ""
@@ -752,6 +1458,10 @@ msgstr ""
 
 #: apps/evaluation/anomalies/resolution.py:122
 msgid "Cette anomalie a déjà été rouverte. La fiche a été actualisée."
+msgstr ""
+
+#: apps/evaluation/apps.py:8
+msgid "Évaluation"
 msgstr ""
 
 #: apps/evaluation/decisions.py:113
@@ -1053,175 +1763,737 @@ msgstr[3] ""
 msgstr[4] ""
 msgstr[5] ""
 
-#: apps/evaluation/notation.py:94
+#: apps/evaluation/libelles_stockes.py:21 apps/exports/candidatures.py:106
+msgid "Niveau d'études"
+msgstr ""
+
+#: apps/evaluation/libelles_stockes.py:22 apps/exports/candidatures.py:107
+#: templates/recruitment/_lecture_donnees.html:9
+#: templates/recruitment/_lecture_pieces.html:47
+#: templates/recruitment/candidature_detail.html:80
+msgid "Spécialité"
+msgstr ""
+
+#: apps/evaluation/libelles_stockes.py:23 apps/exports/candidatures.py:108
+#: templates/recruitment/_lecture_pieces.html:47
+#: templates/recruitment/offre_detail.html:51
+msgid "Expérience"
+msgstr ""
+
+#: apps/evaluation/libelles_stockes.py:24
+#: templates/recruitment/offre_detail.html:52
+msgid "Autres critères"
+msgstr ""
+
+#: apps/evaluation/libelles_stockes.py:29
+msgid "Aucun niveau exigé."
+msgstr ""
+
+#: apps/evaluation/libelles_stockes.py:31
+msgid ""
+"Écart entre le diplôme déclaré et le niveau du profil : appréciation humaine "
+"requise."
+msgstr ""
+
+#: apps/evaluation/libelles_stockes.py:33
+msgid "Aucun diplôme déclaré."
+msgstr ""
+
+#: apps/evaluation/libelles_stockes.py:34
+msgid "Niveau partiel : appréciation humaine requise."
+msgstr ""
+
+#: apps/evaluation/libelles_stockes.py:35
+msgid "Toute spécialité acceptée."
+msgstr ""
+
+#: apps/evaluation/libelles_stockes.py:36
+msgid "Aucune spécialité déclarée sur un diplôme du niveau exigé."
+msgstr ""
+
+#: apps/evaluation/libelles_stockes.py:38
+msgid ""
+"Pas de correspondance automatique avec les spécialités acceptées : "
+"appréciation humaine requise."
+msgstr ""
+
+#: apps/evaluation/libelles_stockes.py:41
+msgid "Aucune exigence d'expérience."
+msgstr ""
+
+#: apps/evaluation/libelles_stockes.py:42
+msgid "Expérience non renseignée."
+msgstr ""
+
+#: apps/evaluation/libelles_stockes.py:43
+msgid "Critères non automatisés, vérification humaine requise."
+msgstr ""
+
+#: apps/evaluation/libelles_stockes.py:48
+msgid "absent de la réponse"
+msgstr ""
+
+#: apps/evaluation/libelles_stockes.py:49
+msgid "incertitude signalée par l’IA"
+msgstr ""
+
+#: apps/evaluation/libelles_stockes.py:50
+msgid "Aucune information dans le dossier pour ce critère"
+msgstr ""
+
+#: apps/evaluation/libelles_stockes.py:51
+msgid "niveau hors échelle"
+msgstr ""
+
+#: apps/evaluation/libelles_stockes.py:52
+msgid "plusieurs propositions pour ce critère"
+msgstr ""
+
+#: apps/evaluation/libelles_stockes.py:53
+msgid "extrait non retrouvé"
+msgstr ""
+
+#: apps/evaluation/libelles_stockes.py:54
+msgid "source non attendue"
+msgstr ""
+
+#: apps/evaluation/libelles_stockes.py:55
+msgid "extrait trop court pour fonder une note"
+msgstr ""
+
+#: apps/evaluation/libelles_stockes.py:56
+msgid "pièce numérisée : extrait non vérifiable mot pour mot"
+msgstr ""
+
+#: apps/evaluation/libelles_stockes.py:57
+msgid "aucune citation vérifiable"
+msgstr ""
+
+#: apps/evaluation/libelles_stockes.py:58
+msgid "contenu suspect dans le dossier"
+msgstr ""
+
+#: apps/evaluation/libelles_stockes.py:59
+msgid "aucune source exploitable"
+msgstr ""
+
+#: apps/evaluation/models.py:11 apps/recruitment/filters.py:37
+#: apps/recruitment/models.py:625 templates/components/verdict.html:4
+msgid "Éligible"
+msgstr ""
+
+#: apps/evaluation/models.py:12 apps/recruitment/filters.py:38
+#: apps/recruitment/models.py:626 templates/components/verdict.html:4
+msgid "Non éligible"
+msgstr ""
+
+#: apps/evaluation/models.py:55
+msgid "Modèle du concours"
+msgstr ""
+
+#: apps/evaluation/models.py:56 apps/recruitment/models.py:166
+msgid "Brouillon"
+msgstr ""
+
+#: apps/evaluation/models.py:57
+msgid "Active"
+msgstr ""
+
+#: apps/evaluation/models.py:58
+msgid "Archivée"
+msgstr ""
+
+#: apps/evaluation/models.py:60 apps/recruitment/models.py:127
+#: apps/recruitment/models.py:510
+msgid "nom"
+msgstr ""
+
+#: apps/evaluation/models.py:70
+msgid "version"
+msgstr ""
+
+#: apps/evaluation/models.py:75
+msgid "révision"
+msgstr ""
+
+#: apps/evaluation/models.py:78
+msgid "modèle copié"
+msgstr ""
+
+#: apps/evaluation/models.py:85
+msgid "version du modèle copiée"
+msgstr ""
+
+#: apps/evaluation/models.py:88
+msgid "figée le"
+msgstr ""
+
+#: apps/evaluation/models.py:91
+msgid "Renseigné à la création du premier score qui référence cette version."
+msgstr ""
+
+#: apps/evaluation/models.py:95
+msgid "créée par"
+msgstr ""
+
+#: apps/evaluation/models.py:103
+msgid "activée par"
+msgstr ""
+
+#: apps/evaluation/models.py:109
+msgid "activée le"
+msgstr ""
+
+#: apps/evaluation/models.py:111
+msgid "modifiée le"
+msgstr ""
+
+#: apps/evaluation/models.py:114
+msgid "grille d'évaluation"
+msgstr ""
+
+#: apps/evaluation/models.py:115
+msgid "grilles d'évaluation"
+msgstr ""
+
+#: apps/evaluation/models.py:167
+msgid "grille"
+msgstr ""
+
+#: apps/evaluation/models.py:172 apps/evaluation/models.py:571
+msgid "code"
+msgstr ""
+
+#: apps/evaluation/models.py:173 apps/recruitment/models.py:1028
+msgid "libellé"
+msgstr ""
+
+#: apps/evaluation/models.py:174 apps/evaluation/models.py:562
+#: apps/recruitment/models.py:180 apps/recruitment/models.py:282
+msgid "description"
+msgstr ""
+
+#: apps/evaluation/models.py:175
+msgid "pondération"
+msgstr ""
+
+#: apps/evaluation/models.py:176
+msgid "note maximale"
+msgstr ""
+
+#: apps/evaluation/models.py:178
+msgid "échelle"
+msgstr ""
+
+#: apps/evaluation/models.py:180
+msgid "Liste ordonnée {niveau, libelle, descripteur} (2 à 6 niveaux)."
+msgstr ""
+
+#: apps/evaluation/models.py:183
+msgid "sources attendues"
+msgstr ""
+
+#: apps/evaluation/models.py:185
+msgid "Codes parmi cv, diplome, attestation, donnees_declarees."
+msgstr ""
+
+#: apps/evaluation/models.py:187
+msgid "consignes pour l'IA"
+msgstr ""
+
+#: apps/evaluation/models.py:188
+msgid "ordre"
+msgstr ""
+
+#: apps/evaluation/models.py:191
+msgid "critère"
+msgstr ""
+
+#: apps/evaluation/models.py:192 templates/evaluation/grille_editeur.html:114
+msgid "critères"
+msgstr ""
+
+#: apps/evaluation/models.py:218
+msgid "résultat"
+msgstr ""
+
+#: apps/evaluation/models.py:222
+msgid "Liste de {critere, verdict, raison, attendu, constate}."
+msgstr ""
+
+#: apps/evaluation/models.py:224 apps/evaluation/models.py:412
+msgid "justification"
+msgstr ""
+
+#: apps/evaluation/models.py:225
+msgid "sources"
+msgstr ""
+
+#: apps/evaluation/models.py:226
+msgid "version du moteur"
+msgstr ""
+
+#: apps/evaluation/models.py:227 apps/evaluation/models.py:339
+#: apps/evaluation/models.py:479 apps/evaluation/models.py:630
+msgid "date"
+msgstr ""
+
+#: apps/evaluation/models.py:230
+msgid "vérification d'éligibilité"
+msgstr ""
+
+#: apps/evaluation/models.py:231
+msgid "vérifications d'éligibilité"
+msgstr ""
+
+#: apps/evaluation/models.py:270 templates/evaluation/_note_grille.html:102
+msgid "Saisie humaine"
+msgstr ""
+
+#: apps/evaluation/models.py:291
+msgid "en attente de la lecture du dossier"
+msgstr ""
+
+#: apps/evaluation/models.py:294
+msgid "note IA (/100)"
+msgstr ""
+
+#: apps/evaluation/models.py:296
+msgid "couverture IA (%)"
+msgstr ""
+
+#: apps/evaluation/models.py:299
+msgid "note retenue (/100)"
+msgstr ""
+
+#: apps/evaluation/models.py:302
+msgid "couverture retenue (%)"
+msgstr ""
+
+#: apps/evaluation/models.py:304
+msgid "notes corrigées"
+msgstr ""
+
+#: apps/evaluation/models.py:306
+msgid "extraits écartés faute de source vérifiable"
+msgstr ""
+
+#: apps/evaluation/models.py:309
+msgid "empreinte du dossier"
+msgstr ""
+
+#: apps/evaluation/models.py:311
+msgid "documents utilisés"
+msgstr ""
+
+#: apps/evaluation/models.py:314
+msgid "Pièces, extractions et pages envoyées (références neutres D1, D2…, DD)."
+msgstr ""
+
+#: apps/evaluation/models.py:331
+msgid "version du contrôle de conformité"
+msgstr ""
+
+#: apps/evaluation/models.py:346
+msgid "score"
+msgstr ""
+
+#: apps/evaluation/models.py:347
+msgid "scores"
+msgstr ""
+
+#: apps/evaluation/models.py:355 apps/evaluation/notation.py:139
+msgid "Une notation est déjà en cours pour cette candidature."
+msgstr ""
+
+#: apps/evaluation/models.py:396 apps/evaluation/notation_presenters.py:25
+#: templates/evaluation/_note_grille.html:140
+msgid "Non évaluable"
+msgstr ""
+
+#: apps/evaluation/models.py:399 apps/evaluation/notation_presenters.py:27
+msgid "Non évalué"
+msgstr ""
+
+#: apps/evaluation/models.py:407
+msgid "état (IA)"
+msgstr ""
+
+#: apps/evaluation/models.py:409
+msgid "raison"
+msgstr ""
+
+#: apps/evaluation/models.py:410
+msgid "niveau proposé"
+msgstr ""
+
+#: apps/evaluation/models.py:411
+msgid "note IA"
+msgstr ""
+
+#: apps/evaluation/models.py:414
+msgid "extraits cités vérifiés"
+msgstr ""
+
+#: apps/evaluation/models.py:416
+msgid "extrait cité du dossier"
+msgstr ""
+
+#: apps/evaluation/models.py:423
+msgid "note retenue"
+msgstr ""
+
+#: apps/evaluation/models.py:426
+msgid "état retenu"
+msgstr ""
+
+#: apps/evaluation/models.py:430
+msgid "note par critère"
+msgstr ""
+
+#: apps/evaluation/models.py:431
+msgid "notes par critère"
+msgstr ""
+
+#: apps/evaluation/models.py:460
+msgid "note corrigée"
+msgstr ""
+
+#: apps/evaluation/models.py:466 apps/evaluation/models.py:622
+msgid "auteur"
+msgstr ""
+
+#: apps/evaluation/models.py:471
+msgid "note avant"
+msgstr ""
+
+#: apps/evaluation/models.py:473
+msgid "état avant"
+msgstr ""
+
+#: apps/evaluation/models.py:475
+msgid "note après"
+msgstr ""
+
+#: apps/evaluation/models.py:477
+msgid "état après"
+msgstr ""
+
+#: apps/evaluation/models.py:484
+msgid "correction de note"
+msgstr ""
+
+#: apps/evaluation/models.py:485
+msgid "corrections de notes"
+msgstr ""
+
+#: apps/evaluation/models.py:515
+msgid "Pièce manquante"
+msgstr ""
+
+#: apps/evaluation/models.py:516
+msgid "Doublon de candidat"
+msgstr ""
+
+#: apps/evaluation/models.py:517
+msgid "Pièce en double"
+msgstr ""
+
+#: apps/evaluation/models.py:518
+msgid "Incohérence de dates"
+msgstr ""
+
+#: apps/evaluation/models.py:519
+msgid "Incohérence de nom"
+msgstr ""
+
+#: apps/evaluation/models.py:520
+msgid "Empreinte de pièce différente"
+msgstr ""
+
+#: apps/evaluation/models.py:524
+msgid "Plusieurs candidatures dans un même concours"
+msgstr ""
+
+#: apps/evaluation/models.py:526
+msgid "Écart entre déclaration et pièce"
+msgstr ""
+
+#: apps/evaluation/models.py:528
+msgid "Pièce non lue automatiquement"
+msgstr ""
+
+#: apps/evaluation/models.py:534 apps/recruitment/models.py:973
+msgid "Autre"
+msgstr ""
+
+#: apps/evaluation/models.py:537
+msgid "Information"
+msgstr ""
+
+#: apps/evaluation/models.py:538
+msgid "Moyenne"
+msgstr ""
+
+#: apps/evaluation/models.py:539
+msgid "Haute"
+msgstr ""
+
+#: apps/evaluation/models.py:544
+msgid "Vérifiée : anomalie confirmée et traitée"
+msgstr ""
+
+#: apps/evaluation/models.py:545
+msgid "Vérifiée : pas une anomalie"
+msgstr ""
+
+#: apps/evaluation/models.py:546
+msgid "Cause disparue, confirmée"
+msgstr ""
+
+#: apps/evaluation/models.py:558
+msgid "Pour un doublon : l'autre candidature concernée."
+msgstr ""
+
+#: apps/evaluation/models.py:560 apps/recruitment/models.py:128
+#: apps/recruitment/models.py:690 apps/recruitment/models.py:981
+#: apps/recruitment/models.py:1026
+msgid "type"
+msgstr ""
+
+#: apps/evaluation/models.py:561
+msgid "gravité"
+msgstr ""
+
+#: apps/evaluation/models.py:563
+msgid "résolue"
+msgstr ""
+
+#: apps/evaluation/models.py:567
+msgid "résolue le"
+msgstr ""
+
+#: apps/evaluation/models.py:568
+msgid "détectée le"
+msgstr ""
+
+#: apps/evaluation/models.py:573
+msgid "clé d'idempotence"
+msgstr ""
+
+#: apps/evaluation/models.py:577
+msgid ""
+"Clé stable et non nominative du constat (une anomalie par clé et "
+"candidature)."
+msgstr ""
+
+#: apps/evaluation/models.py:580
+msgid "détails"
+msgstr ""
+
+#: apps/evaluation/models.py:581
+msgid "version du détecteur"
+msgstr ""
+
+#: apps/evaluation/models.py:583
+msgid "cause disparue le"
+msgstr ""
+
+#: apps/evaluation/models.py:586
+msgid "Cause non constatée lors d'une détection : à confirmer par un humain."
+msgstr ""
+
+#: apps/evaluation/models.py:589
+msgid "issue de la résolution"
+msgstr ""
+
+#: apps/evaluation/models.py:591
+msgid "motif de la résolution"
+msgstr ""
+
+#: apps/evaluation/models.py:594
+#: templates/recruitment/_piece_badge_anomalie.html:1
+#: templates/recruitment/_visionneuse.html:8
+msgid "anomalie"
+msgstr ""
+
+#: apps/evaluation/models.py:595
+msgid "anomalies"
+msgstr ""
+
+#: apps/evaluation/models.py:626 apps/evaluation/models.py:633
+msgid "décision"
+msgstr ""
+
+#: apps/evaluation/models.py:634
+msgid "décisions"
+msgstr ""
+
+#: apps/evaluation/notation.py:96
 #: templates/recruitment/_candidatures_resultats.html:15
 msgid ""
 "Aide à la décision, pas une décision : cette note ne modifie pas le statut "
 "de la candidature. La décision reste humaine et motivée."
 msgstr ""
 
-#: apps/evaluation/notation.py:133
+#: apps/evaluation/notation.py:135
 msgid ""
 "La notation sur grille ne concerne que les candidatures à un poste de "
 "concours."
 msgstr ""
 
-#: apps/evaluation/notation.py:136 templates/recruitment/_lot_barre.html:16
-#: templates/recruitment/_lot_barre.html:39
+#: apps/evaluation/notation.py:138 templates/recruitment/_lot_barre.html:16
+#: templates/recruitment/_lot_barre.html:38
 msgid "Notation IA indisponible : service non configuré."
 msgstr ""
 
-#: apps/evaluation/notation.py:137
-msgid "Une notation est déjà en cours pour cette candidature."
-msgstr ""
-
-#: apps/evaluation/notation.py:142 templates/evaluation/_note_grille.html:39
+#: apps/evaluation/notation.py:144 templates/evaluation/_note_grille.html:39
 msgid ""
 "La note actuelle est à jour ; une nouvelle notation sera créée et remplacera "
 "l’affichage."
 msgstr ""
 
-#: apps/evaluation/notation.py:149
+#: apps/evaluation/notation.py:151
 msgid "Candidature retirée du site"
 msgstr ""
 
-#: apps/evaluation/notation.py:150
+#: apps/evaluation/notation.py:152
 msgid "Aucune grille active pour ce poste"
 msgstr ""
 
-#: apps/evaluation/notation.py:151
+#: apps/evaluation/notation.py:153
 msgid "Candidature non éligible ou rejetée : notation non proposée"
 msgstr ""
 
-#: apps/evaluation/notation.py:152
+#: apps/evaluation/notation.py:154
 msgid "Éligibilité non vérifiée"
 msgstr ""
 
-#: apps/evaluation/notation.py:154
+#: apps/evaluation/notation.py:156
 msgid "Classée non éligible par le moteur : statuez d’abord sur l’éligibilité"
 msgstr ""
 
-#: apps/evaluation/notation.py:157
+#: apps/evaluation/notation.py:159
 msgid ""
 "Le concours est terminé : les notations et corrections sont en lecture seule."
 msgstr ""
 
-#: apps/evaluation/notation.py:163
+#: apps/evaluation/notation.py:165
 msgid "pages numérisées non lues"
 msgstr ""
 
-#: apps/evaluation/notation.py:164
+#: apps/evaluation/notation.py:166
 msgid "document numérisé sans données lues"
 msgstr ""
 
-#: apps/evaluation/notation.py:165
+#: apps/evaluation/notation.py:167
 msgid "lecture en échec"
 msgstr ""
 
-#: apps/evaluation/notation.py:166
+#: apps/evaluation/notation.py:168
 msgid "lecture ignorée"
 msgstr ""
 
-#: apps/evaluation/notation.py:167
+#: apps/evaluation/notation.py:169
 msgid "Délai dépassé : la notation n’a pas abouti ; vous pouvez la relancer."
 msgstr ""
 
-#: apps/evaluation/notation.py:169
+#: apps/evaluation/notation.py:171
 msgid ""
 "Résultat écarté par le contrôle de conformité. Relancez la notation ; si le "
 "problème persiste, signalez-le à un administrateur."
 msgstr ""
 
-#: apps/evaluation/notation.py:173
+#: apps/evaluation/notation.py:175
 msgid ""
 "Dossier trop volumineux pour la notation automatique : notez manuellement."
 msgstr ""
 
-#: apps/evaluation/notation.py:175
+#: apps/evaluation/notation.py:177
 msgid "File de traitement indisponible : relancez la notation."
 msgstr ""
 
-#: apps/evaluation/notation.py:177
+#: apps/evaluation/notation.py:179
 msgid ""
 "La notation n’a pas abouti à la suite d’une erreur interne : vous pouvez la "
 "relancer."
 msgstr ""
 
-#: apps/evaluation/notation.py:180
+#: apps/evaluation/notation.py:182
 msgid ""
 "La personne qui a lancé la notation n’y est plus autorisée : relancez-la."
 msgstr ""
 
-#: apps/evaluation/notation.py:182
+#: apps/evaluation/notation.py:184
 msgid "Grille non conforme : corrigez la grille avant de noter."
 msgstr ""
 
-#: apps/evaluation/notation.py:183
+#: apps/evaluation/notation.py:185
 msgid "Le concours est terminé : la notation n’a pas été exécutée."
 msgstr ""
 
-#: apps/evaluation/notation.py:185
+#: apps/evaluation/notation.py:187
 msgid ""
 "La candidature ne remplit plus les conditions de notation (statut, "
 "éligibilité ou grille) : la notation n’a pas été exécutée."
 msgstr ""
 
-#: apps/evaluation/notation.py:192
+#: apps/evaluation/notation.py:194
 msgid ""
 "Contenu suspect dans le dossier (instructions adressées à l’IA) : les notes "
 "proposées sont à vérifier."
 msgstr ""
 
-#: apps/evaluation/notation.py:196
+#: apps/evaluation/notation.py:198
 msgid ""
 "Note non calculable : aucun document lisible ni aucune donnée déclarée utile "
 "aux critères."
 msgstr ""
 
-#: apps/evaluation/notation.py:201
+#: apps/evaluation/notation.py:203
 msgid "déclaratif (données déclarées seules)"
 msgstr ""
 
-#: apps/evaluation/notation.py:202
+#: apps/evaluation/notation.py:204
 msgid "Lecture peu fiable : vérifiez la pièce dans la visionneuse"
 msgstr ""
 
-#: apps/evaluation/notation.py:969
+#: apps/evaluation/notation.py:925
 #, python-format
 msgid ""
 "Grille non conforme : corrigez le critère « %(libelle)s » avant de noter."
 msgstr ""
 
-#: apps/evaluation/notation.py:1480 apps/evaluation/notation.py:1490
+#: apps/evaluation/notation.py:1436 apps/evaluation/notation.py:1446
 #, python-format
 msgid "Saisissez une note entre 0 et %(max)s, avec 2 décimales au plus."
 msgstr ""
 
-#: apps/evaluation/notation.py:1486
+#: apps/evaluation/notation.py:1442
 msgid "Note invalide."
 msgstr ""
 
-#: apps/evaluation/notation.py:1510
+#: apps/evaluation/notation.py:1466
 #, python-format
 msgid "Le motif est obligatoire (%(min)d à %(max)d caractères)."
 msgstr ""
 
-#: apps/evaluation/notation.py:1561
+#: apps/evaluation/notation.py:1517
 msgid ""
 "Seule la notation courante (terminée) peut être corrigée : une notation "
 "antérieure, échouée ou écartée ne se corrige pas."
 msgstr ""
 
-#: apps/evaluation/notation.py:1572
+#: apps/evaluation/notation.py:1528
 msgid "Critère inconnu pour cette notation."
 msgstr ""
 
-#: apps/evaluation/notation.py:1587
+#: apps/evaluation/notation.py:1543
 msgid ""
 "Une autre correction a été enregistrée entre-temps : vérifiez la note à jour."
 msgstr ""
 
-#: apps/evaluation/notation.py:1593
+#: apps/evaluation/notation.py:1549
 msgid "Aucune modification."
 msgstr ""
 
@@ -1239,15 +2511,6 @@ msgstr ""
 
 #: apps/evaluation/notation_liste.py:55
 msgid "Corrigée"
-msgstr ""
-
-#: apps/evaluation/notation_presenters.py:25
-#: templates/evaluation/_note_grille.html:140
-msgid "Non évaluable"
-msgstr ""
-
-#: apps/evaluation/notation_presenters.py:27
-msgid "Non évalué"
 msgstr ""
 
 #: apps/evaluation/notation_presenters.py:33
@@ -1269,7 +2532,7 @@ msgid ""
 "jour."
 msgstr ""
 
-#: apps/evaluation/notation_presenters.py:136
+#: apps/evaluation/notation_presenters.py:138
 #, python-format
 msgid "pièce n° %(n)s (%(type)s) : %(motif)s"
 msgstr ""
@@ -1285,6 +2548,10 @@ msgstr ""
 
 #: apps/evaluation/services.py:303
 msgid "Le concours est terminé : aucune décision n'est possible."
+msgstr ""
+
+#: apps/exports/apps.py:8
+msgid "Exports"
 msgstr ""
 
 #: apps/exports/candidatures.py:80 apps/exports/listes.py:151
@@ -1385,23 +2652,6 @@ msgstr ""
 #: apps/exports/candidatures.py:103
 #: templates/recruitment/_candidatures_filtres.html:40
 msgid "Présence sur le site"
-msgstr ""
-
-#: apps/exports/candidatures.py:106
-msgid "Niveau d'études"
-msgstr ""
-
-#: apps/exports/candidatures.py:107
-#: templates/recruitment/_lecture_donnees.html:9
-#: templates/recruitment/_lecture_pieces.html:47
-#: templates/recruitment/candidature_detail.html:80
-msgid "Spécialité"
-msgstr ""
-
-#: apps/exports/candidatures.py:108
-#: templates/recruitment/_lecture_pieces.html:47
-#: templates/recruitment/offre_detail.html:51
-msgid "Expérience"
 msgstr ""
 
 #: apps/exports/candidatures.py:110
@@ -1601,7 +2851,7 @@ msgstr ""
 msgid "Liste des candidats retenus (résultats)"
 msgstr ""
 
-#: apps/exports/listes.py:67 apps/recruitment/models.py:1020
+#: apps/exports/listes.py:67 apps/recruitment/models.py:1049
 #: templates/conformite/droits_recherche.html:26
 msgid "Résultats"
 msgstr ""
@@ -1743,6 +2993,30 @@ msgid ""
 "Cette version de la pièce a déjà été acceptée. La fiche a été actualisée."
 msgstr ""
 
+#: apps/recruitment/admin.py:142
+msgid "Référentiels du site (KAN-46)"
+msgstr ""
+
+#: apps/recruitment/admin.py:154
+msgid "Contenu"
+msgstr ""
+
+#: apps/recruitment/admin.py:156
+msgid "Critères d'éligibilité"
+msgstr ""
+
+#: apps/recruitment/admin.py:167
+msgid "Pièces obligatoires (KAN-42)"
+msgstr ""
+
+#: apps/recruitment/admin.py:168
+msgid "Synchronisation"
+msgstr ""
+
+#: apps/recruitment/admin.py:278
+msgid "Poste / offre"
+msgstr ""
+
 #: apps/recruitment/anomalie_views.py:69
 msgid "La détection n’a pas pu aboutir. Réessayez dans quelques instants."
 msgstr ""
@@ -1779,14 +3053,8 @@ msgstr ""
 msgid "Une décision existe déjà : elle n’est pas modifiée."
 msgstr ""
 
-#: apps/recruitment/filters.py:37 apps/recruitment/models.py:602
-#: templates/components/verdict.html:4
-msgid "Éligible"
-msgstr ""
-
-#: apps/recruitment/filters.py:38 apps/recruitment/models.py:603
-#: templates/components/verdict.html:4
-msgid "Non éligible"
+#: apps/recruitment/apps.py:8 templates/recruitment/a_verifier.html:16
+msgid "Recrutement"
 msgstr ""
 
 #: apps/recruitment/filters.py:44 apps/recruitment/filters.py:52
@@ -2112,62 +3380,771 @@ msgid ""
 "minutes."
 msgstr ""
 
-#: apps/recruitment/models.py:600
+#: apps/recruitment/models.py:26
+msgid "créé le"
+msgstr ""
+
+#: apps/recruitment/models.py:27 templates/evaluation/_grilles_concours.html:17
+msgid "modifié le"
+msgstr ""
+
+#: apps/recruitment/models.py:36
+msgid "identifiant site"
+msgstr ""
+
+#: apps/recruitment/models.py:37 apps/recruitment/models.py:1030
+msgid "synchronisé le"
+msgstr ""
+
+#: apps/recruitment/models.py:48
+msgid "Directeur"
+msgstr ""
+
+#: apps/recruitment/models.py:49
+msgid "Chef de département"
+msgstr ""
+
+#: apps/recruitment/models.py:50
+msgid "Chef de division"
+msgstr ""
+
+#: apps/recruitment/models.py:51
+msgid "Chef de service"
+msgstr ""
+
+#: apps/recruitment/models.py:52
+msgid "Responsable"
+msgstr ""
+
+#: apps/recruitment/models.py:53
+msgid "Ingénieur"
+msgstr ""
+
+#: apps/recruitment/models.py:54
+msgid "Architecte"
+msgstr ""
+
+#: apps/recruitment/models.py:55
+msgid "Technicien"
+msgstr ""
+
+#: apps/recruitment/models.py:56
+msgid "Agent"
+msgstr ""
+
+#: apps/recruitment/models.py:57
+msgid "Ouvrier"
+msgstr ""
+
+#: apps/recruitment/models.py:58
+msgid "Ingénieur / Cadre"
+msgstr ""
+
+#: apps/recruitment/models.py:60
+msgid "Cadre"
+msgstr ""
+
+#: apps/recruitment/models.py:61
+msgid "Employé"
+msgstr ""
+
+#: apps/recruitment/models.py:72
+msgid "Présentiel"
+msgstr ""
+
+#: apps/recruitment/models.py:73
+msgid "Hybride"
+msgstr ""
+
+#: apps/recruitment/models.py:74
+msgid "Télétravail"
+msgstr ""
+
+#: apps/recruitment/models.py:83
+msgid "Liste de types de pièce attendue (ex. [\"cv\", \"diplome\"])."
+msgstr ""
+
+#: apps/recruitment/models.py:89
+#, python-format
+msgid "Type de pièce non permis : %(v)s. Valeurs possibles : %(p)s."
+msgstr ""
+
+#: apps/recruitment/models.py:94
+msgid "Un type de pièce est répété."
+msgstr ""
+
+#: apps/recruitment/models.py:105
+msgid "pièces obligatoires"
+msgstr ""
+
+#: apps/recruitment/models.py:112
+msgid ""
+"Liste de types de pièce, ex. [\"cv\", \"diplome\", \"attestation_travail\"]. "
+"Vide : valeur par défaut. [] : aucune pièce obligatoire."
+msgstr ""
+
+#: apps/recruitment/models.py:124
+msgid "Entité publique"
+msgstr ""
+
+#: apps/recruitment/models.py:125
+msgid "Entreprise privée"
+msgstr ""
+
+#: apps/recruitment/models.py:129 apps/recruitment/models.py:281
+#: apps/recruitment/models.py:439 apps/recruitment/models.py:525
+msgid "ville"
+msgstr ""
+
+#: apps/recruitment/models.py:132 apps/recruitment/models.py:174
+#: apps/recruitment/models.py:424
+msgid "organisation"
+msgstr ""
+
+#: apps/recruitment/models.py:133
+msgid "organisations"
+msgstr ""
+
+#: apps/recruitment/models.py:144
+msgid "id du secteur (site)"
+msgstr ""
+
+#: apps/recruitment/models.py:145
+msgid "id de la fonction (site)"
+msgstr ""
+
+#: apps/recruitment/models.py:147
+msgid "fonction (libellé du site)"
+msgstr ""
+
+#: apps/recruitment/models.py:150
+msgid ""
+"Conservé même quand il ne correspond à aucune fonction (famille de métiers)."
+msgstr ""
+
+#: apps/recruitment/models.py:167
+msgid "Postulation ouverte"
+msgstr ""
+
+#: apps/recruitment/models.py:168
+msgid "Postulation terminée"
+msgstr ""
+
+#: apps/recruitment/models.py:169
+msgid "En évaluation"
+msgstr ""
+
+#: apps/recruitment/models.py:170
+msgid "Terminé"
+msgstr ""
+
+#: apps/recruitment/models.py:178 apps/recruitment/models.py:269
+#: apps/recruitment/models.py:437
+msgid "intitulé"
+msgstr ""
+
+#: apps/recruitment/models.py:179 apps/recruitment/models.py:271
+#: apps/recruitment/models.py:438
+msgid "slug"
+msgstr ""
+
+#: apps/recruitment/models.py:181 apps/recruitment/models.py:284
+#: apps/recruitment/models.py:453 apps/recruitment/models.py:1060
+msgid "date de publication"
+msgstr ""
+
+#: apps/recruitment/models.py:182 apps/recruitment/models.py:285
+#: apps/recruitment/models.py:454
+msgid "date limite"
+msgstr ""
+
+#: apps/recruitment/models.py:188
+msgid "plusieurs postes autorisés par candidat"
+msgstr ""
+
+#: apps/recruitment/models.py:190
+msgid "formulaire simplifié"
+msgstr ""
+
+#: apps/recruitment/models.py:192
+msgid "nombre de postes annoncé"
+msgstr ""
+
+#: apps/recruitment/models.py:192
+msgid "Saisi sur le site."
+msgstr ""
+
+#: apps/recruitment/models.py:195
+msgid "archivé sur le site"
+msgstr ""
+
+#: apps/recruitment/models.py:197
+msgid "Informatif : ne termine jamais un concours (KAN-46, règle 25)."
+msgstr ""
+
+#: apps/recruitment/models.py:205 apps/recruitment/models.py:206
+#: apps/recruitment/models.py:267 apps/recruitment/models.py:681
+msgid "concours"
+msgstr ""
+
+#: apps/recruitment/models.py:222
+msgid "niveau d'études minimum"
+msgstr ""
+
+#: apps/recruitment/models.py:225
+msgid "niveau d'études (code du site)"
+msgstr ""
+
+#: apps/recruitment/models.py:228
+msgid "Code tel que saisi sur le site (« NIVEAU_BAC+2 »…), pour l'affichage."
+msgstr ""
+
+#: apps/recruitment/models.py:231
+msgid "spécialités acceptées"
+msgstr ""
+
+#: apps/recruitment/models.py:234
+msgid "Liste de libellés. Vide : toute spécialité acceptée."
+msgstr ""
+
+#: apps/recruitment/models.py:237
+msgid "expérience minimale (années)"
+msgstr ""
+
+#: apps/recruitment/models.py:240
+msgid "expérience maximale (années)"
+msgstr ""
+
+#: apps/recruitment/models.py:243
+msgid "autres critères"
+msgstr ""
+
+#: apps/recruitment/models.py:245
+msgid "Critères non automatisés : vérification humaine."
+msgstr ""
+
+#: apps/recruitment/models.py:270
+msgid "référence"
+msgstr ""
+
+#: apps/recruitment/models.py:272 apps/recruitment/models.py:447
+msgid "secteur"
+msgstr ""
+
+#: apps/recruitment/models.py:273 apps/recruitment/models.py:448
+msgid "fonction"
+msgstr ""
+
+#: apps/recruitment/models.py:274 apps/recruitment/models.py:449
+msgid "nombre de postes"
+msgstr ""
+
+#: apps/recruitment/models.py:276 apps/recruitment/models.py:442
+msgid "mode de travail"
+msgstr ""
+
+#: apps/recruitment/models.py:283
+msgid "missions"
+msgstr ""
+
+#: apps/recruitment/models.py:287
+msgid "heure limite (site, UTC+1)"
+msgstr ""
+
+#: apps/recruitment/models.py:290
+msgid "Heure saisie sur le site, sans fuseau : UTC+1 fixe."
+msgstr ""
+
+#: apps/recruitment/models.py:293
+msgid "étapes"
+msgstr ""
+
+#: apps/recruitment/models.py:296
+msgid "Liste ordonnée {rang, libelle, date} importée du site (lecture seule)."
+msgstr ""
+
+#: apps/recruitment/models.py:299
+msgid "types de diplôme acceptés (indicatif)"
+msgstr ""
+
+#: apps/recruitment/models.py:302
+msgid "Critère indicatif, non interprété par le moteur d'éligibilité."
+msgstr ""
+
+#: apps/recruitment/models.py:306
+msgid "documents demandés"
+msgstr ""
+
+#: apps/recruitment/models.py:308
+msgid "Faux : le site ne demande aucun document (aucune pièce obligatoire)."
+msgstr ""
+
+#: apps/recruitment/models.py:312 apps/recruitment/models.py:664
+#: apps/recruitment/models.py:1054
+msgid "poste de concours"
+msgstr ""
+
+#: apps/recruitment/models.py:313
+msgid "postes de concours"
+msgstr ""
+
+#: apps/recruitment/models.py:418
+msgid "Ouverte"
+msgstr ""
+
+#: apps/recruitment/models.py:419
+msgid "Fermée"
+msgstr ""
+
+#: apps/recruitment/models.py:420
+msgid "Pourvue"
+msgstr ""
+
+#: apps/recruitment/models.py:429
+msgid "entreprise confidentielle"
+msgstr ""
+
+#: apps/recruitment/models.py:433
+msgid ""
+"Affichée « Entreprise confidentielle » : le nom de l’organisation n’est "
+"jamais montré."
+msgstr ""
+
+#: apps/recruitment/models.py:440
+msgid "type de contrat"
+msgstr ""
+
+#: apps/recruitment/models.py:450
+msgid "salaire"
+msgstr ""
+
+#: apps/recruitment/models.py:451
+msgid "fiche de poste"
+msgstr ""
+
+#: apps/recruitment/models.py:452
+msgid "compétences attendues"
+msgstr ""
+
+#: apps/recruitment/models.py:460
+msgid "tranche d'expérience (site)"
+msgstr ""
+
+#: apps/recruitment/models.py:463
+msgid "niveaux d'expérience libres (site)"
+msgstr ""
+
+#: apps/recruitment/models.py:468
+msgid "offres d'emploi"
+msgstr ""
+
+#: apps/recruitment/models.py:500
+msgid "Femme"
+msgstr ""
+
+#: apps/recruitment/models.py:501
+msgid "Homme"
+msgstr ""
+
+#: apps/recruitment/models.py:507
+msgid "Nom complet tel que saisi sur le site (source de vérité)."
+msgstr ""
+
+#: apps/recruitment/models.py:513 apps/recruitment/models.py:519
+msgid "Seulement si fourni séparément et fiable."
+msgstr ""
+
+#: apps/recruitment/models.py:516
+msgid "prénom"
+msgstr ""
+
+#: apps/recruitment/models.py:523
+msgid "date de naissance"
+msgstr ""
+
+#: apps/recruitment/models.py:527
+msgid "région (contrôle des biais uniquement)"
+msgstr ""
+
+#: apps/recruitment/models.py:530
+msgid "sexe (contrôle des biais uniquement)"
+msgstr ""
+
+#: apps/recruitment/models.py:544
+msgid "compte supprimé du site le"
+msgstr ""
+
+#: apps/recruitment/models.py:547
+msgid "compte désactivé sur le site le"
+msgstr ""
+
+#: apps/recruitment/models.py:551 apps/recruitment/models.py:660
+msgid "candidat"
+msgstr ""
+
+#: apps/recruitment/models.py:552
+msgid "candidats"
+msgstr ""
+
+#: apps/recruitment/models.py:623
 msgid "Reçue"
 msgstr ""
 
-#: apps/recruitment/models.py:601
+#: apps/recruitment/models.py:624
 msgid "En analyse"
 msgstr ""
 
-#: apps/recruitment/models.py:605
+#: apps/recruitment/models.py:628
 msgid "Présélectionnée"
 msgstr ""
 
-#: apps/recruitment/models.py:606
+#: apps/recruitment/models.py:629
 msgid "Convoquée"
 msgstr ""
 
-#: apps/recruitment/models.py:607
+#: apps/recruitment/models.py:630
 msgid "Retenue"
 msgstr ""
 
-#: apps/recruitment/models.py:608
+#: apps/recruitment/models.py:631
 msgid "Rejetée"
 msgstr ""
 
-#: apps/recruitment/models.py:610
+#: apps/recruitment/models.py:633
 msgid "Conservée au vivier"
 msgstr ""
 
-#: apps/recruitment/models.py:617
+#: apps/recruitment/models.py:640
 #: templates/recruitment/_fiche_spontanee.html:67
 #: templates/recruitment/candidature_detail.html:33
 msgid "Candidature spontanée"
 msgstr ""
 
-#: apps/recruitment/models.py:622
+#: apps/recruitment/models.py:645
 msgid "Retirée du site"
 msgstr ""
 
-#: apps/recruitment/models.py:623
+#: apps/recruitment/models.py:646
 msgid "Compte supprimé"
 msgstr ""
 
-#: apps/recruitment/models.py:624
+#: apps/recruitment/models.py:647
 msgid "Compte désactivé"
 msgstr ""
 
-#: apps/recruitment/models.py:629
+#: apps/recruitment/models.py:652
 msgid "A postulé depuis à un poste ou une offre"
 msgstr ""
 
-#: apps/recruitment/models.py:630 templates/components/badge_presence.html:6
+#: apps/recruitment/models.py:653 templates/components/badge_presence.html:6
 msgid "CV retiré du site"
 msgstr ""
 
+#: apps/recruitment/models.py:691
+msgid "date de candidature"
+msgstr ""
+
+#: apps/recruitment/models.py:696
+msgid "données déclarées"
+msgstr ""
+
+#: apps/recruitment/models.py:699
+msgid "Formation et expériences saisies par le candidat sur le site."
+msgstr ""
+
+#: apps/recruitment/models.py:703
+msgid "anomalies vérifiées le"
+msgstr ""
+
+#: apps/recruitment/models.py:708
+msgid "empreinte des données sources"
+msgstr ""
+
+#: apps/recruitment/models.py:711
+msgid "modifiée sur le site le"
+msgstr ""
+
+#: apps/recruitment/models.py:715
+msgid "Dernière modification du dossier constatée sur le site après son dépôt."
+msgstr ""
+
+#: apps/recruitment/models.py:718
+msgid "modifiée après une décision humaine"
+msgstr ""
+
+#: apps/recruitment/models.py:724 apps/recruitment/models.py:998
+msgid "absente du site le"
+msgstr ""
+
+#: apps/recruitment/models.py:727
+msgid "motif de l'absence"
+msgstr ""
+
+#: apps/recruitment/models.py:737
+msgid "présence vérifiée le"
+msgstr ""
+
+#: apps/recruitment/models.py:743
+msgid "hors périmètre depuis le"
+msgstr ""
+
+#: apps/recruitment/models.py:746
+msgid "motif de la sortie du périmètre"
+msgstr ""
+
+#: apps/recruitment/models.py:757
+msgid "candidatures"
+msgstr ""
+
+#: apps/recruitment/models.py:775
+msgid ""
+"Type et cible incohérents : un poste pour un concours, une offre pour une "
+"offre d'emploi, ni l'un ni l'autre pour une candidature spontanée."
+msgstr ""
+
+#: apps/recruitment/models.py:785
+msgid "Statut non permis pour ce type de candidature."
+msgstr ""
+
+#: apps/recruitment/models.py:793
+msgid "Ce candidat a déjà postulé à ce poste."
+msgstr ""
+
+#: apps/recruitment/models.py:876
+msgid "fonction souhaitée"
+msgstr ""
+
+#: apps/recruitment/models.py:879
+msgid "fonction souhaitée (libellé du site)"
+msgstr ""
+
+#: apps/recruitment/models.py:882
+msgid "Libellé d'origine quand il ne correspond à aucune fonction connue."
+msgstr ""
+
+#: apps/recruitment/models.py:884
+msgid "secteur souhaité"
+msgstr ""
+
+#: apps/recruitment/models.py:886
+msgid "lieu de travail souhaité"
+msgstr ""
+
+#: apps/recruitment/models.py:889
+msgid "Préférence de mobilité déclarée, distincte de la ville de résidence."
+msgstr ""
+
+#: apps/recruitment/models.py:891
+msgid "disponibilité"
+msgstr ""
+
+#: apps/recruitment/models.py:892
+msgid "message du candidat"
+msgstr ""
+
+#: apps/recruitment/models.py:893
+msgid "message tronqué"
+msgstr ""
+
+#: apps/recruitment/models.py:895
+msgid "consentement au vivier"
+msgstr ""
+
+#: apps/recruitment/models.py:895
+msgid "Vide : non renseigné."
+msgstr ""
+
+#: apps/recruitment/models.py:897
+msgid "consentement le"
+msgstr ""
+
+#: apps/recruitment/models.py:899
+msgid "dernière mise à jour à la source"
+msgstr ""
+
+#: apps/recruitment/models.py:904
+msgid ""
+"Point de départ de la conservation : date de mise à jour du profil, ou date "
+"de la synchronisation qui a constaté un changement du profil (KAN-46, règle "
+"63)."
+msgstr ""
+
+#: apps/recruitment/models.py:911
+msgid "poste actuel"
+msgstr ""
+
+#: apps/recruitment/models.py:913
+msgid "fonction actuelle"
+msgstr ""
+
+#: apps/recruitment/models.py:916
+msgid "fonction actuelle (libellé du site)"
+msgstr ""
+
+#: apps/recruitment/models.py:920
+msgid ""
+"Libellé du site quand il ne correspond à aucune fonction (famille de "
+"métiers)."
+msgstr ""
+
+#: apps/recruitment/models.py:923
+msgid "secteur actuel"
+msgstr ""
+
+#: apps/recruitment/models.py:924
+msgid "pays de recherche d'emploi"
+msgstr ""
+
+#: apps/recruitment/models.py:926
+msgid "tranche d'expérience déclarée"
+msgstr ""
+
+#: apps/recruitment/models.py:928
+msgid "niveau d'études déclaré"
+msgstr ""
+
+#: apps/recruitment/models.py:931
+msgid "souhaits d'une candidature spontanée"
+msgstr ""
+
+#: apps/recruitment/models.py:932
+msgid "souhaits des candidatures spontanées"
+msgstr ""
+
+#: apps/recruitment/models.py:969
+msgid "Lettre de motivation"
+msgstr ""
+
+#: apps/recruitment/models.py:972
+msgid "Dossier combiné (plusieurs documents)"
+msgstr ""
+
+#: apps/recruitment/models.py:982
+msgid "nom du fichier"
+msgstr ""
+
+#: apps/recruitment/models.py:984
+msgid "référence du fichier"
+msgstr ""
+
+#: apps/recruitment/models.py:984
+msgid "Clé Spaces (ou fixture://…)."
+msgstr ""
+
+#: apps/recruitment/models.py:986
+msgid "type MIME"
+msgstr ""
+
+#: apps/recruitment/models.py:987
+msgid "taille (octets)"
+msgstr ""
+
+#: apps/recruitment/models.py:988
+msgid "empreinte SHA-256"
+msgstr ""
+
+#: apps/recruitment/models.py:989 templates/recruitment/_visionneuse.html:11
+#: templates/recruitment/candidature_detail.html:220
+msgid "reçue le"
+msgstr ""
+
+#: apps/recruitment/models.py:993
+msgid "remplacée sur le site le"
+msgstr ""
+
+#: apps/recruitment/models.py:996
+msgid "Version remplacée par une nouvelle version sur le site (CV)."
+msgstr ""
+
+#: apps/recruitment/models.py:1004
+msgid "pièces"
+msgstr ""
+
 #: apps/recruitment/models.py:1021
+#: templates/recruitment/poste_candidatures.html:30
+msgid "Secteur"
+msgstr ""
+
+#: apps/recruitment/models.py:1022
+#: templates/recruitment/poste_candidatures.html:29
+msgid "Fonction"
+msgstr ""
+
+#: apps/recruitment/models.py:1023
+msgid "Type de diplôme"
+msgstr ""
+
+#: apps/recruitment/models.py:1024
+msgid "Domaine d'éducation"
+msgstr ""
+
+#: apps/recruitment/models.py:1027
+msgid "id sur le site"
+msgstr ""
+
+#: apps/recruitment/models.py:1029
+msgid "présent sur le site"
+msgstr ""
+
+#: apps/recruitment/models.py:1033
+msgid "valeur de référentiel du site"
+msgstr ""
+
+#: apps/recruitment/models.py:1034
+msgid "référentiels du site"
+msgstr ""
+
+#: apps/recruitment/models.py:1050
 msgid "Actualité"
+msgstr ""
+
+#: apps/recruitment/models.py:1058
+msgid "nature"
+msgstr ""
+
+#: apps/recruitment/models.py:1059
+msgid "titre"
+msgstr ""
+
+#: apps/recruitment/models.py:1062
+msgid "retirée du site le"
+msgstr ""
+
+#: apps/recruitment/models.py:1065
+msgid "Dépubliée ou supprimée sur le site : conservée, plus affichée."
+msgstr ""
+
+#: apps/recruitment/models.py:1069
+msgid "publication d'un poste"
+msgstr ""
+
+#: apps/recruitment/models.py:1070
+msgid "publications des postes"
+msgstr ""
+
+#: apps/recruitment/models.py:1085
+msgctxt "modèle de données"
+msgid "modèle"
+msgstr ""
+
+#: apps/recruitment/models.py:1086
+msgid "identifiant de l'objet"
+msgstr ""
+
+#: apps/recruitment/models.py:1087
+msgid "ancien identifiant"
+msgstr ""
+
+#: apps/recruitment/models.py:1088
+msgid "nouvel identifiant"
+msgstr ""
+
+#: apps/recruitment/models.py:1091
+msgid "identifiant hérité"
+msgstr ""
+
+#: apps/recruitment/models.py:1092
+msgid "identifiants hérités"
 msgstr ""
 
 #: apps/recruitment/notation_views.py:110
@@ -2182,13 +4159,24 @@ msgstr ""
 msgid "Note corrigée et inscrite au journal."
 msgstr ""
 
-#: apps/recruitment/presenters.py:25
+#: apps/recruitment/presenters.py:19
+msgid "Pièces extraites"
+msgstr ""
+
+#: apps/recruitment/presenters.py:31
 msgid "Date manquante"
 msgstr ""
 
-#: apps/recruitment/presenters.py:94 templates/evaluation/_note_grille.html:110
+#: apps/recruitment/presenters.py:100
+#: templates/evaluation/_note_grille.html:110
 #, python-format
 msgid "Pièce n° %(n)s"
+msgstr ""
+
+#: apps/recruitment/presenters.py:104
+#, python-format
+msgctxt "page"
+msgid "p. %(pages)s"
 msgstr ""
 
 #: apps/recruitment/spontanee_views.py:29
@@ -2584,10 +4572,6 @@ msgstr[4] ""
 msgstr[5] ""
 
 #: templates/adequation/_section.html:164
-msgid "prompt"
-msgstr ""
-
-#: templates/adequation/_section.html:164
 msgid "pondérations"
 msgstr ""
 
@@ -2648,11 +4632,6 @@ msgstr ""
 
 #: templates/adequation/lot_confirmation.html:28
 msgid "Revenir à l’offre"
-msgstr ""
-
-#: templates/admin/accounts/user/change_form.html:7
-#: templates/admin/accounts/user/reinitialiser_totp.html:43
-msgid "Réinitialiser la double authentification"
 msgstr ""
 
 #: templates/admin/accounts/user/reinitialiser_totp.html:7
@@ -3044,15 +5023,6 @@ msgstr ""
 msgid "Menu utilisateur"
 msgstr ""
 
-#: templates/base.html:56 templates/mfa/authenticate.html:6
-#: templates/mfa/authenticate.html:8
-msgid "Double authentification"
-msgstr ""
-
-#: templates/base.html:58
-msgid "Déconnexion"
-msgstr ""
-
 #: templates/base.html:73
 msgid ""
 "Outil interne réservé à la direction · Données personnelles protégées (loi "
@@ -3131,10 +5101,6 @@ msgstr ""
 
 #: templates/conformite/droits_candidat.html:70
 msgid "Exporter les données (JSON)"
-msgstr ""
-
-#: templates/conformite/droits_candidat.html:76
-msgid "Droit de suppression"
 msgstr ""
 
 #: templates/conformite/droits_candidat.html:80
@@ -3396,10 +5362,6 @@ msgid "Modèle du concours : version %(v)s"
 msgstr ""
 
 #: templates/evaluation/_grilles_concours.html:17
-msgid "modifié le"
-msgstr ""
-
-#: templates/evaluation/_grilles_concours.html:17
 msgid "Aucun modèle de grille pour ce concours."
 msgstr ""
 
@@ -3579,10 +5541,6 @@ msgstr ""
 #: templates/evaluation/_note_grille.html:102
 #, python-format
 msgid "Corrigée par %(qui)s le %(date)s"
-msgstr ""
-
-#: templates/evaluation/_note_grille.html:102
-msgid "Saisie humaine"
 msgstr ""
 
 #: templates/evaluation/_note_grille.html:103
@@ -3816,10 +5774,6 @@ msgstr ""
 msgid ""
 "Sans confirmation, rien ne change : cliquez sur « Confirmer l’activation » "
 "pour poursuivre."
-msgstr ""
-
-#: templates/evaluation/grille_editeur.html:114
-msgid "critères"
 msgstr ""
 
 #: templates/evaluation/grille_editeur.html:119
@@ -4952,12 +6906,6 @@ msgstr ""
 msgid "Actions en lot"
 msgstr ""
 
-#: templates/recruitment/_lot_barre.html:12
-#: templates/recruitment/_lot_panneau.html:6
-#: templates/recruitment/lot_page.html:3 templates/recruitment/lot_page.html:6
-msgid "Action en lot"
-msgstr ""
-
 #: templates/recruitment/_lot_barre.html:14
 msgid "— Choisir une action —"
 msgstr ""
@@ -4966,17 +6914,7 @@ msgstr ""
 msgid "Enregistrer une décision"
 msgstr ""
 
-#: templates/recruitment/_lot_barre.html:23
-#, python-format
-msgid "%%n candidature sélectionnée"
-msgstr ""
-
-#: templates/recruitment/_lot_barre.html:23
-#, python-format
-msgid "%%n candidatures sélectionnées"
-msgstr ""
-
-#: templates/recruitment/_lot_barre.html:23
+#: templates/recruitment/_lot_barre.html:22
 #: templates/recruitment/_lot_recapitulatif.html:3
 #, python-format
 msgid "%(n)s candidature sélectionnée"
@@ -4988,11 +6926,11 @@ msgstr[3] ""
 msgstr[4] ""
 msgstr[5] ""
 
-#: templates/recruitment/_lot_barre.html:25
+#: templates/recruitment/_lot_barre.html:24
 msgid "Appliquer à la sélection"
 msgstr ""
 
-#: templates/recruitment/_lot_barre.html:26
+#: templates/recruitment/_lot_barre.html:25
 #, python-format
 msgid "Appliquer au %(n)s résultat du filtre"
 msgid_plural "Appliquer aux %(n)s résultats du filtre"
@@ -5003,14 +6941,14 @@ msgstr[3] ""
 msgstr[4] ""
 msgstr[5] ""
 
-#: templates/recruitment/_lot_barre.html:28
+#: templates/recruitment/_lot_barre.html:27
 msgid ""
 "La sélection ne vaut que pour la page affichée. Un récapitulatif s’affiche "
 "avant toute exécution ; les décisions défavorables et « Retenue » se "
 "prennent depuis la fiche."
 msgstr ""
 
-#: templates/recruitment/_lot_barre.html:38
+#: templates/recruitment/_lot_barre.html:37
 msgid "Noter les candidatures sans note à jour"
 msgstr ""
 
@@ -5363,11 +7301,6 @@ msgstr[3] ""
 msgstr[4] ""
 msgstr[5] ""
 
-#: templates/recruitment/_piece_badge_anomalie.html:1
-#: templates/recruitment/_visionneuse.html:8
-msgid "anomalie"
-msgstr ""
-
 #: templates/recruitment/_poste_calendrier.html:8
 msgid "Clôture des candidatures"
 msgstr ""
@@ -5461,11 +7394,6 @@ msgstr ""
 msgid "Taille inconnue"
 msgstr ""
 
-#: templates/recruitment/_visionneuse.html:11
-#: templates/recruitment/candidature_detail.html:220
-msgid "reçue le"
-msgstr ""
-
 #: templates/recruitment/_visionneuse.html:12
 msgid "Empreinte non disponible : intégrité non vérifiée"
 msgstr ""
@@ -5533,10 +7461,6 @@ msgstr ""
 
 #: templates/recruitment/a_verifier.html:16
 msgid "Type"
-msgstr ""
-
-#: templates/recruitment/a_verifier.html:16
-msgid "Recrutement"
 msgstr ""
 
 #: templates/recruitment/a_verifier.html:20
@@ -5780,10 +7704,6 @@ msgstr ""
 msgid "site : %(t)s"
 msgstr ""
 
-#: templates/recruitment/offre_detail.html:52
-msgid "Autres critères"
-msgstr ""
-
 #: templates/recruitment/offre_detail.html:53
 msgid "Salaire"
 msgstr ""
@@ -5843,16 +7763,8 @@ msgid "Aucun niveau exigé"
 msgstr ""
 
 #: templates/recruitment/poste_candidatures.html:29
-msgid "Fonction"
-msgstr ""
-
-#: templates/recruitment/poste_candidatures.html:29
 #, python-format
 msgid "id site %(id)s"
-msgstr ""
-
-#: templates/recruitment/poste_candidatures.html:30
-msgid "Secteur"
 msgstr ""
 
 #: templates/recruitment/poste_candidatures.html:31
