@@ -50,6 +50,11 @@ CREATE FUNCTION mafoa_ro.snapshot_minimal(s jsonb) RETURNS jsonb LANGUAGE sql IM
     )) END
 $$;
 
+-- Chaque vue n'expose que les colonnes lues (database_source.COLONNES_LUES, égalité contrôlée
+-- par les tests et par verifier_acces_site). Vues filtrées (WHERE sur des données personnelles) :
+-- WITH (security_barrier), pour que le filtre soit appliqué avant toute fonction de la requête
+-- appelante (aucune fuite de lignes hors périmètre par une condition ajoutée).
+
 -- Référentiels (relecture complète).
 CREATE VIEW mafoa_ro.secteurs AS SELECT id, name FROM condidat_sector;
 CREATE VIEW mafoa_ro.fonctions AS SELECT id, name FROM condidat_jobfunction;
@@ -67,7 +72,7 @@ SELECT id, title, slug, etablissement_id, description, number_of_positions, acti
 FROM concours_concourbundle;
 
 CREATE VIEW mafoa_ro.postes AS
-SELECT id, bundle_id, title, adress, description, missions, conditions, required_documents, slug,
+SELECT id, bundle_id, title, adress, description, missions, conditions, slug,
        remote_work, number_of_positions, sector_id, function_id, required_education_level,
        publication_date, application_deadline, application_deadline_time, allow_documents,
        is_active, step_1, step_1_date, step_2, step_2_date, step_3, step_3_date, step_4,
@@ -112,10 +117,10 @@ CREATE VIEW mafoa_ro.comptes AS SELECT id, is_active FROM users_mycustomuser;
 -- Profils : seulement ceux du périmètre (compte ayant postulé, ou profil avec CV) et au nom
 -- non vide ; ni civilité, ni adresse, ni LinkedIn, ni salaire, ni région, ni photo
 -- (profile_picture n'est exposée dans AUCUNE vue). CIN et date de naissance : voir ci-dessous.
-CREATE VIEW mafoa_ro.profils AS
+CREATE VIEW mafoa_ro.profils WITH (security_barrier) AS
 SELECT q.* FROM (
   SELECT p.id, p.user_id, p.full_name, p.email, p.phone_number, p.cin, p.birth_date, p.city,
-         p.education_level, p.education_field, p.experience_level, p.current_job_title,
+         p.education_level, p.experience_level, p.current_job_title,
          p.current_function_id, p.current_sector_id, p.job_search_country, p.resume, p.bio,
          p.created_at, p.updated_at,
          EXISTS (SELECT 1 FROM concours_concourapplication a WHERE a.candidate_id = p.user_id)
@@ -128,16 +133,16 @@ WHERE q.a_postule OR COALESCE(q.resume, '') <> '';
 
 -- Sous-listes de la CVthèque (sans horodatage au site), profils du périmètre seulement,
 -- colonnes lues seulement (ni ville ni pays des expériences).
-CREATE VIEW mafoa_ro.experiences AS
+CREATE VIEW mafoa_ro.experiences WITH (security_barrier) AS
 SELECT candidate_profile_id, job_title, company, function_id, sector_id, start_date, end_date
 FROM condidat_workexperience WHERE candidate_profile_id IN (SELECT id FROM mafoa_ro.profils);
-CREATE VIEW mafoa_ro.formations AS
+CREATE VIEW mafoa_ro.formations WITH (security_barrier) AS
 SELECT candidate_profile_id, institution, degree, field_of_study, start_date, end_date
 FROM condidat_educationdiplome WHERE candidate_profile_id IN (SELECT id FROM mafoa_ro.profils);
-CREATE VIEW mafoa_ro.langues AS
+CREATE VIEW mafoa_ro.langues WITH (security_barrier) AS
 SELECT candidate_profile_id, language, proficiency
 FROM condidat_language WHERE candidate_profile_id IN (SELECT id FROM mafoa_ro.profils);
-CREATE VIEW mafoa_ro.certificats AS
+CREATE VIEW mafoa_ro.certificats WITH (security_barrier) AS
 SELECT candidate_profile_id, certificate_name, institution, issue_date
 FROM condidat_certificate WHERE candidate_profile_id IN (SELECT id FROM mafoa_ro.profils);
 
@@ -145,7 +150,7 @@ FROM condidat_certificate WHERE candidate_profile_id IN (SELECT id FROM mafoa_ro
 CREATE VIEW mafoa_ro.identifiants_candidatures AS
 SELECT 'CA-' || id::text AS source_id FROM concours_concourapplication
 UNION ALL SELECT 'JA-' || id::text FROM job_offer_jobapplication;
-CREATE VIEW mafoa_ro.identifiants_profils AS
+CREATE VIEW mafoa_ro.identifiants_profils WITH (security_barrier) AS
 SELECT 'CP-' || p.id::text AS source_id,
        COALESCE(p.resume, '') <> '' AS a_un_cv,
        EXISTS (SELECT 1 FROM concours_concourapplication a WHERE a.candidate_id = p.user_id)
@@ -158,7 +163,7 @@ SELECT 'U-' || id::text AS source_id, is_active FROM users_mycustomuser;
 -- SHA-256 du nom en base, correspondance.version_fichier ; sha256() : PostgreSQL ≥ 11). Le CV
 -- d'une candidature à une offre est lu dans mafoa_ro.profils, comme par list_pieces (un profil
 -- au nom vide n'expose pas son CV).
-CREATE VIEW mafoa_ro.identifiants_pieces AS
+CREATE VIEW mafoa_ro.identifiants_pieces WITH (security_barrier) AS
 SELECT 'CA-' || id::text || '-doc' AS source_id
 FROM concours_concourapplication WHERE COALESCE(documents, '') <> ''
 UNION ALL

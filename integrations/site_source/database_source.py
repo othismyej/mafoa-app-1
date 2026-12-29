@@ -12,8 +12,9 @@ Spécification : ``docs/specs/KAN-26-27-database-source-spaces.md``.
 - **Conversions partagées avec** ``FixtureSource`` : ``correspondance`` (données déclarées,
   identité, profil CVthèque, empreintes, versions de CV), ``identifiants``, ``referentiels``.
 - **Jamais d'écriture** : rôle ``SELECT`` seul, session ``default_transaction_read_only``,
-  garde ``execute_wrapper``, router ; contrôle de la session à la première requête
-  (``AccesSiteNonSur`` si elle n'est pas en lecture seule ou si le rôle est superutilisateur).
+  garde ``execute_wrapper``, router ; contrôle de la session avant la première requête de
+  chaque connexion (``AccesSiteNonSur`` si elle n'est pas en lecture seule ou si le rôle a un
+  attribut d'administration).
 - **Aucune transaction** sur ``site`` (autocommit, jamais ``transaction.atomic(using="site")``).
 """
 
@@ -108,6 +109,64 @@ COLONNES_LUES: dict[str, tuple[str, ...]] = {
     "identifiants_comptes": ("source_id", "is_active"),
     "identifiants_pieces": ("source_id",),
 }  # fmt: skip
+
+
+def colonnes(vue: str, alias: str = "") -> str:
+    """Liste SQL des colonnes lues de ``vue`` (jamais ``SELECT *`` : une colonne ajoutée à une
+    vue n'est pas lue sans revue), préfixées par ``alias`` si donné."""
+    prefixe = f"{alias}." if alias else ""
+    return ", ".join(prefixe + c for c in COLONNES_LUES[vue])
+
+
+#: Clés admises dans ``profile_snapshot`` (vues ``candidatures_concours`` et
+#: ``candidatures_offres``) : celles que filtre ``mafoa_ro.snapshot_minimal`` (§4 du contrat),
+#: lues par ``correspondance``. Toute autre clé effectivement présente est un écart
+#: (``verifier_acces_site``) ; ``None`` = clés de premier niveau.
+CLES_SNAPSHOT: dict[str | None, frozenset[str]] = {
+    None: frozenset(
+        {
+            "education_level",
+            "experience_level",
+            "current_job_title",
+            "current_function",
+            "current_sector",
+            "educations",
+            "work_experiences",
+            "languages",
+            "certificates",
+        }
+    ),
+    "educations": frozenset({"institution", "degree", "field_of_study", "start_date", "end_date"}),
+    "work_experiences": frozenset(
+        {"job_title", "company", "function", "sector", "start_date", "end_date"}
+    ),
+    "languages": frozenset({"language", "proficiency"}),
+    "certificates": frozenset({"certificate_name", "institution", "issue_date"}),
+}
+
+
+def cles_hors_liste_blanche(snapshot) -> set[str]:
+    """Clés d'un snapshot (décodé) absentes de :data:`CLES_SNAPSHOT`, sous-listes comprises
+    (``"educations.cin"``). Un snapshot qui n'est pas un objet n'apporte aucune clé."""
+    snapshot = _json(snapshot)
+    if not isinstance(snapshot, dict):
+        return set()
+    hors = {c for c in snapshot if c not in CLES_SNAPSHOT[None]}
+    for liste, admises in CLES_SNAPSHOT.items():
+        if liste is None:
+            continue
+        elements = snapshot.get(liste)
+        if not isinstance(elements, list):
+            if elements is not None:
+                hors.add(f"{liste} (non liste)")
+            continue
+        for element in elements:
+            if isinstance(element, dict):
+                hors |= {f"{liste}.{c}" for c in element if c not in admises}
+            else:
+                hors.add(f"{liste} (élément non objet)")
+    return hors
+
 
 #: Colonnes qui ne doivent figurer dans **aucune** vue ``mafoa_ro`` (règle 44).
 COLONNES_INTERDITES = frozenset(
@@ -250,7 +309,7 @@ def _profil_brut(ligne: dict, sous_listes: dict) -> dict:
 # --------------------------------------------------------------------------------------
 
 _SPONTANEES = (
-    "SELECT * FROM mafoa_ro.profils "
+    f"SELECT {colonnes('profils')} FROM mafoa_ro.profils "  # noqa: S608 — colonnes constantes
     "WHERE NOT a_postule AND COALESCE(full_name, '') <> '' AND COALESCE(resume, '') <> '' "
     "ORDER BY id"
 )
@@ -281,7 +340,9 @@ class DatabaseSource(SiteSource):
         self._connexion_fournie = connexion
         self._lecteur = lecteur
         self._maintenant = maintenant
-        self._session_controlee = False
+        # Connexion brute dont la session a été contrôlée : une nouvelle connexion (fermée puis
+        # rouverte, CONN_MAX_AGE=0) est contrôlée à nouveau avant toute lecture.
+        self._connexion_controlee = None
 
     # --- Accès à la base ---------------------------------------------------------------
     def _connexion(self):
@@ -292,7 +353,11 @@ class DatabaseSource(SiteSource):
         return connections[self.alias]
 
     def _lignes(self, sql: str, params=None) -> list[dict]:
-        if not self._session_controlee:
+        connexion = self._connexion()
+        connexion.ensure_connection()
+        if self._connexion_controlee is None or self._connexion_controlee is not (
+            connexion.connection
+        ):
             self.controler_session()
         return self._executer(sql, params)
 
@@ -322,7 +387,7 @@ class DatabaseSource(SiteSource):
         if any(etat[k] for k in ("rolsuper", "rolcreaterole", "rolcreatedb", "rolreplication",
                                  "rolbypassrls")):  # fmt: skip
             raise AccesSiteNonSur("Base du site : le rôle de connexion a trop de droits.")
-        self._session_controlee = True
+        self._connexion_controlee = self._connexion().connection
 
     @property
     def maintenant(self) -> datetime:
@@ -386,7 +451,10 @@ class DatabaseSource(SiteSource):
 
     def list_concours(self) -> list[ConcoursDTO]:
         result = []
-        for c in self._lignes("SELECT * FROM mafoa_ro.concours ORDER BY created_at, id"):
+        for c in self._lignes(
+            f"SELECT {colonnes('concours')} FROM mafoa_ro.concours "  # noqa: S608
+            "ORDER BY created_at, id"
+        ):
             organisation = (
                 f"ET-{_uuid(c['etablissement_id'])}"
                 if c["etablissement_id"]
@@ -427,7 +495,8 @@ class DatabaseSource(SiteSource):
             types.setdefault(_uuid(t["concour_id"]), []).append(_texte(t["diplome"]))
         result = []
         for p in self._lignes(
-            "SELECT * FROM mafoa_ro.postes ORDER BY bundle_id, publication_date, title, id"
+            f"SELECT {colonnes('postes')} FROM mafoa_ro.postes "  # noqa: S608
+            "ORDER BY bundle_id, publication_date, title, id"
         ):
             secteur, fonction = self._libelles(p["sector_id"], p["function_id"])
             etapes = [
@@ -483,7 +552,9 @@ class DatabaseSource(SiteSource):
 
     def list_offres(self) -> list[OffreEmploiDTO]:
         result = []
-        for o in self._lignes("SELECT * FROM mafoa_ro.offres ORDER BY id"):
+        for o in self._lignes(
+            f"SELECT {colonnes('offres')} FROM mafoa_ro.offres ORDER BY id"  # noqa: S608
+        ):
             secteur, fonction = self._libelles(o["sector_id"], o["function_id"])
             nom = _texte(o["company_name"]) or ENTREPRISE_NON_RENSEIGNEE
             fiche = "\n\n".join(
@@ -567,9 +638,14 @@ class DatabaseSource(SiteSource):
     # --- Candidatures --------------------------------------------------------------------
     def _offres_sql(self, since: datetime | None) -> tuple[str, dict | None]:
         if since is None:
-            return "SELECT o.* FROM mafoa_ro.candidatures_offres o ORDER BY o.id", None
+            return (
+                f"SELECT {colonnes('candidatures_offres', 'o')} "  # noqa: S608
+                "FROM mafoa_ro.candidatures_offres o ORDER BY o.id",
+                None,
+            )
         return (
-            "SELECT o.* FROM mafoa_ro.candidatures_offres o WHERE o.applied_at > %(since)s "
+            f"SELECT {colonnes('candidatures_offres', 'o')} "  # noqa: S608
+            "FROM mafoa_ro.candidatures_offres o WHERE o.applied_at > %(since)s "
             "OR EXISTS (SELECT 1 FROM mafoa_ro.profils p WHERE p.user_id = o.user_id "
             "AND p.updated_at > %(since)s) ORDER BY o.id",
             {"since": since},
@@ -577,9 +653,14 @@ class DatabaseSource(SiteSource):
 
     def _concours_sql(self, since: datetime | None) -> tuple[str, dict | None]:
         if since is None:
-            return "SELECT * FROM mafoa_ro.candidatures_concours ORDER BY created_at, id", None
+            return (
+                f"SELECT {colonnes('candidatures_concours')} "  # noqa: S608
+                "FROM mafoa_ro.candidatures_concours ORDER BY created_at, id",
+                None,
+            )
         return (
-            "SELECT * FROM mafoa_ro.candidatures_concours WHERE updated_at > %(since)s "
+            f"SELECT {colonnes('candidatures_concours')} "  # noqa: S608
+            "FROM mafoa_ro.candidatures_concours WHERE updated_at > %(since)s "
             "ORDER BY created_at, id",
             {"since": since},
         )
@@ -603,7 +684,8 @@ class DatabaseSource(SiteSource):
             ("certificats", "issue_date, certificate_name, institution"),
         ):
             for ligne in self._lignes(
-                f"SELECT * FROM mafoa_ro.{vue} WHERE candidate_profile_id = ANY(%(ids)s) "  # noqa: S608 — nom de vue constant
+                f"SELECT {colonnes(vue)} FROM mafoa_ro.{vue} "  # noqa: S608 — noms constants
+                "WHERE candidate_profile_id = ANY(%(ids)s) "
                 f"ORDER BY candidate_profile_id, {ordre}",
                 {"ids": ids},
             ):

@@ -9,7 +9,10 @@
 - Taille bornée (``max_bytes`` de l'appelant, plafonné par ``SPACES_LECTURE_MAX_BYTES``) : la
   taille annoncée est contrôlée avant le téléchargement, puis le corps est lu par blocs sans
   jamais dépasser ``max_bytes + 1`` octets.
-- Délai total (``timeout`` de l'appelant, à défaut ``SPACES_TIMEOUT``) : ``TimeoutError``.
+- Délai total (``timeout`` de l'appelant, plafonné par ``SPACES_TIMEOUT``) : ``TimeoutError``.
+  Lecture bornée par l'appelant (visionneuse, relecture, lecture IA : ``timeout`` fourni) :
+  chaque appel passe par un client à **une seule tentative** dont le délai de lecture est le
+  temps restant, pour que la durée totale ne dépasse pas le délai demandé.
 - Empreinte SHA-256 contrôlée quand elle est connue (``sha256_attendu``) :
   ``EmpreinteDivergente``.
 - Aucune copie : le contenu est rendu en mémoire, jamais écrit sur disque.
@@ -22,7 +25,7 @@ from __future__ import annotations
 import functools
 import hashlib
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .base import CleNonAutorisee, PieceTooLarge
 from .stockage import cle_objet_autorisee
@@ -54,8 +57,9 @@ class ConfigurationSpaces:
     endpoint_url: str
     bucket: str
     region: str
-    access_key_id: str
-    secret_access_key: str
+    # Jamais affichés (repr, journaux, rapports d'erreur).
+    access_key_id: str = field(repr=False)
+    secret_access_key: str = field(repr=False)
     max_bytes: int
     timeout: float
 
@@ -92,13 +96,19 @@ class ConfigurationSpaces:
         return [nom for nom, valeur in noms.items() if not (valeur or "").strip()]
 
 
-def creer_client(config: ConfigurationSpaces):
-    """Client S3 vers Spaces. Délais de connexion et de lecture bornés, deux tentatives au plus,
-    signature v4, adressage « virtual host » (format des endpoints Spaces)."""
+def creer_client(
+    config: ConfigurationSpaces, *, read_timeout: float | None = None, tentatives: int = 3
+):
+    """Client S3 vers Spaces. Délais de connexion et de lecture bornés (``read_timeout`` : à
+    défaut ``SPACES_TIMEOUT``), ``tentatives`` au total (première comprise :
+    ``total_max_attempts`` de botocore ; son ``max_attempts`` compte les seules reprises),
+    signature v4, adressage « virtual host » (format des endpoints Spaces). Session dédiée : la
+    création reste sûre entre fils."""
     import boto3
     from botocore.config import Config
 
-    return boto3.client(
+    lecture = config.timeout if read_timeout is None else read_timeout
+    return boto3.session.Session().client(
         "s3",
         endpoint_url=config.endpoint_url,
         region_name=config.region,
@@ -106,12 +116,16 @@ def creer_client(config: ConfigurationSpaces):
         aws_secret_access_key=config.secret_access_key,
         config=Config(
             signature_version="s3v4",
-            connect_timeout=min(config.timeout, 10),
-            read_timeout=config.timeout,
-            retries={"max_attempts": 2, "mode": "standard"},
+            connect_timeout=min(lecture, 10),
+            read_timeout=lecture,
+            retries={"total_max_attempts": tentatives, "mode": "standard"},
             s3={"addressing_style": "virtual"},
         ),
     )
+
+
+#: Délai minimal d'un client borné (secondes) : un délai nul ou négatif n'est pas accepté.
+DELAI_MIN = 0.05
 
 
 def _code_erreur(exc) -> str:
@@ -121,11 +135,16 @@ def _code_erreur(exc) -> str:
 
 class LecteurSpaces:
     """Lecteur en lecture seule d'un bucket Spaces. ``client`` : client S3 déjà construit
-    (tests : client stubbé par ``botocore.stub.Stubber``), sinon construit à la demande."""
+    (tests : client stubbé par ``botocore.stub.Stubber``), sinon construit à la demande.
+    ``fabrique`` : construction des clients bornés (lectures avec ``timeout``) ; si ``client``
+    est fourni sans ``fabrique``, ce client sert à toutes les lectures."""
 
-    def __init__(self, config: ConfigurationSpaces, client=None):
+    def __init__(self, config: ConfigurationSpaces, client=None, fabrique=None):
         self.config = config
         self._client = client
+        if fabrique is None and client is None:
+            fabrique = creer_client
+        self._fabrique = fabrique
 
     @property
     def client(self):
@@ -155,15 +174,19 @@ class LecteurSpaces:
             raise CleNonAutorisee("Clé d'objet non autorisée à la lecture.")
         plafond = self.config.max_bytes
         borne = plafond if max_bytes is None else min(max_bytes, plafond)
-        delai = self.config.timeout if timeout is None else timeout
+        delai = self.config.timeout if timeout is None else min(timeout, self.config.timeout)
         echeance = time.monotonic() + delai
+        borne_par_appelant = timeout is not None
         try:
-            tete = self.client.head_object(Bucket=self.config.bucket, Key=cle)
+            self._verifier_delai(echeance)
+            client = self._client_pour(echeance, borne_par_appelant)
+            tete = client.head_object(Bucket=self.config.bucket, Key=cle)
             taille = tete.get("ContentLength")
             if isinstance(taille, int) and taille > borne:
                 raise PieceTooLarge(taille)
             self._verifier_delai(echeance)
-            reponse = self.client.get_object(Bucket=self.config.bucket, Key=cle)
+            client = self._client_pour(echeance, borne_par_appelant)
+            reponse = client.get_object(Bucket=self.config.bucket, Key=cle)
             contenu = self._lire_corps(reponse["Body"], borne, echeance)
         except (ConnectTimeoutError, ReadTimeoutError):
             raise TimeoutError("Délai de lecture de la pièce dépassé.") from None
@@ -181,6 +204,15 @@ class LecteurSpaces:
             if constatee != sha256_attendu.strip().lower():
                 raise EmpreinteDivergente(constatee)
         return contenu
+
+    def _client_pour(self, echeance: float, borne_par_appelant: bool):
+        """Client de l'appel suivant : pour une lecture bornée par l'appelant, client à une
+        seule tentative dont le délai de lecture est le temps restant (jamais de nouvelle
+        tentative qui dépasserait le délai total) ; sinon le client partagé."""
+        if not borne_par_appelant or self._fabrique is None:
+            return self.client
+        restant = max(echeance - time.monotonic(), DELAI_MIN)
+        return self._fabrique(self.config, read_timeout=restant, tentatives=1)
 
     @staticmethod
     def _verifier_delai(echeance: float) -> None:

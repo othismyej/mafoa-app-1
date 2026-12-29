@@ -12,14 +12,36 @@ class Command(BaseCommand):
     )
 
     def add_arguments(self, parser):
-        parser.add_argument("--nom", default="mafoa_site_simule", help="Nom de la base.")
-        parser.add_argument("--role", default="mafoa_lecture_simule", help="Rôle en lecture.")
+        parser.add_argument(
+            "--nom",
+            default="mafoa_site_simule",
+            help="Nom de la base (préfixe mafoa_site_simule ou test_site_simule).",
+        )
+        parser.add_argument(
+            "--role",
+            default="mafoa_lecture_simule",
+            help="Rôle en lecture (préfixe mafoa_lecture_simule ou mafoa_lecture_t).",
+        )
         parser.add_argument("--supprimer", action="store_true", help="Supprime base et rôle.")
 
     def handle(self, *args, **options):
         if getattr(settings, "MAFOA_PRODUCTION", False):
             raise CommandError("Base simulée interdite en production.")
         admin = settings.DATABASES["default"]
+        bases = set()
+        for config in settings.DATABASES.values():
+            bases.add(config.get("NAME") or "")
+            bases.add((config.get("TEST") or {}).get("NAME") or "")
+        bases.add(f"test_{admin.get('NAME') or ''}")
+        try:
+            simulation.controler_cibles(
+                options["nom"],
+                options["role"],
+                bases_declarees=bases - {""},
+                role_courant=admin.get("USER") or "",
+            )
+        except ValueError as exc:
+            raise CommandError(str(exc)) from None
         if options["supprimer"]:
             simulation.supprimer(admin, options["nom"], role=options["role"])
             self.stdout.write(self.style.SUCCESS("Base simulée supprimée."))

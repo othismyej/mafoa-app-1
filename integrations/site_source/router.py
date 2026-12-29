@@ -1,9 +1,9 @@
 """Router de la base du site (KAN-46, règles 75 à 78) : lecture seule sur l'alias ``site``.
 
-L'alias n'est pas encore déclaré (accès non obtenu) ; le router est installé dès maintenant pour
-que l'application ne puisse **jamais** écrire ni migrer sur la base du site (CLAUDE.md §4).
-Les modèles non gérés de la base du site (``inspectdb``, story suivante) porteront le label
-d'application ``site_db`` : leurs lectures sont routées vers ``site``.
+L'alias n'est déclaré que si ``SITE_DATABASE_URL`` est défini (KAN-26) ; le router garantit que
+l'application ne puisse **jamais** écrire ni migrer sur la base du site (CLAUDE.md §4).
+``DatabaseSource`` lit par requêtes SQL brutes (aucun modèle) ; le label ``site_db`` reste
+réservé à d'éventuels modèles non gérés, dont les lectures seraient routées vers ``site``.
 """
 
 from __future__ import annotations
@@ -19,6 +19,12 @@ _MOTS_INTERDITS = re.compile(
     r"\b(INSERT|UPDATE|DELETE|MERGE|TRUNCATE|CREATE|ALTER|DROP|GRANT|REVOKE|COPY|INTO|"
     r"CALL|DO|LOCK|VACUUM|REINDEX|CLUSTER|COMMENT|SECURITY|NOTIFY|LISTEN|SET|RESET|"
     r"REFRESH|IMPORT|LOAD|PREPARE|EXECUTE|DEALLOCATE|DISCARD)\b"
+)
+# Fonctions qui modifient l'état de la session ou du serveur, ou sortent de la base, même
+# appelées dans un ``SELECT`` : réglages, arrêt de sessions, grands objets, connexions distantes.
+_FONCTIONS_INTERDITES = re.compile(
+    r"\b(SET_CONFIG|PG_TERMINATE_BACKEND|PG_CANCEL_BACKEND|PG_RELOAD_CONF|PG_ROTATE_LOGFILE|"
+    r"LO_\w+|DBLINK\w*|PG_ADVISORY\w*|PG_READ_\w*FILE|PG_LS_DIR|NEXTVAL|SETVAL)\b"
 )
 _CHAINES = re.compile(r"'(?:[^']|'')*'|\"(?:[^\"]|\"\")*\"")
 _COMMENTAIRES = re.compile(r"--[^\n]*|/\*.*?\*/", re.DOTALL)
@@ -37,7 +43,7 @@ def requete_en_lecture(sql: str) -> bool:
         return False
     if re.search(r"\bFOR\s+(NO\s+KEY\s+)?(UPDATE|SHARE|KEY\s+SHARE)\b", majuscules):
         return False
-    return not _MOTS_INTERDITS.search(majuscules)
+    return not (_MOTS_INTERDITS.search(majuscules) or _FONCTIONS_INTERDITES.search(majuscules))
 
 
 def refuser_hors_lecture(execute, sql, params, many, context):

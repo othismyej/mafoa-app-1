@@ -248,8 +248,8 @@ contrôlée), sans copie sur disque.
 - **À l'ouverture de l'accès** : renseigner `SITE_DATABASE_URL` et `SPACES_*`, lancer
   `python manage.py verifier_acces_site` (doit être « conforme »), puis seulement
   `SITE_SOURCE=database`. Étapes détaillées : §5 du contrat.
-- Synchronisations planifiées avec `SITE_SOURCE=database` : incrémentale toutes les 15 min
-  (`sync_site --incremental`), complète chaque nuit (retraits).
+- Synchronisations planifiées (rattrapage incrémental et synchronisation complète) : apportées
+  par KAN-28 (webhooks et rattrapage), communes à toutes les sources.
 
 ### Données fictives
 

@@ -18,7 +18,6 @@ from .base import *  # noqa: E402, F403
 # Jamais la base du site depuis les tests (KAN-26) : même si SITE_DATABASE_URL est dans .env,
 # l'alias « site » n'est déclaré que par les tests eux-mêmes, sur une base simulée jetable.
 DATABASES.pop("site", None)  # noqa: F405
-SITE_DATABASE_URL = ""
 SITE_SOURCE = "fixture"
 
 PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]

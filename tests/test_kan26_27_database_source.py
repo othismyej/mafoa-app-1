@@ -15,7 +15,7 @@ import os
 import re
 import subprocess
 import sys
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
 import psycopg
 import pytest
@@ -50,6 +50,7 @@ from integrations.site_source.database_source import (
     COLONNES_LUES,
     AccesSiteNonSur,
     DatabaseSource,
+    cles_hors_liste_blanche,
     statut_offre,
     texte_depuis_html,
 )
@@ -63,7 +64,7 @@ from integrations.site_source.spaces import (
     SpacesNonConfigure,
     creer_client,
 )
-from integrations.site_source.sync import since_incremental, sync_from_source
+from integrations.site_source.sync import sync_from_source
 
 from .site_simule import LecteurFictif, admin, alias_site, connexion_site
 
@@ -99,6 +100,24 @@ def test_ca1_chaque_vue_lue_est_creee_et_inversement():
     script = simulation.VUES.read_text(encoding="utf-8")
     creees = set(re.findall(r"CREATE VIEW mafoa_ro\.([a-z_]+)", script))
     assert creees == set(COLONNES_LUES)
+    # Vues filtrées sur des données personnelles : security_barrier.
+    for vue in ("profils", "experiences", "formations", "langues", "certificats"):
+        assert f"CREATE VIEW mafoa_ro.{vue} WITH (security_barrier) AS" in script, vue
+
+
+@pytest.mark.django_db
+def test_ca1_colonnes_des_vues_egales_aux_colonnes_lues(source_base_simulee):
+    """Chaque vue expose exactement les colonnes lues : ni manquante, ni non lue."""
+    lignes = source_base_simulee._lignes(
+        "SELECT table_name, column_name FROM information_schema.columns "
+        "WHERE table_schema = 'mafoa_ro'"
+    )
+    reelles: dict[str, set[str]] = {}
+    for ligne in lignes:
+        reelles.setdefault(ligne["table_name"], set()).add(ligne["column_name"])
+    assert reelles == {vue: set(cols) for vue, cols in COLONNES_LUES.items()}
+    source = (BASE_DIR / "integrations" / "site_source" / "database_source.py").read_text()
+    assert not re.findall(r'"[^"\n]*\bSELECT\s+(?:\w+\.)?\*[^"\n]*"', source)
 
 
 def test_ca2_donnees_fictives_uniquement():
@@ -114,17 +133,22 @@ def test_ca2_donnees_fictives_uniquement():
 
 
 @pytest.mark.django_db
-def test_ca3_vues_sans_colonne_sensible(source_base_simulee):
+def test_ca3_vues_et_snapshots_sans_donnee_sensible(source_base_simulee):
+    """Aucune colonne sensible exposée ; aucune CIN (ni e-mail, civilité…) dans les snapshots ;
+    CIN et date de naissance seulement dans ``mafoa_ro.profils``."""
     lignes = source_base_simulee._lignes(
         "SELECT table_name, column_name FROM information_schema.columns "
         "WHERE table_schema = 'mafoa_ro'"
     )
     exposees = {(ligne["table_name"], ligne["column_name"]) for ligne in lignes}
     assert not {c for _v, c in exposees} & COLONNES_INTERDITES
+    assert {v for v, c in exposees if c in ("cin", "birth_date")} == {"profils"}
     snapshot = source_base_simulee._lignes(
-        "SELECT profile_snapshot FROM mafoa_ro.candidatures_concours"
+        "SELECT profile_snapshot FROM mafoa_ro.candidatures_concours "
+        "UNION ALL SELECT profile_snapshot FROM mafoa_ro.candidatures_offres"
     )
     for ligne in snapshot:
+        assert not cles_hors_liste_blanche(ligne["profile_snapshot"])
         texte = ligne["profile_snapshot"] or ""
         for cle in ("gender", "address", "region", "linkedin", "current_salary", "cin", "email"):
             assert f'"{cle}' not in texte, cle
@@ -181,24 +205,21 @@ def _settings_dans_un_processus(env: dict, code: str) -> str:
     return resultat.stdout.strip()
 
 
-def test_ca6_alias_declare_si_url_et_taches_planifiees():
+def test_ca6_alias_declare_si_url_sans_reglage_django():
+    """L'URL (qui contient le mot de passe) n'est jamais un réglage Django : seul l'alias
+    ``site`` en lecture seule en est déduit."""
     sortie = _settings_dans_un_processus(
-        {
-            "SITE_DATABASE_URL": "postgres://lecteur:x@site.exemple.test:5432/site",
-            "SITE_SOURCE": "database",
-        },
+        {"SITE_DATABASE_URL": "postgres://lecteur:motdepassefictif@site.exemple.test:5432/site"},
         "d = b.DATABASES['site']\n"
         "print(d['NAME'], d['ATOMIC_REQUESTS'], d['OPTIONS']['options'])\n"
-        "print(sorted(k for k in b.CELERY_BEAT_SCHEDULE if k.startswith('site-')))",
+        "print(any('motdepassefictif' in repr(getattr(b, n)) for n in dir(b) if n.isupper() "
+        "and n != 'DATABASES'), hasattr(b, 'SITE_DATABASE_URL'), hasattr(b, '_site_database_url'))",
     )
     ligne1, ligne2 = sortie.splitlines()
     assert ligne1.startswith("site False -c default_transaction_read_only=on")
-    assert ligne2 == "['site-sync-complete', 'site-sync-incrementale']"
-    sortie = _settings_dans_un_processus(
-        {"SITE_SOURCE": "fixture"},
-        "print('site' in b.DATABASES, any(k.startswith('site-') for k in b.CELERY_BEAT_SCHEDULE))",
-    )
-    assert sortie == "False False"
+    assert ligne2 == "False False False"
+    sortie = _settings_dans_un_processus({}, "print('site' in b.DATABASES)")
+    assert sortie == "False"
 
 
 def test_ca7_controles_systeme(settings):
@@ -206,7 +227,7 @@ def test_ca7_controles_systeme(settings):
 
     settings.SITE_SOURCE = "database"
     erreurs = check_base_du_site()
-    assert [e.id for e in erreurs] == ["site_source.E002"]
+    assert [e.id for e in erreurs] == ["site_source.E005"]
     assert "SITE_DATABASE_URL" in erreurs[0].msg and "SPACES_BUCKET" in erreurs[0].msg
     settings.SITE_SOURCE = "fixture"
     assert check_base_du_site() == []
@@ -218,7 +239,13 @@ def test_ca7_controles_systeme(settings):
             "site",
             {"ENGINE": "django.db.backends.postgresql", "OPTIONS": {}},
         )
-        assert [e.id for e in check_base_du_site()] == ["site_source.E003"]
+        assert [e.id for e in check_base_du_site()] == ["site_source.E006"]
+        settings.SITE_SOURCE = "database"
+        for nom in ("SPACES_ENDPOINT_URL", "SPACES_BUCKET", "SPACES_REGION"):
+            setattr(settings, nom, "fictif")
+        settings.SPACES_ACCESS_KEY_ID = settings.SPACES_SECRET_ACCESS_KEY = "fictif"
+        # Alias déclaré : E005 ne porte plus sur la base (présence de DATABASES["site"]).
+        assert [e.id for e in check_base_du_site()] == ["site_source.E006"]
     assert "site" not in dj_settings.DATABASES
 
 
@@ -413,58 +440,217 @@ def test_ca15_router_et_alias():
 # --------------------------------------------------------------------------------------
 
 
-def test_ca16_privileges_conformes(base_site, django_db_blocker, capsys):
-    with alias_site(base_site), django_db_blocker.unblock():
-        controles = verifier_privileges()
-        assert [c for c in controles if not c.ok] == []
-        codes = {c.code for c in controles}
-        assert {
-            "configuration",
-            "session_lecture_seule",
-            "role_lecture_seule",
-            "attributs_role",
-            "droits_creation",
-            "appartenance",
-            "objets_hors_mafoa_ro",
-            "vues_attendues",
-            "colonnes_interdites",
-            "ecriture_temporaire_rw",
-            "ecriture_mafoa_ro_rw",
-            "ecriture_public_rw",
-        } <= codes
-        call_command("verifier_acces_site")
+def _privileges(base=None, *, url=None):
+    with connexion_site(base, url=url) as c:
+        return verifier_privileges(connexion=c)
+
+
+def _ecarts(controles) -> dict[str, str]:
+    return {c.code: c.detail for c in controles if not c.ok}
+
+
+@pytest.mark.django_db
+def test_ca16_privileges_conformes(base_site, monkeypatch, capsys):
+    controles = _privileges(base_site)
+    assert _ecarts(controles) == {}
+    codes = {c.code for c in controles}
+    assert {
+        "configuration",
+        "schema_mafoa_ro",
+        "session_lecture_seule",
+        "role_lecture_seule",
+        "attributs_role",
+        "droits_creation",
+        "appartenance",
+        "objets_hors_mafoa_ro",
+        "colonnes_hors_mafoa_ro",
+        "sequences",
+        "fonctions_security_definer",
+        "vues_attendues",
+        "colonnes_interdites",
+        "cles_snapshot",
+        "ecriture_temporaire_rw",
+        "ecriture_mafoa_ro_rw",
+        "ecriture_public_rw",
+    } <= codes
+    # Commande : résultat affiché et journalisé (codes seulement, acteur système).
+    from integrations.site_source.management.commands import verifier_acces_site
+
+    monkeypatch.setattr(verifier_acces_site, "verifier_privileges", lambda alias: controles)
+    call_command("verifier_acces_site")
     assert "Accès à la base du site conforme" in capsys.readouterr().out
+    entree = JournalAudit.objects.get(action=AuditAction.VERIFICATION_ACCES_SITE)
+    assert entree.actor is None and entree.actor_repr == "système (verifier_acces_site)"
+    assert entree.metadata["conforme"] is True and entree.metadata["controles_en_ecart"] == []
+    assert set(entree.metadata["controles_ok"]) == codes
 
 
-def test_ca17_privileges_trop_larges_refuses(base_site_modifiable, django_db_blocker):
-    """Rôle qui peut écrire (droit INSERT, pas de lecture seule par défaut, TEMPORARY) : la
-    commande échoue et liste les écarts."""
-    role = f"mafoa_ecriture_t{os.getpid()}"
-    base = base_site_modifiable
+def _role_de_test(base, nom: str, droits: str) -> str:
+    """Rôle jetable avec les droits standard du §4 (SELECT sur mafoa_ro, lecture seule par
+    défaut) plus ``droits`` ; supprimé avec la base modifiable."""
+    role = f"{nom}_t{os.getpid()}"
     simulation.executer(
         admin(),
         base,
         f"DROP ROLE IF EXISTS {role}; CREATE ROLE {role} LOGIN PASSWORD 'motdepassefictif0123';"
+        f"ALTER ROLE {role} SET default_transaction_read_only = on;"
         f"GRANT USAGE ON SCHEMA mafoa_ro TO {role}; GRANT SELECT ON ALL TABLES IN SCHEMA "
-        f"mafoa_ro TO {role}; GRANT INSERT ON job_offer_jobapplication TO {role};"
-        f'GRANT TEMPORARY ON DATABASE "{base.nom}" TO {role};',
+        f"mafoa_ro TO {role};" + droits.format(role=role, base=base.nom),
+    )
+    return role
+
+
+def _url(base, role: str) -> str:
+    return f"postgres://{role}:motdepassefictif0123@{base.hote}:{base.port}/{base.nom}"
+
+
+def _supprimer_role(base, role: str) -> None:
+    simulation.supprimer(admin(), base.nom)
+    simulation.executer_maintenance(admin(), f"DROP ROLE IF EXISTS {role}")
+
+
+@pytest.mark.django_db
+def test_ca17_privileges_trop_larges_refuses(base_site_modifiable, monkeypatch):
+    """Rôle qui peut écrire (droit INSERT, pas de lecture seule par défaut, TEMPORARY) : la
+    commande échoue, liste les écarts et journalise leurs codes."""
+    base = base_site_modifiable
+    role = _role_de_test(
+        base,
+        "mafoa_ecriture",
+        "ALTER ROLE {role} RESET default_transaction_read_only;"
+        "GRANT INSERT ON job_offer_jobapplication TO {role};"
+        'GRANT TEMPORARY ON DATABASE "{base}" TO {role};',
     )
     try:
-        url = f"postgres://{role}:motdepassefictif0123@{base.hote}:{base.port}/{base.nom}"
-        with alias_site(url=url), django_db_blocker.unblock():
-            ecarts = {c.code for c in verifier_privileges() if not c.ok}
-            assert {"role_lecture_seule", "droits_creation", "objets_hors_mafoa_ro"} <= ecarts
-            assert "ecriture_temporaire_rw" in ecarts
-            with pytest.raises(CommandError, match="écart"):
-                call_command("verifier_acces_site")
+        with connexion_site(url=_url(base, role)) as c:
+            controles = verifier_privileges(connexion=c)
+        ecarts = _ecarts(controles)
+        assert {"role_lecture_seule", "droits_creation", "objets_hors_mafoa_ro"} <= set(ecarts)
+        assert "ecriture_temporaire_rw" in ecarts
+        from integrations.site_source.management.commands import verifier_acces_site
+
+        monkeypatch.setattr(verifier_acces_site, "verifier_privileges", lambda alias: controles)
+        with pytest.raises(CommandError, match="écart"):
+            call_command("verifier_acces_site")
+        entree = JournalAudit.objects.get(action=AuditAction.VERIFICATION_ACCES_SITE)
+        assert entree.metadata["conforme"] is False
+        assert set(entree.metadata["controles_en_ecart"]) == set(ecarts)
+        assert "job_offer_jobapplication" not in str(entree.metadata)  # codes, jamais le détail
     finally:
-        simulation.supprimer(admin(), base.nom)
-        simulation.executer_maintenance(admin(), f"DROP ROLE IF EXISTS {role}")
+        _supprimer_role(base, role)
 
 
-def test_ca17_alias_absent():
+@pytest.mark.django_db
+def test_ca17_droit_sur_une_seule_colonne_sequence_et_security_definer(base_site_modifiable):
+    """Droits invisibles pour has_table_privilege : une colonne seule, une séquence, une
+    fonction SECURITY DEFINER exécutable (par PUBLIC, par défaut) hors des schémas système."""
+    base = base_site_modifiable
+    role = _role_de_test(
+        base,
+        "mafoa_colonne",
+        "GRANT UPDATE (is_active) ON users_mycustomuser TO {role};"
+        "CREATE SEQUENCE public.mafoa_verif_seq; GRANT USAGE ON SEQUENCE public.mafoa_verif_seq "
+        "TO {role};"
+        "CREATE FUNCTION public.mafoa_verif_definer() RETURNS int LANGUAGE sql "
+        "SECURITY DEFINER AS 'SELECT 1';",
+    )
+    try:
+        ecarts = _ecarts(_privileges(url=_url(base, role)))
+        assert set(ecarts) == {"colonnes_hors_mafoa_ro", "sequences", "fonctions_security_definer"}
+        assert ecarts["colonnes_hors_mafoa_ro"] == "public.users_mycustomuser (UPDATE)"
+        assert ecarts["sequences"] == "public.mafoa_verif_seq (USAGE)"
+        assert ecarts["fonctions_security_definer"] == "public.mafoa_verif_definer"
+    finally:
+        _supprimer_role(base, role)
+
+
+@pytest.mark.django_db
+def test_ca17_cle_de_snapshot_hors_liste_blanche(base_site_modifiable):
+    """Une vue qui laisserait passer le snapshot brut (identité, CIN…) est un écart, même si
+    ses colonnes sont celles attendues ; sous-listes comprises."""
+    base = base_site_modifiable
+    simulation.executer(
+        admin(),
+        base,
+        "UPDATE job_offer_jobapplication SET profile_snapshot = jsonb_build_object("
+        "'education_level', 'Bac+5', 'cin', 'ZZ999999', 'educations', "
+        "jsonb_build_array(jsonb_build_object('degree', 'Master', 'mention', 'Bien'))) "
+        "WHERE id = 2001;"
+        "CREATE OR REPLACE VIEW mafoa_ro.candidatures_offres AS "
+        "SELECT id, user_id, job_offer_id, applied_at, profile_snapshot "
+        "FROM job_offer_jobapplication;",
+    )
+    ecarts = _ecarts(_privileges(base))
+    assert set(ecarts) == {"cles_snapshot"}
+    cites = set(ecarts["cles_snapshot"].split(", "))
+    # Snapshot modifié (CIN, clé de sous-liste) et snapshots bruts des autres lignes (identité).
+    assert {
+        "candidatures_offres: cin",
+        "candidatures_offres: educations.mention",
+        "candidatures_offres: full_name",
+    } <= cites
+    assert all(c.startswith("candidatures_offres: ") for c in cites)
+    assert "ZZ999999" not in ecarts["cles_snapshot"]  # noms de clés seulement
+
+
+def test_ca17_cles_hors_liste_blanche():
+    assert cles_hors_liste_blanche('{"education_level": "Bac+5"}') == set()
+    assert cles_hors_liste_blanche(None) == set()
+    assert cles_hors_liste_blanche(
+        {"email": "x", "languages": [{"language": "FR", "level": 1}, "x"], "certificates": {}}
+    ) == {"email", "languages.level", "languages (élément non objet)", "certificates (non liste)"}
+
+
+@pytest.mark.django_db
+def test_ca17_schema_mafoa_ro_absent(base_site_modifiable):
+    base = base_site_modifiable
+    simulation.executer(admin(), base, "DROP SCHEMA mafoa_ro CASCADE")
+    controles = _privileges(base)
+    assert _ecarts(controles) == {"schema_mafoa_ro": "schéma mafoa_ro absent"}
+    assert [c.code for c in controles] == ["configuration", "schema_mafoa_ro"]
+
+
+@pytest.mark.django_db
+def test_ca17_vue_avec_colonne_non_lue(base_site_modifiable):
+    base = base_site_modifiable
+    simulation.executer(
+        admin(),
+        base,
+        "CREATE OR REPLACE VIEW mafoa_ro.comptes AS SELECT id, is_active, last_login "
+        "FROM users_mycustomuser",
+    )
+    assert _ecarts(_privileges(base)) == {"vues_attendues": "comptes : non lues last_login"}
+
+
+@pytest.mark.django_db
+def test_ca17_alias_absent_et_connexion_impossible(monkeypatch):
     with pytest.raises(CommandError):
         call_command("verifier_acces_site")
+    entree = JournalAudit.objects.get(action=AuditAction.VERIFICATION_ACCES_SITE)
+    assert entree.metadata["controles_en_ecart"] == ["configuration"]
+    from integrations.site_source.management.commands import verifier_acces_site
+
+    def injoignable(alias):
+        raise psycopg.OperationalError("connexion à site.exemple.test refusée pour lecteur")
+
+    monkeypatch.setattr(verifier_acces_site, "verifier_privileges", injoignable)
+    with pytest.raises(CommandError, match="OperationalError"):
+        call_command("verifier_acces_site")
+    entree = JournalAudit.objects.filter(action=AuditAction.VERIFICATION_ACCES_SITE).latest("id")
+    assert entree.metadata["erreur_connexion"] == "OperationalError"
+    assert "exemple.test" not in str(entree.metadata)
+
+
+def test_ca17_metadonnees_conformes_a_l_inventaire():
+    """Aucune clé du journal de vérification n'est une clé personnelle de l'inventaire."""
+    from apps.audit.anonymisation import CLES_IP, CLES_PERSONNELLES
+
+    cles = {"alias", "conforme", "controles_ok", "controles_en_ecart", "erreur_connexion"}
+    source = (
+        BASE_DIR / "integrations/site_source/management/commands/verifier_acces_site.py"
+    ).read_text()
+    assert all(f'"{c}"' in source for c in cles)
+    assert not cles & (CLES_PERSONNELLES | CLES_IP)
 
 
 # --------------------------------------------------------------------------------------
@@ -584,8 +770,7 @@ def test_ca22_erreurs_du_stockage_sans_cle():
         with pytest.raises(SpacesIndisponible) as exc:
             lecteur.lire(cle)
         assert "ZZ100010" not in str(exc.value) and "AccessDenied" in str(exc.value)
-        # Délai total dépassé (avant le téléchargement).
-        stubber.add_response("head_object", {"ContentLength": 3}, params)
+        # Délai total dépassé : aucun appel.
         with pytest.raises(TimeoutError):
             lecteur.lire(cle, timeout=-1)
         stubber.assert_no_pending_responses()
@@ -611,6 +796,71 @@ def test_ca22_delai_de_lecture_du_corps():
     with pytest.raises(TimeoutError):
         LecteurSpaces(CONFIG, client=ClientFictif()).lire(CLE_DOSSIER)
     assert CorpsLent.closed  # corps toujours fermé
+
+
+def test_ca22_lecture_bornee_une_tentative_delai_restant():
+    """Lecture bornée par l'appelant (visionneuse : ``timeout`` fourni) : chaque appel passe par
+    un client à une seule tentative dont le délai de lecture est le temps restant, plafonné par
+    SPACES_TIMEOUT ; sans ``timeout`` (synchronisation), client partagé."""
+    construits = []
+    client = creer_client(CONFIG)
+    stubber = Stubber(client)
+
+    def fabrique(config, *, read_timeout, tentatives):
+        construits.append((read_timeout, tentatives))
+        return client
+
+    lecteur = LecteurSpaces(CONFIG, client=client, fabrique=fabrique)
+    contenu = b"%PDF-1.4"
+    _attendre_lecture(stubber, CLE_DOSSIER, contenu)
+    _attendre_lecture(stubber, CLE_DOSSIER, contenu)
+    with stubber:
+        assert lecteur.lire(CLE_DOSSIER, timeout=60) == contenu  # plafonné à 5 s
+        assert [n for _d, n in construits] == [1, 1]  # head puis get, une tentative chacun
+        assert all(0 < d <= CONFIG.timeout for d, _n in construits)
+        assert construits[1][0] <= construits[0][0]  # temps restant décroissant
+        construits.clear()
+        assert lecteur.lire(CLE_DOSSIER) == contenu
+        assert construits == []
+    # Client réel construit pour une lecture bornée : options effectives.
+    reel = creer_client(CONFIG, read_timeout=1.5, tentatives=1)
+    assert reel.meta.config.read_timeout == 1.5
+    assert reel.meta.config.retries["total_max_attempts"] == 1  # aucune reprise
+    assert creer_client(CONFIG).meta.config.read_timeout == CONFIG.timeout
+
+
+def test_ca22_cles_secretes_jamais_affichees():
+    texte = repr(CONFIG)
+    assert "CLE-FICTIVE" not in texte and "secret-fictif" not in texte
+    assert "bucket-fictif" in texte
+    base = simulation.BaseSimulee("test_site_simule_x", "mafoa_lecture_tx", "a" * 32, "h", 1)
+    assert "a" * 32 not in repr(base)
+
+
+@pytest.mark.parametrize(
+    "cle",
+    [
+        "media/cv/./x.pdf",
+        "media/cv/u/.",
+        "media/cv/x\x00.pdf",
+        "media/cv/x\n.pdf",
+        "media/cv/x\u200b.pdf",  # espace sans chasse (invisible)
+        "media/cv/x\u202e.pdf",  # inversion de sens d'écriture
+        "media/cv/e\u0301te.pdf",  # « été » en NFD
+    ],
+)
+def test_ca19_cles_ambigues_refusees(cle):
+    from integrations.site_source.stockage import cle_objet_autorisee
+
+    assert not cle_objet_autorisee(cle)
+
+
+def test_ca19_cles_normales_acceptees():
+    from integrations.site_source.stockage import cle_objet_autorisee
+
+    assert cle_objet_autorisee("media/cv/\u00e9t\u00e9 fictif.pdf")  # NFC, espace imprimable
+    assert cle_objet_autorisee(CLE_DOSSIER)
+    assert cle_objet_autorisee("media/resumes/cv.v2.docx")
 
 
 def test_ca22_configuration_spaces(settings):
@@ -689,12 +939,11 @@ def test_ca23_synchronisation_complete_de_bout_en_bout(base_site):
 @pytest.mark.django_db
 def test_ca23_idempotence_et_incremental(source_base_simulee):
     sync_from_source(source_base_simulee, compute_hashes=False)
-    since = since_incremental("database")
-    entree = JournalAudit.objects.filter(action=AuditAction.SYNC).latest("timestamp")
-    assert since == entree.timestamp - timedelta(minutes=settings.SITE_SYNC_MARGE_MINUTES)
+    report = sync_from_source(source_base_simulee, compute_hashes=False)
+    assert report.created == {}
+    since = datetime(2026, 11, 1, tzinfo=UTC)
     report = sync_from_source(source_base_simulee, compute_hashes=False, since=since)
     assert report.created == {} and report.disparitions == "incrementale"
-    assert since_incremental("api") is None
 
 
 @pytest.mark.django_db
@@ -728,15 +977,27 @@ def test_ca24_retraits_depuis_la_base(db, base_site_modifiable, settings, direct
     assert Candidature.objects.count() == 10
 
 
-@pytest.mark.django_db
-def test_ca24_tache_celery_incrementale(source_base_simulee, monkeypatch):
+def test_ca25_tache_celery_sans_detail_de_connexion(monkeypatch):
+    from django.db import OperationalError
+
     from integrations.site_source import tasks
 
-    monkeypatch.setattr(tasks, "get_source", lambda name=None: source_base_simulee)
-    premier = tasks.sync_site_task(incremental=True)
-    assert premier["incremental"] is False  # aucune synchronisation antérieure : complète
-    second = tasks.sync_site_task(incremental=True)
-    assert second["incremental"] is True and second["created"] == {}
+    def injoignable(source, **kwargs):
+        raise OperationalError('connexion à "site.exemple.test" refusée pour "lecteur"')
+
+    monkeypatch.setattr(tasks, "get_source", lambda name=None: object())
+    monkeypatch.setattr(tasks, "sync_from_source", injoignable)
+    with pytest.raises(tasks.SyncSiteIndisponible) as exc:
+        tasks.sync_site_task()
+    assert str(exc.value) == "Synchronisation du site interrompue (OperationalError)."
+    assert exc.value.__cause__ is None and exc.value.__suppress_context__
+
+    def non_sure(source, **kwargs):
+        raise AccesSiteNonSur("Base du site : la session n'est pas en lecture seule.")
+
+    monkeypatch.setattr(tasks, "sync_from_source", non_sure)
+    with pytest.raises(tasks.SyncSiteIndisponible, match=r"\(AccesSiteNonSur\)"):
+        tasks.sync_site_task()
 
 
 @pytest.mark.django_db
@@ -752,3 +1013,97 @@ def test_ca25_base_du_site_injoignable(monkeypatch):
     assert "OperationalError" in message
     assert "127.0.0.1" not in message and "lecteur" not in message
     assert not Concours.objects.exists()
+
+
+# --------------------------------------------------------------------------------------
+# CA26 et CA27 — garde SQL, contrôle de session par connexion, base simulée protégée
+# --------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT set_config('default_transaction_read_only', 'off', false)",
+        "SELECT pg_terminate_backend(123)",
+        "SELECT pg_cancel_backend(123)",
+        "SELECT lo_import('/etc/passwd')",
+        "SELECT lo_export(1, '/tmp/x')",
+        "SELECT * FROM dblink('host=x', 'DELETE FROM t') AS t(x int)",
+        "SELECT dblink_exec('host=x', 'DROP TABLE t')",
+        "SELECT pg_advisory_lock(1)",
+        "SELECT nextval('s')",
+    ],
+)
+def test_ca26_garde_fonctions_interdites(sql):
+    from integrations.site_source.router import requete_en_lecture
+
+    assert not requete_en_lecture(sql)
+
+
+def test_ca26_garde_lectures_admises():
+    from integrations.site_source.router import requete_en_lecture
+
+    assert requete_en_lecture("SELECT current_setting('transaction_read_only')")
+    assert requete_en_lecture("SELECT id, location FROM mafoa_ro.offres")  # « lo » sans « _ »
+    assert requete_en_lecture("SELECT 'lo_import' AS texte")  # dans une chaîne
+
+
+@pytest.mark.django_db
+def test_ca26_session_controlee_a_chaque_nouvelle_connexion(base_site, monkeypatch):
+    with connexion_site(base_site) as c:
+        source = DatabaseSource(connexion=c, lecteur=LecteurFictif())
+        appels = []
+        controler = DatabaseSource.controler_session
+
+        def compter(self):
+            appels.append(1)
+            controler(self)
+
+        monkeypatch.setattr(DatabaseSource, "controler_session", compter)
+        source.list_concours()
+        source.list_offres()
+        assert len(appels) == 1  # même connexion : un seul contrôle
+        c.close()
+        source.list_concours()
+        assert len(appels) == 2  # connexion rouverte : contrôlée à nouveau
+
+
+@pytest.mark.parametrize(
+    ("nom", "role", "message"),
+    [
+        ("mafoa", "mafoa_lecture_simule", "doit commencer par"),
+        ("site_prod", "mafoa_lecture_simule", "doit commencer par"),
+        ("mafoa_site_simule", "mafoa_lecture", "doit commencer par"),
+        ("mafoa_site_simule", "postgres", "doit commencer par"),
+    ],
+)
+def test_ca27_simuler_base_site_noms_imposes(nom, role, message):
+    with pytest.raises(CommandError, match=message):
+        call_command("simuler_base_site", "--nom", nom, "--role", role)
+    with pytest.raises(CommandError, match=message):
+        call_command("simuler_base_site", "--nom", nom, "--role", role, "--supprimer")
+
+
+def test_ca27_simuler_base_site_refuse_base_declaree_et_role_courant(settings):
+    from django.conf import settings as dj_settings
+
+    with pytest.MonkeyPatch.context() as mp:
+        defaut = {**dj_settings.DATABASES["default"], "NAME": "mafoa_site_simule_app"}
+        mp.setitem(dj_settings.DATABASES, "default", defaut)
+        with pytest.raises(CommandError, match="déclarée dans DATABASES"):
+            call_command("simuler_base_site", "--nom", "mafoa_site_simule_app", "--supprimer")
+        defaut = {**dj_settings.DATABASES["default"], "USER": "mafoa_lecture_simule_x"}
+        mp.setitem(dj_settings.DATABASES, "default", defaut)
+        with pytest.raises(CommandError, match="rôle de connexion courant"):
+            call_command("simuler_base_site", "--role", "mafoa_lecture_simule_x", "--supprimer")
+    # Les fonctions de la simulation imposent aussi les préfixes (tests, scripts).
+    with pytest.raises(ValueError, match="doit commencer par"):
+        simulation.supprimer(admin(), "mafoa")
+    with pytest.raises(ValueError, match="doit commencer par"):
+        simulation.supprimer(admin(), "test_site_simule_x", role="mafoa")
+
+
+def test_ca27_simuler_base_site_refuse_en_production(settings):
+    settings.MAFOA_PRODUCTION = True
+    with pytest.raises(CommandError, match="production"):
+        call_command("simuler_base_site")

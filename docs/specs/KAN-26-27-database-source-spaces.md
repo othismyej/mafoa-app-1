@@ -64,56 +64,81 @@ candidatures et pièces directement depuis la base et le stockage du site, **san
 5. **Incrémental (`since`)** : concours par `updated_at` ; offres par `applied_at` **ou** profil
    du compte modifié (CV remplacé) ; spontanées toujours relues en entier (sous-listes sans
    horodatage) ; candidats = comptes dont le profil a changé, comptes ayant une candidature
-   déposée ou modifiée depuis `since`, et comptes des spontanées. `since` de la tâche planifiée =
-   dernière synchronisation réussie (journal `sync`) moins `SITE_SYNC_MARGE_MINUTES` (10).
-   Les retraits ne sont vérifiés qu'à la synchronisation complète (nuit).
+   déposée ou modifiée depuis `since`, et comptes des spontanées. Les retraits ne sont vérifiés
+   qu'à la synchronisation complète. Calcul de `since` et planification : KAN-28 (rattrapage),
+   hors de cette story.
 6. **Pièces dans Spaces (KAN-27)** : client `boto3` dédié ; seules `HeadObject` et `GetObject`
    sont appelées (droit `s3:GetObject`), jamais `ListBucket`, aucune URL signée, aucune écriture.
    Avant tout appel : `cle_objet_autorisee` (liste blanche de préfixes, refus de `..`, `//`,
+   segment `.`, caractères de contrôle ou non imprimables, clé non normalisée en NFC,
    `profile_picture/`, `tmp/`) ; taille bornée par `min(max_bytes, SPACES_LECTURE_MAX_BYTES)`
    (taille annoncée, puis lecture du corps limitée à borne + 1 octet) ; délai total
-   `SPACES_TIMEOUT` ; empreinte SHA-256 vérifiée si connue (`EmpreinteDivergente`) ; contenu en
+   `min(timeout, SPACES_TIMEOUT)` ; lecture bornée par l'appelant (visionneuse, relecture, IA) :
+   chaque appel passe par un client à une seule tentative dont le délai de lecture est le temps
+   restant ; identifiant et clé secrète jamais affichés (`repr`) ; empreinte SHA-256 vérifiée si connue (`EmpreinteDivergente`) ; contenu en
    mémoire seulement, jamais écrit sur disque. Les messages d'erreur ne contiennent jamais la clé
    de l'objet (elle peut contenir une CIN dans les anciens chemins).
 7. **Configuration par l'environnement** : `SITE_DATABASE_URL`, `SPACES_ENDPOINT_URL`,
    `SPACES_BUCKET`, `SPACES_REGION`, `SPACES_ACCESS_KEY_ID`, `SPACES_SECRET_ACCESS_KEY`,
-   `SPACES_LECTURE_MAX_BYTES`, `SPACES_TIMEOUT`, `SITE_SYNC_MARGE_MINUTES`. `.env.example` les
-   liste **vides** (aucun secret). Contrôle système `site_source.E002` : `SITE_SOURCE=database`
-   sans alias `site` ou sans `SPACES_*` ; `E003` : alias `site` sans lecture seule imposée ou
-   avec `ATOMIC_REQUESTS`.
+   `SPACES_LECTURE_MAX_BYTES`, `SPACES_TIMEOUT`. `.env.example` les liste **vides** (aucun
+   secret). `SITE_DATABASE_URL` n'est jamais un réglage Django (lue dans une variable locale :
+   elle contient le mot de passe). Contrôle système `site_source.E005` : `SITE_SOURCE=database`
+   sans alias `site` (`DATABASES["site"]` absent) ou sans `SPACES_*` ; `E006` : alias `site`
+   sans lecture seule imposée ou avec `ATOMIC_REQUESTS`. Erreur de base pendant une
+   synchronisation (commande ou tâche Celery) : message réduit au type de l'erreur.
 8. **Vérification des privilèges** (`python manage.py verifier_acces_site`) : configuration,
-   session et rôle en lecture seule, aucun attribut d'administration, aucun droit de création
-   (base, `public`, `mafoa_ro`, `TEMPORARY`), droit `USAGE` sur `mafoa_ro`, aucune appartenance à
-   un rôle, aucun droit hors `mafoa_ro`, vues et colonnes attendues présentes, aucune colonne
-   sensible, et **tentatives d'écriture réelles** (même après `SET TRANSACTION READ WRITE`), chacune
-   dans une transaction annulée : toutes doivent échouer. Tout écart fait échouer la commande.
+   schéma `mafoa_ro` présent (écart explicite sinon), session et rôle en lecture seule, aucun
+   attribut d'administration, aucun droit de création (base, `public`, `mafoa_ro`,
+   `TEMPORARY`), droit `USAGE` sur `mafoa_ro`, aucune appartenance à un rôle, aucun droit hors
+   de `SELECT` sur `mafoa_ro` sur les tables **ni sur les colonnes** (`has_any_column_privilege`
+   : `SELECT`, `INSERT`, `UPDATE`, `REFERENCES`), aucune séquence utilisable (`USAGE`,
+   `UPDATE`), aucune fonction `SECURITY DEFINER` exécutable hors de `pg_catalog`,
+   `information_schema` et `mafoa_ro`, vues aux colonnes **exactement** égales à
+   `COLONNES_LUES`, aucune colonne sensible, clés effectivement présentes dans
+   `profile_snapshot` (échantillon de 500 par vue, sous-listes comprises) toutes dans la liste
+   blanche `CLES_SNAPSHOT`, et **tentatives d'écriture réelles** (même après `SET TRANSACTION
+   READ WRITE`), chacune dans une transaction annulée : toutes doivent échouer. Tout écart fait
+   échouer la commande. Le résultat est journalisé dans l'audit (action
+   `verification_acces_site`, acteur système, codes des contrôles conformes et en écart, type
+   d'erreur de connexion ; jamais le détail : noms d'objets, réglages, messages du pilote).
 9. **Base du site simulée** (`integrations/site_source/simulation/`) : `schema_site.sql` (tables
    du site aux noms Django), `donnees_fictives.sql` (cas piégés : compte désactivé, profil sans
    CV, nom vide, CV `.docx`, formulaire simplifié, poste sans document, offre anonyme, concours
    à plusieurs postes, publication non publiée, anciens chemins avec CIN fictive),
    `vues_lecture.sql` : **le même texte** que le bloc SQL du §4 du contrat (un test l'impose).
-   `python manage.py simuler_base_site` la crée en local (refusé en production).
-10. **Planification** (seulement avec `SITE_SOURCE=database`) : `site-sync-incrementale` toutes
-    les 15 min et `site-sync-complete` chaque nuit (03 h 17).
+   `python manage.py simuler_base_site` la crée en local (refusé en production) ; noms imposés
+   (base : `mafoa_site_simule…` ou `test_site_simule…` ; rôle : `mafoa_lecture_simule…` ou
+   `mafoa_lecture_t…`), jamais une base déclarée dans `DATABASES` ni le rôle courant (la
+   commande supprime puis recrée).
+10. **Garde SQL et session** : la garde refuse aussi les fonctions qui changent l'état de la
+    session ou du serveur ou sortent de la base (`set_config`, `pg_terminate_backend`,
+    `pg_cancel_backend`, `lo_*`, `dblink*`, verrous consultatifs, `nextval`/`setval`…) ;
+    `DatabaseSource` contrôle la session avant la première requête de **chaque** connexion. Les
+    vues filtrées sur des données personnelles sont `WITH (security_barrier)`. Aucune requête
+    `SELECT *` : les colonnes lues sont générées depuis `COLONNES_LUES`.
 11. **Jamais d'écriture dans la base du site**, aucune donnée réelle dans le dépôt.
 
 ## Critères d'acceptation
 
 - **CA1** — Le bloc SQL du §4 du contrat est identique au caractère près à `vues_lecture.sql` ;
-  chaque vue lue par `DatabaseSource` est créée par ce script et inversement.
+  chaque vue lue par `DatabaseSource` est créée par ce script et inversement ; les colonnes de
+  chaque vue sont exactement `COLONNES_LUES` ; aucun `SELECT *` ; vues filtrées en
+  `security_barrier`.
 - **CA2** — Les données simulées sont fictives : e-mails `@exemple.test`, CIN `ZZ…`, téléphones
   `0600…`, noms contenant « Fictif ».
-- **CA3** — Aucune colonne sensible (sexe, adresse, région, LinkedIn, salaire, photo, CIN, e-mail
-  de compte) n'est exposée par les vues, ni dans les snapshots de candidature.
+- **CA3** — Aucune colonne sensible (sexe, adresse, région, LinkedIn, salaire, photo) n'est
+  exposée par les vues ; aucune CIN (ni e-mail, ni identité) dans les snapshots de candidature,
+  dont les clés sont toutes dans la liste blanche ; CIN et date de naissance ne figurent que dans
+  `mafoa_ro.profils`.
 - **CA4** — `configuration_base_site` impose `default_transaction_read_only=on`, garde les options
   de l'URL, désactive `ATOMIC_REQUESTS` et les connexions persistantes, refuse un moteur autre que
   PostgreSQL.
 - **CA5** — Sans `SITE_DATABASE_URL`, l'alias `site` n'existe pas et `get_source("database")`
   lève `ImproperlyConfigured` en citant la variable.
-- **CA6** — Avec `SITE_DATABASE_URL`, l'alias est déclaré en lecture seule ; avec
-  `SITE_SOURCE=database`, les deux tâches planifiées existent (et seulement alors).
-- **CA7** — Les contrôles système `E002` et `E003` signalent une configuration incomplète ou non
-  sûre.
+- **CA6** — Avec `SITE_DATABASE_URL`, l'alias est déclaré en lecture seule ; l'URL n'est
+  jamais un réglage Django.
+- **CA7** — Les contrôles système `E005` et `E006` signalent une configuration incomplète ou non
+  sûre ; `E005` se fonde sur la présence de `DATABASES["site"]`.
 - **CA8** — `get_source("database")` lit la base configurée ; la garde est posée sur la connexion.
 - **CA9** — Les DTO produits respectent les conversions du contrat (texte riche, étapes, types de
   diplôme, offre anonyme, publications, nom complet jamais découpé, e-mail du profil, périmètre
@@ -128,26 +153,35 @@ candidatures et pièces directement depuis la base et le stockage du site, **san
   base la refuse (lecture seule, puis droits) ; `SAVEPOINT` est refusé.
 - **CA14** — Une connexion par un rôle trop privilégié ne lit rien (`AccesSiteNonSur`).
 - **CA15** — Le router interdit toute migration sur `site`.
-- **CA16** — `verifier_acces_site` est conforme sur le rôle simulé.
+- **CA16** — `verifier_acces_site` est conforme sur le rôle simulé ; le résultat est journalisé
+  (codes seulement).
 - **CA17** — Avec un rôle qui peut écrire (droit `INSERT`, `TEMPORARY`, sans lecture seule par
-  défaut), la commande échoue et liste les écarts ; sans alias, elle échoue.
+  défaut), un droit sur **une seule colonne**, une séquence utilisable, une fonction `SECURITY
+  DEFINER` exécutable, une vue à colonne non lue, un snapshot à clé hors liste blanche ou un
+  schéma `mafoa_ro` absent, la commande échoue et liste les écarts ; sans alias ou base
+  injoignable, elle échoue ; le journal ne contient ni détail ni message du pilote.
 - **CA18** — Une lecture autorisée n'appelle que `HeadObject` et `GetObject` ; le code ne contient
   ni liste, ni écriture, ni URL signée, ni écriture disque.
-- **CA19** — Préfixes refusés, `..`, `//`, clé vide : `CleNonAutorisee` sans aucun appel réseau.
+- **CA19** — Préfixes refusés, `..`, `//`, segment `.`, caractère de contrôle ou invisible, clé
+  en NFD, clé vide : `CleNonAutorisee` sans aucun appel réseau.
 - **CA20** — Taille annoncée trop grande, plafond global, objet grossi entre les deux appels :
   `PieceTooLarge`, jamais plus de borne + 1 octet lus.
 - **CA21** — Empreinte connue différente : `EmpreinteDivergente`, sans la clé dans le message.
 - **CA22** — Objet absent → `FileNotFoundError` ; accès refusé → `SpacesIndisponible` ; délai →
   `TimeoutError` ; messages sans la clé ; configuration incomplète → `SpacesNonConfigure` ;
-  `.env.example` sans valeur ; `read_piece` passe par la garde.
+  `.env.example` sans valeur ; `read_piece` passe par la garde ; lecture bornée par l'appelant :
+  une seule tentative par appel, délai de lecture = temps restant ; clés jamais dans `repr`.
 - **CA23** — Une synchronisation complète `sync.py` depuis `DatabaseSource` (empreintes calculées
   par un `LecteurSpaces` stubbé) importe tout le jeu simulé sans refus, journalise sans donnée
-  personnelle ; une seconde synchronisation incrémentale ne crée rien.
+  personnelle ; une seconde synchronisation (complète puis incrémentale) ne crée rien.
 - **CA24** — Retraits sur la base simulée (candidature supprimée, compte désactivé, compte
-  supprimé, CV retiré) : marques posées à la synchronisation complète, rien n'est supprimé ; la
-  tâche Celery incrémentale fait une synchronisation complète la première fois.
+  supprimé, CV retiré) : marques posées à la synchronisation complète, rien n'est supprimé.
 - **CA25** — `sync_site` sur une base du site injoignable échoue par `CommandError` sans
-  détail de connexion.
+  détail de connexion ; la tâche Celery lève une erreur dont le message ne garde que le type.
+- **CA26** — La garde SQL refuse `set_config`, `pg_terminate_backend`, `lo_*`, `dblink*`… ; la
+  session est contrôlée à nouveau après la réouverture d'une connexion.
+- **CA27** — `simuler_base_site` refuse un nom de base ou de rôle hors des préfixes simulés,
+  une base déclarée dans `DATABASES`, le rôle courant, et la production.
 
 ## Cas limites et erreurs
 
@@ -160,8 +194,6 @@ candidatures et pièces directement depuis la base et le stockage du site, **san
 - Ancien chemin hors liste blanche (`concour_user_data/…`) : pièce ignorée et comptée.
 - Copie ou restauration de la base : le `REVOKE TEMPORARY ON DATABASE` est perdu (droit de base,
   non copié) ; `verifier_acces_site` le détecte.
-- Synchronisation plus longue que `SITE_SYNC_MARGE_MINUTES` : des changements pendant la
-  synchronisation précédente pourraient être manqués jusqu'à la synchronisation complète de la nuit.
 
 ## Traçabilité et conformité
 
@@ -180,6 +212,9 @@ candidatures et pièces directement depuis la base et le stockage du site, **san
 ## Hors périmètre
 
 - `ApiSource` et webhooks (cible ; KAN suivants).
+- Planification des synchronisations (rattrapage incrémental toutes les 15 min, complète
+  quotidienne), calcul de `since` avec marge et option `sync_site --incremental` : KAN-28
+  (`integrations/site_source/rattrapage.py`), branchés sur `DatabaseSource` après sa fusion.
 - Ouverture réelle de l'accès (variables, exécution du §4 côté site) : §5 du contrat.
 - Vue `mafoa_ro.biais` (vague 2).
 

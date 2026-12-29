@@ -7,7 +7,7 @@ from apps.evaluation.services import run_eligibility
 from apps.recruitment.models import Candidature
 from integrations.site_source.base import get_source
 from integrations.site_source.database_source import AccesSiteNonSur
-from integrations.site_source.sync import SyncError, since_incremental, sync_from_source
+from integrations.site_source.sync import SyncError, sync_from_source
 
 
 class Command(BaseCommand):
@@ -38,15 +38,6 @@ class Command(BaseCommand):
             help="Motif du forçage (facultatif), journalisé avec la synchronisation.",
         )
         parser.add_argument(
-            "--incremental",
-            action="store_true",
-            help=(
-                "Synchronisation incrémentale : objets modifiés depuis la dernière "
-                "synchronisation réussie moins SITE_SYNC_MARGE_MINUTES (aucune marque "
-                "d'absence) ; complète s'il n'y en a encore eu aucune."
-            ),
-        )
-        parser.add_argument(
             "--evaluate",
             action="store_true",
             help=(
@@ -60,18 +51,14 @@ class Command(BaseCommand):
         acteur = self._acteur(options["acteur"]) if forcer else None
         if not forcer and (options["acteur"] or options["motif"]):
             raise CommandError("--acteur et --motif ne s'utilisent qu'avec --forcer-disparitions.")
-        if forcer and options["incremental"]:
-            raise CommandError("--forcer-disparitions exige une synchronisation complète.")
         try:
             source = get_source(options["source"])
         except ImproperlyConfigured as exc:
             raise CommandError(str(exc)) from None
-        since = since_incremental(source.name) if options["incremental"] else None
         try:
             report = sync_from_source(
                 source,
                 actor=acteur,
-                since=since,
                 forcer_disparitions=forcer,
                 motif_forcage=options["motif"],
             )

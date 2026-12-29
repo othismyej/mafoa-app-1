@@ -45,7 +45,7 @@ def configuration_base_site(url: str) -> dict:
 
 def lecture_seule_imposee(config: dict) -> bool:
     """Vrai si les réglages d'un alias imposent la lecture seule à la session et excluent les
-    transactions de requête (contrôle système ``site_source.E003``)."""
+    transactions de requête (contrôle système ``site_source.E006``)."""
     options = str((config.get("OPTIONS") or {}).get("options") or "")
     return "default_transaction_read_only=on" in options.replace(" ", "") and not config.get(
         "ATOMIC_REQUESTS", False

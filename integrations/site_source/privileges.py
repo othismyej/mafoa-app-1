@@ -4,11 +4,14 @@
 (``manage.py verifier_acces_site``). Tout écart bloque : la commande échoue et la
 synchronisation ne doit pas être activée.
 
-Contrôles : session et rôle en lecture seule, attributs du rôle, droits sur la base et les
-schémas, appartenance à d'autres rôles, objets lisibles hors de ``mafoa_ro``, **tentatives
-d'écriture refusées par les droits eux-mêmes** (y compris après ``SET TRANSACTION READ WRITE`` :
-la lecture seule par défaut se contourne, pas les droits), vues et colonnes attendues présentes,
-aucune colonne interdite exposée, configuration de l'alias.
+Contrôles : configuration de l'alias, schéma ``mafoa_ro`` présent, session et rôle en lecture
+seule, attributs du rôle, droits sur la base et les schémas, appartenance à d'autres rôles,
+droits hors de ``SELECT`` sur ``mafoa_ro`` (sur les tables **et sur les colonnes**, droits par
+colonne compris), séquences utilisables, fonctions ``SECURITY DEFINER`` exécutables hors des
+schémas système, vues et colonnes exactement celles lues, aucune colonne interdite, clés des
+snapshots dans la liste blanche (échantillon), et **tentatives d'écriture refusées par les droits
+eux-mêmes** (y compris après ``SET TRANSACTION READ WRITE`` : la lecture seule par défaut se
+contourne, pas les droits).
 
 Les tentatives d'écriture sont faites sur la connexion brute (la garde
 ``router.refuser_hors_lecture`` les refuserait avant la base, ce qui ne prouverait rien), dans
@@ -20,7 +23,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .configuration import lecture_seule_imposee
-from .database_source import COLONNES_INTERDITES, COLONNES_LUES
+from .database_source import COLONNES_INTERDITES, COLONNES_LUES, cles_hors_liste_blanche
 from .router import SITE_ALIAS
 
 
@@ -32,9 +35,20 @@ class Controle:
     detail: str = ""
 
 
-def _lignes(cursor, sql: str) -> list[tuple]:
-    cursor.execute(sql)
+def _lignes(cursor, sql: str, params=None) -> list[tuple]:
+    cursor.execute(sql, params)
     return list(cursor.fetchall())
+
+
+#: Taille de l'échantillon de snapshots lu par vue (les plus récents).
+ECHANTILLON_SNAPSHOTS = 500
+#: Vues dont le ``profile_snapshot`` est contrôlé (liste blanche ``CLES_SNAPSHOT``).
+VUES_SNAPSHOT = (
+    ("candidatures_concours", "updated_at"),
+    ("candidatures_offres", "applied_at"),
+)
+#: Nombre maximal d'éléments cités dans le détail d'un écart (jamais de valeur, que des noms).
+MAX_DETAIL = 20
 
 
 #: Tentatives d'écriture, chacune dans une transaction annulée ; toutes doivent échouer.
@@ -60,8 +74,10 @@ def _tentative(raw, sql: str, lecture_ecriture: bool) -> tuple[bool, str]:
     return False, "écriture acceptée (annulée)"
 
 
-def verifier_privileges(alias: str = SITE_ALIAS) -> list[Controle]:
-    """Liste des contrôles, dans l'ordre ; ``ok`` faux = écart bloquant."""
+def verifier_privileges(alias: str = SITE_ALIAS, *, connexion=None) -> list[Controle]:
+    """Liste des contrôles, dans l'ordre ; ``ok`` faux = écart bloquant. ``connexion`` :
+    connexion Django déjà construite (tests : base simulée hors ``DATABASES``), sinon celle de
+    l'alias déclaré."""
     from django.conf import settings
     from django.db import connections
 
@@ -70,7 +86,7 @@ def verifier_privileges(alias: str = SITE_ALIAS) -> list[Controle]:
     def ajouter(code: str, libelle: str, ok: bool, detail: str = "") -> None:
         controles.append(Controle(code, libelle, bool(ok), detail))
 
-    config = settings.DATABASES.get(alias)
+    config = connexion.settings_dict if connexion is not None else settings.DATABASES.get(alias)
     if config is None:
         ajouter("configuration", "Alias de la base du site déclaré", False, "SITE_DATABASE_URL")
         return controles
@@ -79,8 +95,21 @@ def verifier_privileges(alias: str = SITE_ALIAS) -> list[Controle]:
         "Alias : session en lecture seule imposée, pas de transaction de requête",
         lecture_seule_imposee(config),
     )
-    connexion = connections[alias]
+    if connexion is None:
+        connexion = connections[alias]
     with connexion.cursor() as cursor:
+        (schema_present,) = _lignes(
+            cursor,
+            "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = 'mafoa_ro')",
+        )[0]
+        ajouter(
+            "schema_mafoa_ro",
+            "Schéma mafoa_ro présent (script du §4 exécuté sur cette base)",
+            schema_present,
+            "" if schema_present else "schéma mafoa_ro absent",
+        )
+        if not schema_present:
+            return controles
         (session,) = _lignes(cursor, "SELECT current_setting('transaction_read_only')")[0]
         ajouter("session_lecture_seule", "Transaction en lecture seule", session == "on", session)
         attributs = _lignes(
@@ -97,7 +126,7 @@ def verifier_privileges(alias: str = SITE_ALIAS) -> list[Controle]:
             "role_lecture_seule",
             "Rôle configuré en lecture seule (ALTER ROLE … SET default_transaction_read_only)",
             "default_transaction_read_only=on" in reglages,
-            reglages,
+            "" if "default_transaction_read_only=on" in reglages else "réglage absent",
         )
         noms = ("superuser", "createdb", "createrole", "replication", "bypassrls")
         actifs = [n for n, v in zip(noms, drapeaux, strict=True) if v]
@@ -147,7 +176,54 @@ def verifier_privileges(alias: str = SITE_ALIAS) -> list[Controle]:
             "objets_hors_mafoa_ro",
             "Aucun droit hors de SELECT sur mafoa_ro",
             not hors,
-            ", ".join(f"{s}.{t} ({d})" for s, t, d in hors[:20]),
+            ", ".join(f"{s}.{t} ({d})" for s, t, d in hors[:MAX_DETAIL]),
+        )
+        # Droits par colonne (GRANT UPDATE (col) ON …) : invisibles pour has_table_privilege.
+        par_colonne = _lignes(
+            cursor,
+            "SELECT n.nspname, c.relname, p.privilege "
+            "FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
+            "CROSS JOIN (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('REFERENCES')) "
+            "AS p(privilege) "
+            "WHERE c.relkind IN ('r', 'v', 'm', 'p', 'f') "
+            "AND n.nspname NOT IN ('pg_catalog', 'information_schema') "
+            "AND has_any_column_privilege(current_user, c.oid, p.privilege) "
+            "AND NOT (n.nspname = 'mafoa_ro' AND p.privilege = 'SELECT') "
+            "ORDER BY 1, 2, 3",
+        )
+        ajouter(
+            "colonnes_hors_mafoa_ro",
+            "Aucun droit par colonne hors de SELECT sur mafoa_ro",
+            not par_colonne,
+            ", ".join(f"{s}.{t} ({d})" for s, t, d in par_colonne[:MAX_DETAIL]),
+        )
+        sequences = _lignes(
+            cursor,
+            "SELECT n.nspname, c.relname, p.privilege "
+            "FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
+            "CROSS JOIN (VALUES ('USAGE'), ('UPDATE')) AS p(privilege) "
+            "WHERE c.relkind = 'S' AND n.nspname NOT IN ('pg_catalog', 'information_schema') "
+            "AND has_sequence_privilege(current_user, c.oid, p.privilege) ORDER BY 1, 2, 3",
+        )
+        ajouter(
+            "sequences",
+            "Aucune séquence utilisable (USAGE, UPDATE)",
+            not sequences,
+            ", ".join(f"{s}.{t} ({d})" for s, t, d in sequences[:MAX_DETAIL]),
+        )
+        fonctions = _lignes(
+            cursor,
+            "SELECT n.nspname, p.proname FROM pg_catalog.pg_proc p "
+            "JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace "
+            "WHERE p.prosecdef "
+            "AND n.nspname NOT IN ('pg_catalog', 'information_schema', 'mafoa_ro') "
+            "AND has_function_privilege(current_user, p.oid, 'EXECUTE') ORDER BY 1, 2",
+        )
+        ajouter(
+            "fonctions_security_definer",
+            "Aucune fonction SECURITY DEFINER exécutable hors des schémas système et mafoa_ro",
+            not fonctions,
+            ", ".join(f"{s}.{f}" for s, f in fonctions[:MAX_DETAIL]),
         )
         colonnes: dict[str, set[str]] = {}
         for vue, colonne in _lignes(
@@ -156,16 +232,33 @@ def verifier_privileges(alias: str = SITE_ALIAS) -> list[Controle]:
             "WHERE table_schema = 'mafoa_ro'",
         ):
             colonnes.setdefault(vue, set()).add(colonne)
-    manquantes = []
+        hors_liste: set[str] = set()
+        for vue, ordre in VUES_SNAPSHOT:
+            if "profile_snapshot" not in colonnes.get(vue, set()):
+                continue
+            for (snapshot,) in _lignes(
+                cursor,
+                f"SELECT profile_snapshot FROM mafoa_ro.{vue} "  # noqa: S608 — noms constants
+                f"ORDER BY {ordre} DESC NULLS LAST LIMIT %s",
+                [ECHANTILLON_SNAPSHOTS],
+            ):
+                hors_liste |= {f"{vue}: {cle}" for cle in cles_hors_liste_blanche(snapshot)}
+    ecarts = []
     for vue, attendues in COLONNES_LUES.items():
         if vue not in colonnes:
-            manquantes.append(f"{vue} (vue absente)")
+            ecarts.append(f"{vue} (vue absente)")
             continue
         absentes = sorted(set(attendues) - colonnes[vue])
+        en_trop = sorted(colonnes[vue] - set(attendues))
         if absentes:
-            manquantes.append(f"{vue} : {', '.join(absentes)}")
+            ecarts.append(f"{vue} : manquantes {', '.join(absentes)}")
+        if en_trop:
+            ecarts.append(f"{vue} : non lues {', '.join(en_trop)}")
     ajouter(
-        "vues_attendues", "Vues et colonnes lues présentes", not manquantes, "; ".join(manquantes)
+        "vues_attendues",
+        "Vues et colonnes exactement celles lues (COLONNES_LUES)",
+        not ecarts,
+        "; ".join(ecarts),
     )
     exposees = sorted(
         f"{vue}.{c}" for vue, cols in colonnes.items() for c in cols & COLONNES_INTERDITES
@@ -175,6 +268,12 @@ def verifier_privileges(alias: str = SITE_ALIAS) -> list[Controle]:
         "Aucune colonne sensible exposée (civilité, adresse, région, photo…)",
         not exposees,
         ", ".join(exposees),
+    )
+    ajouter(
+        "cles_snapshot",
+        f"Clés des snapshots dans la liste blanche (échantillon de {ECHANTILLON_SNAPSHOTS})",
+        not hors_liste,
+        ", ".join(sorted(hors_liste)[:MAX_DETAIL]),
     )
     connexion.ensure_connection()
     raw = connexion.connection

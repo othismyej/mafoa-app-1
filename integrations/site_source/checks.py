@@ -30,9 +30,9 @@ def check_disparitions_max_pourcent(app_configs=None, **kwargs) -> list[checks.C
 def check_base_du_site(app_configs=None, **kwargs) -> list[checks.CheckMessage]:
     """Base du site (KAN-26) : lit la configuration seulement, sans connexion.
 
-    - ``site_source.E002`` : ``SITE_SOURCE=database`` sans ``SITE_DATABASE_URL`` ou sans les
-      variables ``SPACES_*`` (pièces illisibles) ;
-    - ``site_source.E003`` : alias ``site`` déclaré sans session en lecture seule imposée ou avec
+    - ``site_source.E005`` : ``SITE_SOURCE=database`` sans alias ``site`` déclaré
+      (``SITE_DATABASE_URL`` vide) ou sans les variables ``SPACES_*`` (pièces illisibles) ;
+    - ``site_source.E006`` : alias ``site`` déclaré sans session en lecture seule imposée ou avec
       ``ATOMIC_REQUESTS`` (déclaration faite à la main, hors de ``configuration_base_site``).
     """
     from .configuration import lecture_seule_imposee
@@ -59,7 +59,7 @@ def check_base_du_site(app_configs=None, **kwargs) -> list[checks.CheckMessage]:
                     + ", ".join(manquantes)
                     + ").",
                     hint="Renseigner les variables (docs/deploiement.md) ou SITE_SOURCE=fixture.",
-                    id="site_source.E002",
+                    id="site_source.E005",
                 )
             )
     if config is not None and not lecture_seule_imposee(config):
@@ -68,7 +68,7 @@ def check_base_du_site(app_configs=None, **kwargs) -> list[checks.CheckMessage]:
                 "Alias « site » : la session en lecture seule n'est pas imposée "
                 "(OPTIONS « -c default_transaction_read_only=on », ATOMIC_REQUESTS faux).",
                 hint="Déclarer la base du site par SITE_DATABASE_URL uniquement.",
-                id="site_source.E003",
+                id="site_source.E006",
             )
         )
     return erreurs

@@ -225,7 +225,7 @@ Dans **`.env.db`** (profil `db` seulement) : `POSTGRES_DB` (`mafoa`), `POSTGRES_
 
 **Métier, intégration et IA** : mêmes variables qu'en développement, documentées dans
 `.env.example` (`SITE_SOURCE`, `SITE_SOURCE_FIXTURE_SEED`, `SYNC_DISPARITIONS_MAX_POURCENT`,
-`SITE_DATABASE_URL`, `SITE_SYNC_MARGE_MINUTES`, `SPACES_ENDPOINT_URL`, `SPACES_BUCKET`,
+`SITE_DATABASE_URL`, `SPACES_ENDPOINT_URL`, `SPACES_BUCKET`,
 `SPACES_REGION`, `SPACES_ACCESS_KEY_ID`, `SPACES_SECRET_ACCESS_KEY`, `SPACES_LECTURE_MAX_BYTES`,
 `SPACES_TIMEOUT`,
 `PIECE_VIEWER_MAX_BYTES`, `PIECE_SOURCE_TIMEOUT`, `PIECE_SYNC_MAX_BYTES`, `ANTHROPIC_API_KEY`,
@@ -243,16 +243,16 @@ tant que l'accès au site n'est pas obtenu, `ANTHROPIC_API_KEY` vide et
 
 **Base du site et Spaces (KAN-26, KAN-27)** : aucune n'est obligatoire tant que
 `SITE_SOURCE=fixture` (le contrôle `check --deploy` n'exige rien de plus). Avec
-`SITE_SOURCE=database`, le contrôle système `site_source.E002` bloque le démarrage si
+`SITE_SOURCE=database`, le contrôle système `site_source.E005` bloque le démarrage si
 `SITE_DATABASE_URL` ou une variable `SPACES_*` manque. `SITE_DATABASE_URL` (avec
 `sslmode=require`) et les deux clés Spaces sont des **secrets** : dans `.env` (`chmod 600`),
 jamais dans le dépôt ni dans les journaux. L'alias `site` impose
 `-c default_transaction_read_only=on -c statement_timeout=60s`, sans transaction ni connexion
-persistante (contrôle `site_source.E003`). Ordre d'activation : variables, puis
+persistante (contrôle `site_source.E006`). Ordre d'activation : variables, puis
 `docker compose -f docker-compose.prod.yml run --rm web python manage.py verifier_acces_site`
 (doit afficher « conforme » ; tout écart = ne pas activer), essai `sync_site` sur une copie,
-puis `SITE_SOURCE=database` et redémarrage de `web`, `worker` et `beat` (tâches planifiées
-`site-sync-incrementale` toutes les 15 min et `site-sync-complete` chaque nuit). Détail :
+puis `SITE_SOURCE=database` et redémarrage de `web`, `worker` et `beat`. Le résultat de
+`verifier_acces_site` (codes des contrôles seulement) est journalisé dans l'audit. Détail :
 `docs/site/database-source.md` §5.
 
 **Sauvegardes** : dans **`.env.sauvegarde`** (lu par `deploy/*.sh` seulement)

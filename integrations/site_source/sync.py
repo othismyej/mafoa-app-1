@@ -483,27 +483,6 @@ def disparitions_max_pourcent() -> int:
     return valeur
 
 
-def since_incremental(nom_source: str, marge_minutes: int | None = None):
-    """Point de départ d'une synchronisation incrémentale (KAN-26) : horodatage de la dernière
-    synchronisation réussie de cette source (entrée ``sync`` du journal, écrite en fin de
-    synchronisation validée) moins ``SITE_SYNC_MARGE_MINUTES`` ; ``None`` (synchronisation
-    complète) s'il n'y en a encore eu aucune."""
-    from datetime import timedelta
-
-    from apps.audit.models import JournalAudit
-
-    derniere = (
-        JournalAudit.objects.filter(action=AuditAction.SYNC, metadata__source=nom_source)
-        .order_by("-timestamp")
-        .values_list("timestamp", flat=True)
-        .first()
-    )
-    if derniere is None:
-        return None
-    marge = settings.SITE_SYNC_MARGE_MINUTES if marge_minutes is None else marge_minutes
-    return derniere - timedelta(minutes=max(int(marge), 0))
-
-
 @transaction.atomic
 def sync_from_source(
     source: SiteSource,

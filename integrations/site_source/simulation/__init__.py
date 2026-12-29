@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import re
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 DOSSIER = Path(__file__).resolve().parent
@@ -34,10 +34,49 @@ MARQUE_BASE = "<base_du_site>"
 _IDENTIFIANT = re.compile(r"[a-z_][a-z0-9_]{0,62}")
 
 
+#: Seuls noms acceptés pour une base simulée et pour son rôle : une commande mal paramétrée ne
+#: peut ni supprimer ni recréer une base ou un rôle réels (``DROP DATABASE``, ``DROP ROLE``).
+PREFIXES_BASE = ("mafoa_site_simule", "test_site_simule")
+PREFIXES_ROLE = ("mafoa_lecture_simule", "mafoa_lecture_t")
+
+
 def _identifiant(valeur: str) -> str:
     if not _IDENTIFIANT.fullmatch(valeur or ""):
         raise ValueError(f"Identifiant PostgreSQL refusé : {valeur!r}")
     return valeur
+
+
+def _nom_base(nom: str) -> str:
+    nom = _identifiant(nom)
+    if not nom.startswith(PREFIXES_BASE):
+        raise ValueError(
+            f"Base simulée : le nom doit commencer par {' ou '.join(PREFIXES_BASE)} ({nom!r})."
+        )
+    return nom
+
+
+def _nom_role(role: str) -> str:
+    role = _identifiant(role)
+    if not role.startswith(PREFIXES_ROLE):
+        raise ValueError(
+            f"Rôle simulé : le nom doit commencer par {' ou '.join(PREFIXES_ROLE)} ({role!r})."
+        )
+    return role
+
+
+def controler_cibles(
+    nom: str, role: str | None, *, bases_declarees: set[str], role_courant: str
+) -> None:
+    """Refuse (``ValueError``) une base ou un rôle simulés hors des préfixes, une base déclarée
+    dans ``DATABASES`` (base de l'application, de test ou du site) et le rôle de connexion
+    courant (commande ``simuler_base_site``)."""
+    _nom_base(nom)
+    if nom in bases_declarees:
+        raise ValueError(f"Base simulée : {nom!r} est une base déclarée dans DATABASES.")
+    if role is not None:
+        _nom_role(role)
+        if role == role_courant:
+            raise ValueError("Rôle simulé : le rôle de connexion courant est refusé.")
 
 
 def script_vues(*, role: str, mot_de_passe: str, base: str) -> str:
@@ -57,7 +96,7 @@ class BaseSimulee:
 
     nom: str
     role: str
-    mot_de_passe: str
+    mot_de_passe: str = field(repr=False)
     hote: str
     port: int
 
@@ -83,23 +122,24 @@ def _connexion(admin: dict, base: str):
 
 
 def supprimer(admin: dict, nom: str, *, role: str | None = None) -> None:
-    """Supprime la base simulée (et le rôle si donné). Sans effet si absents."""
-    nom = _identifiant(nom)
+    """Supprime la base simulée (et le rôle si donné). Sans effet si absents. Noms hors des
+    préfixes simulés : ``ValueError``."""
+    nom = _nom_base(nom)
     with _connexion(admin, admin.get("MAINTENANCE_DB", "postgres")) as conn:
         conn.execute(f'DROP DATABASE IF EXISTS "{nom}" WITH (FORCE)')
         if role:
-            conn.execute(f'DROP ROLE IF EXISTS "{_identifiant(role)}"')
+            conn.execute(f'DROP ROLE IF EXISTS "{_nom_role(role)}"')
 
 
-def creer(admin: dict, nom: str, *, role: str = ROLE_LECTURE) -> BaseSimulee:
+def creer(admin: dict, nom: str, *, role: str) -> BaseSimulee:
     """Crée la base ``nom`` et y charge les trois scripts ; (re)crée le rôle ``role`` avec un
     mot de passe aléatoire. Base ou rôle existants : supprimés d'abord.
 
     ``admin`` : réglages Django d'un utilisateur ayant ``CREATEDB`` et ``CREATEROLE``
     (``USER``, ``PASSWORD``, ``HOST``, ``PORT``).
     """
-    nom = _identifiant(nom)
-    role = _identifiant(role)
+    nom = _nom_base(nom)
+    role = _nom_role(role)
     mot_de_passe = secrets.token_hex(16)
     supprimer(admin, nom)
     with _connexion(admin, admin.get("MAINTENANCE_DB", "postgres")) as conn:
@@ -121,7 +161,7 @@ def creer(admin: dict, nom: str, *, role: str = ROLE_LECTURE) -> BaseSimulee:
 def copier(admin: dict, modele: BaseSimulee, nom: str) -> BaseSimulee:
     """Copie rapide d'une base simulée (``CREATE DATABASE … TEMPLATE``) : mêmes données, mêmes
     vues et droits, même rôle. Le modèle ne doit avoir aucune connexion ouverte."""
-    nom = _identifiant(nom)
+    nom = _nom_base(nom)
     supprimer(admin, nom)
     with _connexion(admin, admin.get("MAINTENANCE_DB", "postgres")) as conn:
         conn.execute(f'CREATE DATABASE "{nom}" TEMPLATE "{_identifiant(modele.nom)}"')

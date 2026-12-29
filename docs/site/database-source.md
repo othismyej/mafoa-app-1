@@ -36,11 +36,9 @@
   **moins 10 min** (transactions longues) ; filtre `updated_at > since` (ou `applied_at` pour les
   candidatures aux offres) ; **dédoublonnage par `source_id`** (la dernière lecture gagne). Une
   synchronisation incrémentale ne pose ni ne lève aucune marque d'absence (règle 66).
-- **Synchronisation complète** quotidienne (Celery Beat `site-sync-complete`, 03 h 17, actif
-  quand `SITE_SOURCE=database`) : relecture de tout, puis `list_identifiants()` pour les
-  retraits (règles 65 à 71). **Rattrapage incrémental** toutes les 15 min
-  (`site-sync-incrementale`, `sync_site --incremental`) : `since` = horodatage de la dernière
-  synchronisation réussie (journal `sync`) moins `SITE_SYNC_MARGE_MINUTES` (10 min).
+- **Synchronisation complète** quotidienne : relecture de tout, puis `list_identifiants()` pour
+  les retraits (règles 65 à 71). Planification (rattrapage incrémental toutes les 15 min et
+  complète quotidienne, calcul de `since` avec marge) : KAN-28, commune à toutes les sources.
 - **Conversions partagées avec `FixtureSource`** (déjà testées) : `correspondance.py`
   (données déclarées, profil CVthèque, liste d'autorisation, parseur tolérant),
   `apps/evaluation/eligibility/referentiels.py` (niveaux, tranches, fonctions), `spontanees.py`
@@ -86,7 +84,7 @@ Toutes les tables ci-dessous sont lues **à travers les vues `mafoa_ro`** (§4),
 
 | | |
 |---|---|
-| Vues | `mafoa_ro.postes` (`concours_concour.id, bundle_id, title, adress, description, missions, conditions, required_documents, slug, remote_work, number_of_positions, sector_id, function_id, required_education_level, publication_date, application_deadline, application_deadline_time, allow_documents, is_active, step_1..7, step_1_date..7, updated_at`), `mafoa_ro.postes_types_diplome` (M2M `concours_concour_diplome_types`) |
+| Vues | `mafoa_ro.postes` (`concours_concour.id, bundle_id, title, adress, description, missions, conditions, slug, remote_work, number_of_positions, sector_id, function_id, required_education_level, publication_date, application_deadline, application_deadline_time, allow_documents, is_active, step_1..7, step_1_date..7, updated_at`), `mafoa_ro.postes_types_diplome` (M2M `concours_concour_diplome_types`) |
 | Jointures | → `concours`, `secteurs`, `fonctions` |
 | Incrémental | `updated_at > since` ; le M2M ne modifie pas `updated_at` : **relecture complète des M2M** des postes ouverts à chaque passage |
 | Conversions | `PC-<uuid>` ; niveau requis par la table unique de la règle 7 (`NIVEAU_BAC+2` = Bac partiel) ; date limite = `application_deadline` + `application_deadline_time` (sinon 23:59:59), **UTC+1 fixe** (règle 22) ; étapes 1-7 (règle 26) ; `avis` jamais lu (fichier public) |
@@ -230,6 +228,11 @@ CREATE FUNCTION mafoa_ro.snapshot_minimal(s jsonb) RETURNS jsonb LANGUAGE sql IM
     )) END
 $$;
 
+-- Chaque vue n'expose que les colonnes lues (database_source.COLONNES_LUES, égalité contrôlée
+-- par les tests et par verifier_acces_site). Vues filtrées (WHERE sur des données personnelles) :
+-- WITH (security_barrier), pour que le filtre soit appliqué avant toute fonction de la requête
+-- appelante (aucune fuite de lignes hors périmètre par une condition ajoutée).
+
 -- Référentiels (relecture complète).
 CREATE VIEW mafoa_ro.secteurs AS SELECT id, name FROM condidat_sector;
 CREATE VIEW mafoa_ro.fonctions AS SELECT id, name FROM condidat_jobfunction;
@@ -247,7 +250,7 @@ SELECT id, title, slug, etablissement_id, description, number_of_positions, acti
 FROM concours_concourbundle;
 
 CREATE VIEW mafoa_ro.postes AS
-SELECT id, bundle_id, title, adress, description, missions, conditions, required_documents, slug,
+SELECT id, bundle_id, title, adress, description, missions, conditions, slug,
        remote_work, number_of_positions, sector_id, function_id, required_education_level,
        publication_date, application_deadline, application_deadline_time, allow_documents,
        is_active, step_1, step_1_date, step_2, step_2_date, step_3, step_3_date, step_4,
@@ -292,10 +295,10 @@ CREATE VIEW mafoa_ro.comptes AS SELECT id, is_active FROM users_mycustomuser;
 -- Profils : seulement ceux du périmètre (compte ayant postulé, ou profil avec CV) et au nom
 -- non vide ; ni civilité, ni adresse, ni LinkedIn, ni salaire, ni région, ni photo
 -- (profile_picture n'est exposée dans AUCUNE vue). CIN et date de naissance : voir ci-dessous.
-CREATE VIEW mafoa_ro.profils AS
+CREATE VIEW mafoa_ro.profils WITH (security_barrier) AS
 SELECT q.* FROM (
   SELECT p.id, p.user_id, p.full_name, p.email, p.phone_number, p.cin, p.birth_date, p.city,
-         p.education_level, p.education_field, p.experience_level, p.current_job_title,
+         p.education_level, p.experience_level, p.current_job_title,
          p.current_function_id, p.current_sector_id, p.job_search_country, p.resume, p.bio,
          p.created_at, p.updated_at,
          EXISTS (SELECT 1 FROM concours_concourapplication a WHERE a.candidate_id = p.user_id)
@@ -308,16 +311,16 @@ WHERE q.a_postule OR COALESCE(q.resume, '') <> '';
 
 -- Sous-listes de la CVthèque (sans horodatage au site), profils du périmètre seulement,
 -- colonnes lues seulement (ni ville ni pays des expériences).
-CREATE VIEW mafoa_ro.experiences AS
+CREATE VIEW mafoa_ro.experiences WITH (security_barrier) AS
 SELECT candidate_profile_id, job_title, company, function_id, sector_id, start_date, end_date
 FROM condidat_workexperience WHERE candidate_profile_id IN (SELECT id FROM mafoa_ro.profils);
-CREATE VIEW mafoa_ro.formations AS
+CREATE VIEW mafoa_ro.formations WITH (security_barrier) AS
 SELECT candidate_profile_id, institution, degree, field_of_study, start_date, end_date
 FROM condidat_educationdiplome WHERE candidate_profile_id IN (SELECT id FROM mafoa_ro.profils);
-CREATE VIEW mafoa_ro.langues AS
+CREATE VIEW mafoa_ro.langues WITH (security_barrier) AS
 SELECT candidate_profile_id, language, proficiency
 FROM condidat_language WHERE candidate_profile_id IN (SELECT id FROM mafoa_ro.profils);
-CREATE VIEW mafoa_ro.certificats AS
+CREATE VIEW mafoa_ro.certificats WITH (security_barrier) AS
 SELECT candidate_profile_id, certificate_name, institution, issue_date
 FROM condidat_certificate WHERE candidate_profile_id IN (SELECT id FROM mafoa_ro.profils);
 
@@ -325,7 +328,7 @@ FROM condidat_certificate WHERE candidate_profile_id IN (SELECT id FROM mafoa_ro
 CREATE VIEW mafoa_ro.identifiants_candidatures AS
 SELECT 'CA-' || id::text AS source_id FROM concours_concourapplication
 UNION ALL SELECT 'JA-' || id::text FROM job_offer_jobapplication;
-CREATE VIEW mafoa_ro.identifiants_profils AS
+CREATE VIEW mafoa_ro.identifiants_profils WITH (security_barrier) AS
 SELECT 'CP-' || p.id::text AS source_id,
        COALESCE(p.resume, '') <> '' AS a_un_cv,
        EXISTS (SELECT 1 FROM concours_concourapplication a WHERE a.candidate_id = p.user_id)
@@ -338,7 +341,7 @@ SELECT 'U-' || id::text AS source_id, is_active FROM users_mycustomuser;
 -- SHA-256 du nom en base, correspondance.version_fichier ; sha256() : PostgreSQL ≥ 11). Le CV
 -- d'une candidature à une offre est lu dans mafoa_ro.profils, comme par list_pieces (un profil
 -- au nom vide n'expose pas son CV).
-CREATE VIEW mafoa_ro.identifiants_pieces AS
+CREATE VIEW mafoa_ro.identifiants_pieces WITH (security_barrier) AS
 SELECT 'CA-' || id::text || '-doc' AS source_id
 FROM concours_concourapplication WHERE COALESCE(documents, '') <> ''
 UNION ALL
@@ -360,10 +363,16 @@ GRANT SELECT ON ALL TABLES IN SCHEMA mafoa_ro TO mafoa_lecture;
 Automatisée par **`python manage.py verifier_acces_site`** (KAN-26,
 `integrations/site_source/privileges.py`), à lancer avec `SITE_DATABASE_URL` renseigné avant la
 première synchronisation, puis après toute évolution du schéma du site : elle exécute les
-requêtes ci-dessous connectée en `mafoa_lecture`, vérifie en plus que le rôle porte lui-même
-`default_transaction_read_only=on`, que chaque vue lue existe avec les colonnes attendues
-(`database_source.COLONNES_LUES`) et qu'aucune colonne sensible n'est exposée, puis **tente des
-écritures** sur la connexion brute (table temporaire, table dans `mafoa_ro` et dans `public`, y
+requêtes ci-dessous connectée en `mafoa_lecture`, vérifie en plus que le schéma `mafoa_ro`
+existe, que le rôle porte lui-même `default_transaction_read_only=on`, qu'il n'a aucun droit par
+colonne hors de `SELECT` sur `mafoa_ro` (`has_any_column_privilege` : un `GRANT UPDATE (col)`
+est invisible pour `has_table_privilege`), aucune séquence utilisable (`USAGE`, `UPDATE`) et
+aucune fonction `SECURITY DEFINER` exécutable hors de `pg_catalog`, `information_schema` et
+`mafoa_ro`, que chaque vue expose **exactement** les colonnes lues
+(`database_source.COLONNES_LUES`), qu'aucune colonne sensible n'est exposée et que les clés
+effectivement présentes dans `profile_snapshot` (échantillon des 500 plus récents par vue,
+sous-listes comprises) sont dans la liste blanche (`database_source.CLES_SNAPSHOT`), puis **tente
+des écritures** sur la connexion brute (table temporaire, table dans `mafoa_ro` et dans `public`, y
 compris après `SET TRANSACTION READ WRITE` : la lecture seule par défaut se contourne, pas les
 droits), chaque tentative dans une transaction toujours annulée. Tout écart fait échouer la
 commande : ne pas activer `SITE_SOURCE=database`. Requêtes équivalentes, résultat attendu en
@@ -439,9 +448,9 @@ distincte (Q8).
 Déjà fait (KAN-26, KAN-27) : implémentation de chaque méthode du §2, alias `site` déclaré par
 `SITE_DATABASE_URL` (`configuration_base_site` : `-c default_transaction_read_only=on`,
 `statement_timeout`, `ATOMIC_REQUESTS` faux, aucune connexion persistante), contrôle de session,
-lecteur Spaces, commande `verifier_acces_site`, synchronisations planifiées, contrôles système
-`site_source.E002` (variables manquantes avec `SITE_SOURCE=database`) et `E003` (alias déclaré à
-la main sans lecture seule), suite de contrat et synchronisation de bout en bout sur la base
+lecteur Spaces, commande `verifier_acces_site` (résultat journalisé dans l'audit), contrôles
+système `site_source.E005` (variables manquantes avec `SITE_SOURCE=database`) et `E006` (alias
+déclaré à la main sans lecture seule), suite de contrat et synchronisation de bout en bout sur la base
 simulée. Il reste, dans cet ordre :
 
 1. **Côté site** (développeur du site) : exécuter le bloc SQL du §4 sur la base de production
@@ -453,7 +462,7 @@ simulée. Il reste, dans cet ordre :
    `sslmode=require`), `SPACES_ENDPOINT_URL`, `SPACES_BUCKET`, `SPACES_REGION`,
    `SPACES_ACCESS_KEY_ID`, `SPACES_SECRET_ACCESS_KEY` ; laisser `SITE_SOURCE=fixture`.
 3. **Vérification** : `python manage.py verifier_acces_site` doit afficher « conforme ». Un écart
-   sur `vues_attendues` = schéma réel différent de la simulation : corriger la vue côté site
+   sur `vues_attendues` (colonne manquante **ou non lue**) = schéma réel différent de la simulation : corriger la vue côté site
    (ou, si la colonne a un autre nom, la vue peut la renommer) ; mettre à jour
    `simulation/schema_site.sql` pour que la simulation suive le réel.
 4. **Essai à blanc** sur une copie de la base de l'application (jamais la production en premier) :
@@ -467,7 +476,6 @@ simulée. Il reste, dans cet ordre :
    « Établissement non renseigné ») ; volumétrie (lots de 1 000 lignes, `statement_timeout`
    60 s) ; droit `ListBucket` éventuellement inclus dans les clés « lecture » de Spaces (jamais
    utilisé par l'application, à restreindre si possible).
-6. **Activation** : `SITE_SOURCE=database`, redémarrage de `web`, `worker` et `beat` (les tâches
-   planifiées `site-sync-incrementale` et `site-sync-complete` ne sont déclarées qu'avec
-   `SITE_SOURCE=database`). La checklist « avant données réelles » de `docs/deploiement.md`
+6. **Activation** : `SITE_SOURCE=database`, redémarrage de `web`, `worker` et `beat` (tâches
+   planifiées de KAN-28). La checklist « avant données réelles » de `docs/deploiement.md`
    (§11) reste un préalable.
