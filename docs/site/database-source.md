@@ -1,12 +1,16 @@
-# `DatabaseSource` — contrat de lecture de la base du site (KAN-46, lot 3)
+# `DatabaseSource` — contrat de lecture de la base du site (KAN-46 lot 3, KAN-26, KAN-27)
 
-> Statut : **préparée, non branchée**. `get_source("database")` lève `NotImplementedError`
-> (« accès à la base du site non encore obtenu ») ; aucun réglage `DATABASES["site"]` n'est
-> requis pour démarrer, tester ou déployer. Ce document est le contrat de la story suivante
-> (ouverture de l'accès) et la demande à transmettre au développeur du site.
+> Statut : **implémentée et testée sur une base du site simulée** (KAN-26, KAN-27). Branchée
+> dès que `SITE_DATABASE_URL` est défini (alias `site` en lecture seule) et `SITE_SOURCE=database` ;
+> sans `SITE_DATABASE_URL`, l'alias n'existe pas et `get_source("database")` refuse
+> (`ImproperlyConfigured`). Ce document est le contrat de lecture **et** la demande à transmettre
+> au développeur du site : le bloc SQL du §4 est, au caractère près, le script
+> `integrations/site_source/simulation/vues_lecture.sql` exécuté par les tests (égalité contrôlée).
+> Ce qu'il reste à faire le jour de l'accès : §5.
 >
-> Sources : schéma relevé dans le code du site (`docs/site/modeles-code.md`), spécification
-> `docs/specs/KAN-46-alignement-site.md` (règles citées entre parenthèses).
+> Sources : schéma relevé dans le code du site (`docs/site/modeles-code.md`), spécifications
+> `docs/specs/KAN-46-alignement-site.md` (règles citées entre parenthèses) et
+> `docs/specs/KAN-26-27-database-source-spaces.md`.
 
 ## 1. Principes
 
@@ -18,8 +22,11 @@
   (`allow_migrate` faux sur `site` et pour le label `site_db`) ; et, sur chaque connexion de
   l'alias `site`, un `execute_wrapper` (`router.refuser_hors_lecture`, installé par le signal
   `connection_created`) refuse avant la base toute requête autre qu'un `SELECT` ou un
-  `WITH … SELECT` sans clause modifiante. Modèles générés par `inspectdb` **sur les vues**,
-  `managed = False`, label `site_db`.
+  `WITH … SELECT` sans clause modifiante. **Requêtes SQL brutes paramétrées** sur les seules
+  vues `mafoa_ro` (pas de modèles `inspectdb` : justification dans la spécification KAN-26) ;
+  le label `site_db` reste réservé si des modèles non gérés sont un jour ajoutés. À la première
+  requête, `DatabaseSource` vérifie que la session est en lecture seule et que le rôle n'a aucun
+  attribut d'administration (`AccesSiteNonSur` sinon) ; jamais de transaction sur `site`.
 - **Jamais depuis le navigateur.** La base du site n'est lue que par la synchronisation (tâche
   Celery, commande `sync_site`) ; aucune vue de l'application ne la consulte.
 - **Identifiants** (règle 1) : clé primaire du site préfixée (`ET-`, `CB-`, `PC-`, `JO-`, `U-`,
@@ -29,8 +36,11 @@
   **moins 10 min** (transactions longues) ; filtre `updated_at > since` (ou `applied_at` pour les
   candidatures aux offres) ; **dédoublonnage par `source_id`** (la dernière lecture gagne). Une
   synchronisation incrémentale ne pose ni ne lève aucune marque d'absence (règle 66).
-- **Synchronisation complète** quotidienne (tâche à créer à l'ouverture de l'accès) : relecture
-  de tout, puis `list_identifiants()` pour les retraits (règles 65 à 71).
+- **Synchronisation complète** quotidienne (Celery Beat `site-sync-complete`, 03 h 17, actif
+  quand `SITE_SOURCE=database`) : relecture de tout, puis `list_identifiants()` pour les
+  retraits (règles 65 à 71). **Rattrapage incrémental** toutes les 15 min
+  (`site-sync-incrementale`, `sync_site --incremental`) : `since` = horodatage de la dernière
+  synchronisation réussie (journal `sync`) moins `SITE_SYNC_MARGE_MINUTES` (10 min).
 - **Conversions partagées avec `FixtureSource`** (déjà testées) : `correspondance.py`
   (données déclarées, profil CVthèque, liste d'autorisation, parseur tolérant),
   `apps/evaluation/eligibility/referentiels.py` (niveaux, tranches, fonctions), `spontanees.py`
@@ -103,7 +113,7 @@ Toutes les tables ci-dessous sont lues **à travers les vues `mafoa_ro`** (§4),
 |---|---|
 | Vues | `mafoa_ro.comptes` (`users_mycustomuser.id, is_active`) + `mafoa_ro.profils` (`condidat_candidateprofile.id, user_id, full_name, email, phone_number, cin, birth_date, city, updated_at`, **filtrée sur le périmètre** : compte ayant postulé ou profil avec CV) |
 | Jointures | `profils.user_id = comptes.id` |
-| Incrémental | `profils.updated_at > since` ; `is_active` relu à chaque synchronisation complète |
+| Incrémental | comptes dont le profil a changé (`profils.updated_at > since`) ou qui ont une candidature déposée ou modifiée depuis `since`, plus les comptes de toutes les spontanées (relues en entier) ; `is_active` relu à chaque synchronisation complète |
 | Conversions | `U-<id du compte>` (le compte, pas le profil : les candidatures le référencent) ; `nom_complet` tel que saisi, jamais découpé (règle 38) ; e-mail de contact du profil, à défaut celui du compte ; **ni civilité, ni région, ni adresse, ni photo** (règle 44) ; seuls les comptes ayant une candidature importable sont listés |
 
 ### `list_candidatures(since)` → `CandidatureDTO`
@@ -112,7 +122,7 @@ Toutes les tables ci-dessous sont lues **à travers les vues `mafoa_ro`** (§4),
 |---|---|
 | Vues | `mafoa_ro.candidatures_concours` (`concours_concourapplication.id, candidate_id, concour_id, current_diplome, diplome_name, diplome_date, sector_id, other_diplomes, mention, etablissement, city, country, profile_snapshot` **réduit à une liste blanche**, `documents` (nom seulement), `created_at, updated_at`) ; `mafoa_ro.candidatures_offres` (`job_offer_jobapplication.id, user_id, job_offer_id, applied_at, profile_snapshot` réduit) ; `mafoa_ro.profils` (CVthèque : `resume`, indicateur `a_postule`, situation actuelle) et les sous-listes `mafoa_ro.experiences`, `mafoa_ro.formations`, `mafoa_ro.langues`, `mafoa_ro.certificats` (profils du périmètre seulement) |
 | Jointures | concours → poste → concours ; offre → offre ; profil → compte ; sous-listes → profil |
-| Incrémental | concours : `updated_at > since` ; offres : `applied_at > since` ; profils : `updated_at > since` — **les sous-listes n'ont pas d'horodatage** : relecture complète des profils du périmètre et comparaison d'empreinte (règle 63) |
+| Incrémental | concours : `updated_at > since` ; offres : `applied_at > since` **ou profil du compte modifié** (`profils.updated_at > since` : un CV remplacé doit faire relire la candidature et sa nouvelle version de CV) ; spontanées — **les sous-listes n'ont pas d'horodatage** : relecture complète des profils du périmètre et comparaison d'empreinte (règle 63) |
 | Conversions | `CA-<uuid>`, `JA-<id>`, `CP-<id du profil>` ; données déclarées par `construire_donnees_declarees` (liste d'autorisation, règles 42-44 ; dates `JJ/MM/AAAA` et ISO, libellés traduits → brut + « à vérifier », règle 45) ; mentions comparées telles quelles (règle 19) ; tranche d'expérience → années (règle 12) ; empreinte SHA-256 des champs sources (règle 46) ; **spontanée** = profil au nom complet non vide, **avec CV**, dont le compte n'a **jamais** déposé de candidature (règle 54) : `ProfilCVthequeDTO` (poste, fonction, secteur actuels, `job_search_country`, tranche et niveau déclarés, `bio` tronquée à 5 000 caractères, règle 60), aucun souhait ni consentement (règle 59) |
 
 ### `list_pieces(since)` → `PieceDTO`
@@ -136,6 +146,7 @@ Toutes les tables ci-dessous sont lues **à travers les vues `mafoa_ro`** (§4),
 | | |
 |---|---|
 | Source | Spaces (S3), clé `media/<nom en base>` ; client `boto3` avec une clé **en lecture seule** limitée au bucket |
+| Implémentation | `integrations/site_source/spaces.py` (`LecteurSpaces`) : `HeadObject` puis `GetObject` seulement (même droit `s3:GetObject`), jamais `ListBucket`, jamais d'URL signée ; variables `SPACES_ENDPOINT_URL`, `SPACES_BUCKET`, `SPACES_REGION`, `SPACES_ACCESS_KEY_ID`, `SPACES_SECRET_ACCESS_KEY`, plafond `SPACES_LECTURE_MAX_BYTES` (50 Mo), délai total `SPACES_TIMEOUT` (30 s) ; empreinte contrôlée si connue (`sha256_attendu` → `EmpreinteDivergente`) ; contenu en mémoire seulement |
 | Contrôles | `cle_objet_autorisee(cle)` avant tout appel ; taille bornée (`max_bytes`, voir ci-dessous), délai (`timeout`, `TimeoutError`) ; `FileNotFoundError` si l'objet n'existe pas ; jamais de clé d'objet dans un journal ni dans un message d'exception (identifiant interne de la pièce seulement) |
 | Taille (KAN-36) | avec `max_bytes` : `head_object` d'abord, `PieceTooLarge(ContentLength)` si `ContentLength > max_bytes`, **sans** télécharger ; sinon `get_object` lu par `Body.read(max_bytes + 1)` (jamais `read()` sans borne) et `PieceTooLarge(None)` si plus de `max_bytes` octets arrivent (objet modifié entre les deux appels). Jamais un contenu de plus de `max_bytes` octets renvoyé. Traitement par les appelants : visionneuse 422 « Pièce trop volumineuse », lecture IA ignorée `trop_volumineuse`, synchronisation : pièce importée sans empreinte (`PIECE_SYNC_MAX_BYTES`, 50 Mo), comptée `pieces_trop_volumineuses` |
 
@@ -155,7 +166,16 @@ Toutes les tables ci-dessous sont lues **à travers les vues `mafoa_ro`** (§4),
 Objectif : n'exposer que les colonnes utiles et les seuls profils du périmètre, réduire les
 snapshots à une **liste blanche** des clés lues, ne rien exposer de la photo, et ne donner à
 l'application qu'un droit `SELECT` sur ce seul schéma. Les noms de vues sont indicatifs ; les
-colonnes suivent §2. Toute vue citée au §2 est créée ci-dessous (contrôlé par un test).
+colonnes suivent §2. Toute vue citée au §2 est créée ci-dessous (contrôlé par un test). Ce bloc
+est **identique** au script `integrations/site_source/simulation/vues_lecture.sql`, exécuté par les
+tests sur la base simulée (`schema_site.sql` + `donnees_fictives.sql`) avec un rôle et un mot de
+passe jetables : toute modification se fait dans le script, puis est recopiée ici (le test
+`test_ca1_script_des_vues_identique_au_contrat` échoue sinon).
+
+**Attention (constaté sur la base simulée)** : les droits sur la **base** (`REVOKE TEMPORARY ON
+DATABASE`) ne suivent pas une copie ou une restauration de la base (`CREATE DATABASE … TEMPLATE`,
+`pg_restore` sans les droits globaux) : à rejouer sur chaque base restaurée ; la commande
+`verifier_acces_site` le détecte (« TEMPORARY »).
 
 ```sql
 CREATE SCHEMA IF NOT EXISTS mafoa_ro;
@@ -315,7 +335,9 @@ FROM condidat_candidateprofile p WHERE COALESCE(p.full_name, '') <> '';
 CREATE VIEW mafoa_ro.identifiants_comptes AS
 SELECT 'U-' || id::text AS source_id, is_active FROM users_mycustomuser;
 -- Pièces courantes : même calcul que list_pieces (version du CV = 12 premiers hex du
--- SHA-256 du nom en base, correspondance.version_fichier ; sha256() : PostgreSQL ≥ 11).
+-- SHA-256 du nom en base, correspondance.version_fichier ; sha256() : PostgreSQL ≥ 11). Le CV
+-- d'une candidature à une offre est lu dans mafoa_ro.profils, comme par list_pieces (un profil
+-- au nom vide n'expose pas son CV).
 CREATE VIEW mafoa_ro.identifiants_pieces AS
 SELECT 'CA-' || id::text || '-doc' AS source_id
 FROM concours_concourapplication WHERE COALESCE(documents, '') <> ''
@@ -323,7 +345,7 @@ UNION ALL
 SELECT 'JA-' || j.id::text || '-cv-'
        || substr(encode(sha256(convert_to(p.resume, 'UTF8')), 'hex'), 1, 12)
 FROM job_offer_jobapplication j
-JOIN condidat_candidateprofile p ON p.user_id = j.user_id
+JOIN mafoa_ro.profils p ON p.user_id = j.user_id
 WHERE COALESCE(p.resume, '') <> ''
 UNION ALL
 SELECT 'CP-' || p.id::text || '-cv-'
@@ -335,9 +357,17 @@ GRANT SELECT ON ALL TABLES IN SCHEMA mafoa_ro TO mafoa_lecture;
 
 ### Vérification des privilèges à l'ouverture de l'accès
 
-À exécuter **connecté en `mafoa_lecture`** avant la première synchronisation (puis après toute
-évolution du schéma du site) ; le résultat attendu est indiqué en commentaire. Tout écart
-bloque l'ouverture.
+Automatisée par **`python manage.py verifier_acces_site`** (KAN-26,
+`integrations/site_source/privileges.py`), à lancer avec `SITE_DATABASE_URL` renseigné avant la
+première synchronisation, puis après toute évolution du schéma du site : elle exécute les
+requêtes ci-dessous connectée en `mafoa_lecture`, vérifie en plus que le rôle porte lui-même
+`default_transaction_read_only=on`, que chaque vue lue existe avec les colonnes attendues
+(`database_source.COLONNES_LUES`) et qu'aucune colonne sensible n'est exposée, puis **tente des
+écritures** sur la connexion brute (table temporaire, table dans `mafoa_ro` et dans `public`, y
+compris après `SET TRANSACTION READ WRITE` : la lecture seule par défaut se contourne, pas les
+droits), chaque tentative dans une transaction toujours annulée. Tout écart fait échouer la
+commande : ne pas activer `SITE_SOURCE=database`. Requêtes équivalentes, résultat attendu en
+commentaire :
 
 ```sql
 SELECT current_setting('default_transaction_read_only');                -- on
@@ -404,18 +434,40 @@ distincte (Q8).
 4. Durées de conservation des spontanées et des candidatures absentes du site (marques jamais
    suivies de suppression automatique dans ce lot).
 
-## 5. À faire à l'ouverture de l'accès (story suivante, hors périmètre)
+## 5. À faire à l'ouverture de l'accès
 
-1. Obtenir l'hôte, le port et l'utilisateur `mafoa_lecture` (variables d'environnement, jamais
-   dans le dépôt) ; exécuter la vérification des privilèges du §4 ; déclarer
-   `DATABASES["site"]` (`OPTIONS: {"options": "-c default_transaction_read_only=on"}` en plus
-   des droits, `ATOMIC_REQUESTS: False` : la garde `refuser_hors_lecture` refuse aussi
-   `SAVEPOINT`, donc jamais de `transaction.atomic(using="site")`).
-2. `inspectdb --database site` sur le schéma `mafoa_ro` ; modèles `managed = False`, label
-   `site_db` (le router les route en lecture vers `site`).
-3. Implémenter chaque méthode du §2 en réutilisant les conversions existantes ; exécuter la suite
-   de contrat `tests/test_site_source_contrat.py` sur `DatabaseSource` (schéma reproduit en test).
-4. Client Spaces en lecture seule (`GetObject` uniquement, sans `ListBucket`) derrière
-   `cle_objet_autorisee`.
-5. Tâche quotidienne de synchronisation complète (retraits) ; rattrapage incrémental toutes les
-   15 min.
+Déjà fait (KAN-26, KAN-27) : implémentation de chaque méthode du §2, alias `site` déclaré par
+`SITE_DATABASE_URL` (`configuration_base_site` : `-c default_transaction_read_only=on`,
+`statement_timeout`, `ATOMIC_REQUESTS` faux, aucune connexion persistante), contrôle de session,
+lecteur Spaces, commande `verifier_acces_site`, synchronisations planifiées, contrôles système
+`site_source.E002` (variables manquantes avec `SITE_SOURCE=database`) et `E003` (alias déclaré à
+la main sans lecture seule), suite de contrat et synchronisation de bout en bout sur la base
+simulée. Il reste, dans cet ordre :
+
+1. **Côté site** (développeur du site) : exécuter le bloc SQL du §4 sur la base de production
+   (mot de passe hors du dépôt, transmis par canal sûr) ; créer une **clé Spaces en lecture
+   seule limitée au bucket** des pièces ; communiquer l'hôte, le port, le nom de la base, le
+   bucket, l'endpoint et la région. Vérifier avec lui que les colonnes réelles correspondent à
+   `docs/site/modeles-code.md` (sinon adapter les vues, pas le code).
+2. **Variables** (serveur, `.env` en `chmod 600`) : `SITE_DATABASE_URL` (avec
+   `sslmode=require`), `SPACES_ENDPOINT_URL`, `SPACES_BUCKET`, `SPACES_REGION`,
+   `SPACES_ACCESS_KEY_ID`, `SPACES_SECRET_ACCESS_KEY` ; laisser `SITE_SOURCE=fixture`.
+3. **Vérification** : `python manage.py verifier_acces_site` doit afficher « conforme ». Un écart
+   sur `vues_attendues` = schéma réel différent de la simulation : corriger la vue côté site
+   (ou, si la colonne a un autre nom, la vue peut la renommer) ; mettre à jour
+   `simulation/schema_site.sql` pour que la simulation suive le réel.
+4. **Essai à blanc** sur une copie de la base de l'application (jamais la production en premier) :
+   `SITE_SOURCE=database python manage.py sync_site` ; lire le rapport (refus par motif,
+   pièces ignorées ou trop volumineuses, disparitions) ; contrôler quelques dossiers dans la
+   visionneuse (lecture Spaces réelle).
+5. **Points à confirmer sur les données réelles** (supposés dans la simulation) : ids des fonctions
+   40 à 52 et libellés des secteurs ; format de `publish_date` (date ou horodatage) ; contenu
+   réel des snapshots (libellés traduits) ; chemins anciens (`concour_user_data/…`, hors liste
+   blanche : pièces ignorées, comptées) ; concours sans établissement (organisation
+   « Établissement non renseigné ») ; volumétrie (lots de 1 000 lignes, `statement_timeout`
+   60 s) ; droit `ListBucket` éventuellement inclus dans les clés « lecture » de Spaces (jamais
+   utilisé par l'application, à restreindre si possible).
+6. **Activation** : `SITE_SOURCE=database`, redémarrage de `web`, `worker` et `beat` (les tâches
+   planifiées `site-sync-incrementale` et `site-sync-complete` ne sont déclarées qu'avec
+   `SITE_SOURCE=database`). La checklist « avant données réelles » de `docs/deploiement.md`
+   (§11) reste un préalable.
