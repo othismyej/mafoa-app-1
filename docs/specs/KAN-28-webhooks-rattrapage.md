@@ -81,8 +81,13 @@ synchronisation manuelle.
    **une ligne par motif et par minute** ; au-delà de `SITE_WEBHOOK_PLAFOND_NON_SIGNEES_PAR_MINUTE`
    (300) refus par minute toutes adresses confondues, 429 sans aucune écriture (le journal
    technique ne peut pas être inondé, même depuis de nombreuses adresses). Un webhook
-   correctement signé n'est jamais bloqué par ce plafond. Seuls les webhooks correctement
-   signés ont une ligne `WebhookRecu` (accepté, hors fenêtre, corps invalide, rejeu).
+   correctement signé n'est jamais bloqué par ce plafond. Un horodatage hors fenêtre (requête
+   signée mais périmée, par exemple rejouée) est aussi compté dans `RefusWebhookAgrege`. Seuls
+   les webhooks signés dans la fenêtre ont une ligne `WebhookRecu` (accepté, corps invalide, et
+   **une seule** ligne `rejeu` par événement : les rejeux suivants vont au compteur agrégé).
+   Les réponses 429 (par adresse, plafond global) sont comptées par minute dans le cache
+   (24 h, affichées par `etat_synchronisation`) avec au plus un message de journal par motif
+   et par minute.
    Redis indisponible : 500 (le site renvoie plus tard ; le rattrapage couvre l'événement).
 9. **Réponses sans détail** : corps `{"statut": "accepte"}` ou `{"statut": "refuse"}` ; seul le
    code HTTP distingue les cas ; `Cache-Control: no-store`.
@@ -130,14 +135,21 @@ synchronisation manuelle.
     (`E003`) ; identiques : avertissement (`W001`). Réglages numériques : entiers strictement
     positifs, sauf `SITE_SYNC_MARGE_SECONDES` et `SITE_WEBHOOK_DELAI_SECONDES` (≥ 0) (`E004`) ;
     fenêtre d'horodatage plus longue que la conservation du journal : avertissement (`W002`,
-    un événement purgé pourrait être rejoué).
+    un événement purgé pourrait être rejoué) ; secret défini hors `DEBUG` avec
+    `TRUSTED_PROXY_COUNT=0` : avertissement (`W003`, la limitation par adresse verrait
+    l'adresse de Caddy).
 19. **Audit des synchronisations automatiques** : une synchronisation automatique
-    **incrémentale sans aucun changement** (aucun objet créé, aucun candidat, candidature ni
-    pièce lu depuis `since`, aucun refus, aucune marque, aucune exclusion, rien mis en file)
+    **incrémentale sans aucun changement** (aucun objet créé ni réellement modifié, aucune
+    candidature lue depuis `since`, aucun refus, aucune marque, aucune exclusion, rien mis en
+    file)
     n'écrit **pas** d'entrée `sync` au journal d'audit ; elle reste tracée dans
     `ExecutionSynchronisation` (`compteurs.audit = false`). Les synchronisations manuelles,
     les complètes (dont la quotidienne) et toute synchronisation qui change quelque chose sont
-    toujours journalisées.
+    toujours journalisées. « Mis à jour » (`updated`) ne compte que les objets dont une valeur
+    importée change réellement (comparaison avant / après dans `_upsert` : critère d'un poste,
+    offre, organisation, publication republiée…) et les concours dont les dates ou le statut
+    recalculés changent ; chaque objet n'est compté qu'une fois. Les candidatures gardent leur
+    compte habituel (toute candidature lue est comptée).
 
 ## Critères d'acceptation
 

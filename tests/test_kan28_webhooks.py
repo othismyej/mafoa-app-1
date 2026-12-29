@@ -44,6 +44,7 @@ def _webhooks(settings):
     settings.SITE_WEBHOOK_SECRET = SECRET
     settings.SITE_WEBHOOK_SECRET_PRECEDENT = ""
     settings.SITE_WEBHOOK_LIMITE_PAR_MINUTE = 1000
+    settings.TRUSTED_PROXY_COUNT = 1  # Caddy devant l'application (contrôle W003)
     cache.clear()
     yield
     cache.clear()
@@ -186,7 +187,8 @@ def test_ca2_reponses_identiques_quel_que_soit_le_defaut(client, file_celery):
 def test_ca3_horodatage_hors_fenetre(client, file_celery, decalage):
     r = envoyer(client, corps(), horodatage=int(time.time()) + decalage)
     assert r.status_code == 401
-    assert motifs() == [("refuse", "horodatage_hors_fenetre")]
+    assert agreges() == {"horodatage_hors_fenetre": 1}
+    assert motifs() == []
     file_celery.assert_not_called()
 
 
@@ -644,12 +646,19 @@ def test_ca18_execution_interrompue_marquee(settings):
     assert recente.statut == "en_cours"
 
 
-def _source_calme():
+def _source_calme(modifier_poste=None):
     """Source fictive dont les lectures incrémentales ne renvoient rien (aucune modification
-    depuis ``since``), comme un site sans nouveau dépôt."""
+    depuis ``since``), comme un site sans nouveau dépôt. ``modifier_poste`` : transformation
+    du premier poste (modification à la source sans nouvelle candidature)."""
     from integrations.site_source.fixture_source import FixtureSource
 
     class SourceCalme(FixtureSource):
+        def list_postes(self):
+            postes = list(super().list_postes())
+            if modifier_poste is not None:
+                postes[0] = modifier_poste(postes[0])
+            return postes
+
         def list_candidats(self, since=None):
             return [] if since else super().list_candidats()
 
@@ -998,3 +1007,138 @@ def test_r9_object_id_obligatoire_sauf_ping(client, file_celery):
     assert envoyer(client, ping).status_code == 202
     nul = {"event_id": str(uuid.uuid4()), "type": "piece.updated", "object_id": None}
     assert envoyer(client, nul).status_code == 400
+
+
+# --------------------------------------------------------------------------------------
+# Contre-relecture : changements réels, refus après signature, contrôle du proxy
+# --------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def base_calme(db):
+    from integrations.site_source.sync import sync_from_source
+
+    sync_from_source(_source_calme(), compute_hashes=False)
+    return timezone.now() - timedelta(minutes=1)
+
+
+def _audits_sync():
+    return JournalAudit.objects.filter(action=AuditAction.SYNC).count()
+
+
+def test_cc1_aucune_modification_aucun_audit(base_calme):
+    from integrations.site_source.sync import sync_from_source
+
+    avant = _audits_sync()
+    r = sync_from_source(
+        _source_calme(), compute_hashes=False, since=base_calme, declencheur="rattrapage"
+    )
+    assert r.updated == {} and r.created == {}
+    assert r.audit_ecrit is False and _audits_sync() == avant
+
+
+def test_cc1_critere_de_poste_modifie_sans_candidature_audit_ecrit(base_calme):
+    import dataclasses
+    from decimal import Decimal
+
+    from apps.recruitment.models import PosteConcours
+    from integrations.site_source.sync import sync_from_source
+
+    def plus_exigeant(p):
+        return dataclasses.replace(p, experience_min_annees=Decimal("9"))
+
+    avant = _audits_sync()
+    r = sync_from_source(
+        _source_calme(plus_exigeant),
+        compute_hashes=False,
+        since=base_calme,
+        declencheur="rattrapage",
+    )
+    assert r.updated == {"PosteConcours": 1}
+    assert r.audit_ecrit is True and _audits_sync() == avant + 1
+    entree = JournalAudit.objects.filter(action=AuditAction.SYNC).latest("id")
+    assert entree.metadata["declencheur"] == "rattrapage"
+    assert entree.metadata["updated"] == {"PosteConcours": 1}
+    assert PosteConcours.objects.filter(experience_min_annees=Decimal("9")).count() == 1
+
+
+def test_cc1_dates_du_concours_recalculees_comptees(base_calme):
+    import dataclasses
+
+    from integrations.site_source.sync import sync_from_source
+
+    def prolonge(p):
+        return dataclasses.replace(p, date_limite=p.date_limite + timedelta(days=400))
+
+    r = sync_from_source(
+        _source_calme(prolonge), compute_hashes=False, since=base_calme, declencheur="webhook"
+    )
+    # Le poste et son concours (date limite recalculée) : chacun compté une fois.
+    assert r.updated == {"PosteConcours": 1, "Concours": 1}
+    assert r.audit_ecrit is True
+
+
+def test_cc1_publication_republiee_comptee(base_calme):
+    from apps.recruitment.models import PublicationPoste
+    from integrations.site_source.sync import sync_from_source
+
+    publication = PublicationPoste.objects.filter(retiree_du_site_le__isnull=True).first()
+    assert publication is not None
+    PublicationPoste.objects.filter(pk=publication.pk).update(retiree_du_site_le=timezone.now())
+    r = sync_from_source(
+        _source_calme(), compute_hashes=False, since=base_calme, declencheur="rattrapage"
+    )
+    assert r.updated == {"PublicationPoste": 1}
+    assert r.audit_ecrit is True
+
+
+@pytest.mark.django_db
+def test_cc3_un_seul_rejeu_par_evenement(client, file_celery):
+    data = corps()
+    assert envoyer(client, data).status_code == 202
+    for _ in range(4):
+        assert envoyer(client, data).status_code == 200
+    assert motifs() == [("accepte", ""), ("refuse", "rejeu")]
+    assert agreges() == {"rejeu": 3}
+
+
+@pytest.mark.django_db
+def test_cc3_hors_fenetre_sans_ligne_par_requete(client, file_celery):
+    for _ in range(3):
+        envoyer(client, corps(), horodatage=int(time.time()) - 3600)
+    assert motifs() == []
+    assert agreges() == {"horodatage_hors_fenetre": 3}
+
+
+@pytest.mark.django_db
+def test_cc2_429_comptes_et_un_message_par_minute(client, file_celery, settings, caplog):
+    settings.SITE_WEBHOOK_LIMITE_PAR_MINUTE = 1
+    with caplog.at_level(logging.WARNING, logger="mafoa.site_source.webhooks"):
+        codes = [envoyer(client, corps(), sans_signature=True).status_code for _ in range(5)]
+    assert codes == [401, 429, 429, 429, 429]
+    messages = [r.getMessage() for r in caplog.records if "429" in r.getMessage()]
+    assert messages == ["Webhooks du site : réponses 429 (debit_adresse) pendant cette minute"]
+    assert webhooks.limites_recentes(24) == {"debit_adresse": 4, "plafond_global": 0}
+    settings.SITE_WEBHOOK_LIMITE_PAR_MINUTE = 1000
+    settings.SITE_WEBHOOK_PLAFOND_NON_SIGNEES_PAR_MINUTE = 1  # déjà 1 refus non signé
+    assert envoyer(client, corps(), sans_signature=True).status_code == 429
+    assert webhooks.limites_recentes(1)["plafond_global"] == 1
+    sortie = StringIO()
+    call_command("etat_synchronisation", stdout=sortie)
+    assert "Réponses 429 (24 h) : debit_adresse : 4, plafond_global : 1" in sortie.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("debug", "proxys", "secret", "attendu"),
+    [
+        (False, 0, SECRET, ["site_source.W003"]),
+        (False, 1, SECRET, []),
+        (True, 0, SECRET, []),
+        (False, 0, "", []),  # pas de secret (cas de la CI) : rien
+    ],
+)
+def test_cc4_avertissement_proxy_de_confiance(settings, debug, proxys, secret, attendu):
+    settings.DEBUG = debug
+    settings.TRUSTED_PROXY_COUNT = proxys
+    settings.SITE_WEBHOOK_SECRET = secret
+    assert [m.id for m in checks.check_webhook_secrets()] == attendu

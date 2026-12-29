@@ -83,6 +83,17 @@ def check_webhook_secrets(app_configs=None, **kwargs) -> list[checks.CheckMessag
             erreurs.append(
                 checks.Error(f"{nom} doit être un entier positif ou nul.", id="site_source.E004")
             )
+    if courant and not settings.DEBUG and getattr(settings, "TRUSTED_PROXY_COUNT", 0) == 0:
+        # Derrière Caddy sans proxy de confiance déclaré, toutes les requêtes semblent venir
+        # de la même adresse : la limitation par adresse devient une limite globale.
+        erreurs.append(
+            checks.Warning(
+                "SITE_WEBHOOK_SECRET défini avec TRUSTED_PROXY_COUNT=0 : la limitation de débit "
+                "des webhooks verra l'adresse du reverse proxy, pas celle de l'émetteur.",
+                hint="Mettre TRUSTED_PROXY_COUNT=1 derrière Caddy (docs/deploiement.md).",
+                id="site_source.W003",
+            )
+        )
     tolerance = getattr(settings, "SITE_WEBHOOK_TOLERANCE_SECONDES", None)
     jours = getattr(settings, "SITE_SYNC_JOURNAL_JOURS", None)
     if _entier(tolerance, 1) and _entier(jours, 1) and tolerance > jours * 86400:

@@ -231,7 +231,7 @@ Dans **`.env.db`** (profil `db` seulement) : `POSTGRES_DB` (`mafoa`), `POSTGRES_
 | `SITE_SYNC_MARGE_SECONDES` | non | `300` | Recouvrement du rattrapage (`since` = début de la dernière réussite **de la source courante** moins cette marge ; changement de `SITE_SOURCE` = synchronisation complète) |
 | `SITE_SYNC_TIME_LIMIT` | non | `900` (15 min) | Durée maximale d'une synchronisation incrémentale (webhook, rattrapage) ; arrêt doux 60 s avant |
 | `SITE_SYNC_COMPLETE_TIME_LIMIT` | non | `7200` (2 h) | Durée maximale de la synchronisation complète quotidienne ; arrêt doux 60 s avant |
-| `SITE_WEBHOOK_SECRET` | non | vide = webhooks désactivés (404) | Secret HMAC-SHA256 partagé avec le site, 32 octets minimum (`python -c "import secrets; print(secrets.token_urlsafe(48))"`) |
+| `SITE_WEBHOOK_SECRET` | non (exige `TRUSTED_PROXY_COUNT=1` derrière Caddy, avertissement `site_source.W003`) | vide = webhooks désactivés (404) | Secret HMAC-SHA256 partagé avec le site, 32 octets minimum (`python -c "import secrets; print(secrets.token_urlsafe(48))"`) |
 | `SITE_WEBHOOK_SECRET_PRECEDENT` | non | vide | Ancien secret, accepté pendant une rotation |
 | `SITE_WEBHOOK_TOLERANCE_SECONDES` | non | `300` | Fenêtre d'horodatage (±) |
 | `SITE_WEBHOOK_MAX_OCTETS` | non | `16384` | Taille maximale du corps |
@@ -505,7 +505,8 @@ Toujours dans une base **vide** (jamais par-dessus la base en service) :
   16 Kio (`request_body` `max_size 16KiB`, comme `SITE_WEBHOOK_MAX_OCTETS`) et une lecture du
   corps bornée à 10 s (`read_timeout 10s`) ; aucune restriction d'adresse par défaut. Côté
   Django : signature HMAC, horodatage, anti-rejeu, limitation par adresse (réseau /64 en IPv6)
-  et plafond global des requêtes non signées (au-delà : 429, rien n'est écrit en base). Il
+  et plafond global des requêtes non signées (au-delà : 429, rien n'est écrit en base ; les
+  429 sont comptés dans le cache et affichés par `etat_synchronisation`). Il
   répond 404 tant que `SITE_WEBHOOK_SECRET` est vide, et 500 si Redis est indisponible (le
   site renvoie plus tard ; le rattrapage couvre l'événement). Le site doit appeler l'URL en
   `https://` (la redirection HTTPS transformerait le POST en GET).

@@ -11,7 +11,7 @@ from collections import Counter
 from dataclasses import asdict, dataclass, field
 
 from django.conf import settings
-from django.core.exceptions import ImproperlyConfigured
+from django.core.exceptions import ImproperlyConfigured, ValidationError
 from django.db import transaction
 from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
@@ -161,8 +161,15 @@ class SyncReport:
     #: KAN-28 : faux si l'entrée d'audit ``sync`` n'a pas été écrite (synchronisation
     #: automatique incrémentale sans aucun changement, voir ``sans_changement``).
     audit_ecrit: bool = True
+    #: KAN-28 : objets déjà comptés « mis à jour » (un concours modifié par l'import puis par
+    #: ``_finaliser_concours`` n'est compté qu'une fois).
+    modifies: set = field(default_factory=set, repr=False)
 
-    def count(self, model: str, created: bool) -> None:
+    def count(self, model: str, created: bool, pk=None) -> None:
+        if not created and pk is not None:
+            if (model, pk) in self.modifies:
+                return
+            self.modifies.add((model, pk))
         bucket = self.created if created else self.updated
         bucket[model] = bucket.get(model, 0) + 1
 
@@ -170,11 +177,12 @@ class SyncReport:
         """Vrai si une synchronisation **incrémentale** n'a rien apporté : aucun objet créé,
         aucun candidat, candidature ni pièce lu depuis ``since``, aucun refus, aucune marque,
         aucune exclusion, rien mis en file. Organisations, concours, postes, offres,
-        référentiels et publications sont relus en entier à chaque passage : leurs mises à
-        jour ne comptent pas comme un changement (seules leurs créations et retraits)."""
-        if any(self.created.values()):
-            return False
-        if any(self.updated.get(m, 0) for m in ("Candidat", "Candidature", "Piece")):
+        référentiels et publications sont relus en entier à chaque passage : seule une valeur
+        réellement différente (critère d'un poste, statut ou dates d'un concours recalculés,
+        republication…) compte comme un changement."""
+        # ``updated`` ne compte que les objets dont une valeur a réellement changé (``_upsert``,
+        # ``_finaliser_concours``) ; une candidature lue depuis ``since`` compte toujours.
+        if any(self.created.values()) or any(self.updated.values()):
             return False
         listes = (
             self.refusees,
@@ -260,11 +268,42 @@ class SyncReport:
         self.refusees.append({"source_id": affiche, "motif": motif})
 
 
+def _valeur_comparable(champ, valeur):
+    """Valeur normalisée pour comparer l'état en base et la valeur importée (types Python du
+    champ ; clé primaire pour une relation)."""
+    if champ.is_relation:
+        return getattr(valeur, "pk", valeur)
+    try:
+        return champ.to_python(valeur)
+    except (ValidationError, TypeError, ValueError):
+        return valeur
+
+
+def _valeurs_changees(obj, values: dict) -> bool:
+    for nom, valeur in values.items():
+        champ = obj._meta.get_field(nom)
+        actuelle = getattr(obj, champ.attname)
+        if _valeur_comparable(champ, actuelle) != _valeur_comparable(champ, valeur):
+            return True
+    return False
+
+
 def _upsert(model, report: SyncReport, source_id: str, now, **values):
-    obj, created = model.objects.update_or_create(
-        source_id=source_id, defaults={**values, "source_synced_at": now}
-    )
-    report.count(model.__name__, created)
+    """Création ou mise à jour par ``source_id`` (comme ``update_or_create``, verrou de ligne
+    compris). KAN-28 : l'objet n'est compté « mis à jour » que si une valeur importée change
+    réellement ; il est réécrit dans tous les cas (``source_synced_at``)."""
+    obj = model.objects.select_for_update().filter(source_id=source_id).first()
+    if obj is None:
+        obj = model.objects.create(source_id=source_id, **values, source_synced_at=now)
+        report.count(model.__name__, True)
+        return obj
+    change = _valeurs_changees(obj, values)
+    for nom, valeur in values.items():
+        setattr(obj, nom, valeur)
+    obj.source_synced_at = now
+    obj.save()
+    if change:
+        report.count(model.__name__, False, pk=obj.pk)
     return obj
 
 
@@ -447,7 +486,9 @@ def _statut_concours(dto, postes: list[PosteConcours], now) -> str:
     return Concours.Statut.OUVERT
 
 
-def _finaliser_concours(dtos: dict, concours: dict, crees: set, postes_lus: dict, now) -> None:
+def _finaliser_concours(
+    report: SyncReport, dtos: dict, concours: dict, crees: set, postes_lus: dict, now
+) -> None:
     """Dates et statut dérivés des **seuls postes renvoyés par la synchronisation en cours**
     (``postes_lus``) : un poste importé auparavant et absent de la source reste en base, sans
     marque (lot 3), mais ne compte plus (un ancien poste ouvert ne garde pas le concours
@@ -461,12 +502,16 @@ def _finaliser_concours(dtos: dict, concours: dict, crees: set, postes_lus: dict
             p.concours = obj
         publications = [p.date_publication for p in postes if p.date_publication]
         limites = [p.date_limite for p in postes if p.date_limite]
+        avant = (obj.date_publication, obj.date_limite, obj.statut)
         obj.date_publication = min(publications) if publications else None
         obj.date_limite = max(limites) if limites else None
         champs = ["date_publication", "date_limite", "updated_at"]
         if source_id in crees or obj.statut in Concours.STATUTS_SYNCHRONISES:
             obj.statut = _statut_concours(dtos[source_id], postes, now)
             champs.append("statut")
+        if source_id not in crees and avant != (obj.date_publication, obj.date_limite, obj.statut):
+            # KAN-28 : dates ou statut recalculés = changement réel (compté une fois).
+            report.count("Concours", False, pk=obj.pk)
         obj.save(update_fields=champs)
 
 
@@ -613,7 +658,7 @@ def sync_from_source(
         postes[p.source_id] = _upsert(
             PosteConcours, report, p.source_id, now, concours=parent, **_valeurs_poste(p, refs)
         )
-    _finaliser_concours(concours_dtos, concours, concours_crees, postes, now)
+    _finaliser_concours(report, concours_dtos, concours, concours_crees, postes, now)
     _sync_publications(source, report, now, postes)
     offres = {}
     for o in source.list_offres():

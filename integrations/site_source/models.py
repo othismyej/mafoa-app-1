@@ -2,10 +2,11 @@
 
 Deux tables, sans aucune donnée personnelle :
 
-- ``WebhookRecu`` : chaque webhook **correctement signé** (accepté, ou refusé après la
-  signature : horodatage hors fenêtre, corps invalide, rejeu). Sert aussi à l'anti-rejeu : un
+- ``WebhookRecu`` : chaque webhook **correctement signé** dans la fenêtre d'horodatage
+  (accepté, corps invalide, première tentative de rejeu d'un événement). Sert aussi à l'anti-rejeu : un
   identifiant d'événement accepté est unique (contrainte en base).
-- ``RefusWebhookAgrege`` : refus antérieurs à la signature, comptés par motif et par minute.
+- ``RefusWebhookAgrege`` : refus antérieurs à la signature, horodatages hors fenêtre et rejeux
+  répétés, comptés par motif et par minute.
 - ``ExecutionSynchronisation`` : chaque synchronisation automatique (webhook, rattrapage,
   quotidienne), son mode, son statut et ses compteurs ; ``since`` du rattrapage suivant.
 
@@ -58,7 +59,13 @@ class WebhookRecu(models.Model):
                 fields=["evenement_id"],
                 condition=Q(statut="accepte"),
                 name="webhook_evenement_unique_accepte",
-            )
+            ),
+            # Une seule ligne « rejeu » par événement (les suivants : compteur agrégé).
+            models.UniqueConstraint(
+                fields=["evenement_id"],
+                condition=Q(motif="rejeu"),
+                name="webhook_evenement_unique_rejeu",
+            ),
         ]
 
     def __str__(self) -> str:

@@ -14,6 +14,7 @@ from integrations.site_source.models import (
     WebhookRecu,
 )
 from integrations.site_source.rattrapage import INTERROMPUE
+from integrations.site_source.webhooks import limites_recentes
 
 #: À partir de ce nombre d'exécutions interrompues sur la période, un avertissement est affiché.
 SEUIL_INTERRUPTIONS = 2
@@ -83,6 +84,12 @@ class Command(BaseCommand):
         w(
             f"Webhooks refusés ({options['heures']} h) : "
             + (", ".join(f"{m} : {n}" for m, n in sorted(refus.items())) or "aucun")
+        )
+        # Réponses 429 : comptées dans le cache seulement (24 h au plus).
+        limites = limites_recentes(options["heures"])
+        w(
+            f"Réponses 429 ({min(options['heures'], 24)} h) : "
+            + ", ".join(f"{m} : {n}" for m, n in limites.items())
         )
 
         erreurs = Exe.objects.filter(statut=Exe.Statut.ECHEC, debut__gte=depuis)[:5]

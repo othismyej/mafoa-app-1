@@ -19,11 +19,14 @@ regroupée.
 
 Journal technique, sans donnée personnelle :
 
-- **avant** une signature valide, aucune ligne par requête : un compteur par motif et par
-  minute (``RefusWebhookAgrege``), et au-delà de ``SITE_WEBHOOK_PLAFOND_NON_SIGNEES_PAR_MINUTE``
-  refus par minute (toutes adresses), réponse 429 sans aucune écriture ;
-- **après** une signature valide : une ligne ``WebhookRecu`` (statut, motif, identifiant
-  d'événement, type, secret utilisé) ;
+- **avant** une signature valide, et pour un horodatage hors fenêtre, aucune ligne par
+  requête : un compteur par motif et par minute (``RefusWebhookAgrege``), et au-delà de
+  ``SITE_WEBHOOK_PLAFOND_NON_SIGNEES_PAR_MINUTE`` refus par minute (toutes adresses), réponse
+  429 sans aucune écriture ;
+- réponses 429 (débit par adresse, plafond global) : comptées par minute dans le cache, un
+  message de journal au plus par minute ;
+- **après** une signature valide : une ligne ``WebhookRecu`` (accepté, corps invalide, et une
+  seule ligne ``rejeu`` par événement ; les rejeux suivants vont au compteur agrégé) ;
 - journal applicatif ``mafoa.site_source.webhooks`` : motif seulement.
 
 Ni l'identifiant de l'objet, ni l'adresse IP, ni le corps ne sont conservés.
@@ -41,6 +44,7 @@ import logging
 import re
 import time
 import uuid
+from datetime import timedelta
 
 from django.conf import settings
 from django.core.cache import cache
@@ -214,14 +218,51 @@ def _compter_refus_agrege(motif: str) -> None:
         lignes.update(nombre=F("nombre") + 1)
 
 
-def _refuser_avant_signature(motif: str, statut_http: int) -> JsonResponse:
-    """Refus **avant** une signature valide : aucune ligne par requête. Compteur agrégé par
-    motif et par minute ; au-delà du plafond global par minute, 429 sans aucune écriture."""
+#: Motifs des réponses 429 comptées dans le cache (``etat_synchronisation``).
+LIMITE_ADRESSE = "debit_adresse"
+LIMITE_GLOBALE = "plafond_global"
+MOTIFS_LIMITES = (LIMITE_ADRESSE, LIMITE_GLOBALE)
+#: Conservation des compteurs de 429 dans le cache (secondes) : 25 h.
+DUREE_COMPTEURS_LIMITES = 25 * 3600
+
+
+def _cle_limite(motif: str, minute) -> str:
+    return f"site_source:webhook:429:{motif}:{minute:%Y%m%d%H%M}"
+
+
+def _limiter(motif: str) -> JsonResponse:
+    """Réponse 429 (débit par adresse ou plafond global) : comptée par minute dans le cache,
+    sans écriture en base ; au plus un message de journal par motif et par minute."""
+    cle = _cle_limite(motif, _minute())
+    if cache.add(cle, 1, timeout=DUREE_COMPTEURS_LIMITES):
+        logger.warning("Webhooks du site : réponses 429 (%s) pendant cette minute", motif)
+    else:
+        try:
+            cache.incr(cle)
+        except ValueError:
+            cache.add(cle, 1, timeout=DUREE_COMPTEURS_LIMITES)
+    return _repondre(429, accepte=False)
+
+
+def limites_recentes(heures: int) -> dict[str, int]:
+    """Nombre de réponses 429 par motif sur les ``heures`` dernières heures (24 au plus :
+    durée de vie des compteurs)."""
+    maintenant = _minute()
+    minutes = [maintenant - timedelta(minutes=i) for i in range(min(heures, 24) * 60)]
+    total = {}
+    for motif in MOTIFS_LIMITES:
+        valeurs = cache.get_many([_cle_limite(motif, m) for m in minutes])
+        total[motif] = sum(int(v) for v in valeurs.values())
+    return total
+
+
+def _refuser_agrege(motif: str, statut_http: int) -> JsonResponse:
+    """Refus **sans ligne par requête** (avant une signature valide, ou horodatage hors
+    fenêtre) : compteur agrégé par motif et par minute ; au-delà du plafond global par minute,
+    429 sans aucune écriture."""
     cle = f"site_source:webhook:non_signees:{_minute():%Y%m%d%H%M}"
     if _compter(cle) > settings.SITE_WEBHOOK_PLAFOND_NON_SIGNEES_PAR_MINUTE:
-        if cache.add(cle + ":signale", 1, timeout=60):
-            logger.warning("Webhooks du site : plafond de requêtes non signées atteint")
-        return _repondre(429, accepte=False)
+        return _limiter(LIMITE_GLOBALE)
     _compter_refus_agrege(motif)
     logger.warning("Webhook du site refusé : %s", motif)
     return _repondre(statut_http, accepte=False)
@@ -261,31 +302,30 @@ def recevoir_webhook_site(request):
         reponse["Allow"] = "POST"
         return reponse
     if _debit_depasse(request):
-        logger.warning("Webhook du site refusé : débit dépassé")
-        return _repondre(429, accepte=False)
+        return _limiter(LIMITE_ADRESSE)
     if request.content_type != "application/json":
-        return _refuser_avant_signature(M.TYPE_CONTENU, 415)
+        return _refuser_agrege(M.TYPE_CONTENU, 415)
     try:
         taille = int(request.META.get("CONTENT_LENGTH") or "")
     except ValueError:
-        return _refuser_avant_signature(M.TAILLE, 411)
+        return _refuser_agrege(M.TAILLE, 411)
     if not 0 < taille <= settings.SITE_WEBHOOK_MAX_OCTETS:
-        return _refuser_avant_signature(M.TAILLE, 413)
+        return _refuser_agrege(M.TAILLE, 413)
     corps = request.read(settings.SITE_WEBHOOK_MAX_OCTETS + 1)
     if len(corps) > settings.SITE_WEBHOOK_MAX_OCTETS:
-        return _refuser_avant_signature(M.TAILLE, 413)
+        return _refuser_agrege(M.TAILLE, 413)
 
     horodatage = request.META.get(EN_TETE_HORODATAGE, "").strip()
     en_tete = request.META.get(EN_TETE_SIGNATURE, "").strip()
     if not horodatage or not en_tete:
-        return _refuser_avant_signature(M.SIGNATURE_ABSENTE, 401)
+        return _refuser_agrege(M.SIGNATURE_ABSENTE, 401)
     if not _HORODATAGE.fullmatch(horodatage):
-        return _refuser_avant_signature(M.HORODATAGE_INVALIDE, 401)
+        return _refuser_agrege(M.HORODATAGE_INVALIDE, 401)
     secret = verifier_signature(en_tete[:600], horodatage, corps)
     if secret is None:
-        return _refuser_avant_signature(M.SIGNATURE_INVALIDE, 401)
+        return _refuser_agrege(M.SIGNATURE_INVALIDE, 401)
     if abs(time.time() - int(horodatage)) > settings.SITE_WEBHOOK_TOLERANCE_SECONDES:
-        return _refuser(M.HORS_FENETRE, 401, secret_utilise=secret)
+        return _refuser_agrege(M.HORS_FENETRE, 401)
 
     try:
         evenement = EvenementSite.model_validate_json(corps)
@@ -303,13 +343,19 @@ def recevoir_webhook_site(request):
             )
     except IntegrityError:
         # Événement déjà accepté : 200 pour que le site cesse de le renvoyer, rien de relancé.
-        WebhookRecu.objects.create(
-            statut=WebhookRecu.Statut.REFUSE,
-            motif=M.REJEU,
-            evenement_id=evenement_id,
-            type_evenement=evenement.type,
-            secret_utilise=secret,
-        )
+        # Une seule ligne « rejeu » par événement (contrainte) ; les suivants sont comptés
+        # dans le compteur agrégé.
+        try:
+            with transaction.atomic():
+                WebhookRecu.objects.create(
+                    statut=WebhookRecu.Statut.REFUSE,
+                    motif=M.REJEU,
+                    evenement_id=evenement_id,
+                    type_evenement=evenement.type,
+                    secret_utilise=secret,
+                )
+        except IntegrityError:
+            _compter_refus_agrege(M.REJEU)
         logger.info("Webhook du site déjà reçu (rejeu) : ignoré")
         return _repondre(200, accepte=True)
 
