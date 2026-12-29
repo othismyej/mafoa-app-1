@@ -64,6 +64,8 @@ Inchangés : aucune vue ni permission modifiée. Une seule URL ajoutée, le cata
      métadonnées (libellés traduisibles figés en texte) ;
    - consultation d’une liste de l’administration (« Administration : <modèle> ») ;
    - export du droit d’accès remis au candidat (KAN-22) ;
+   - exports Excel des candidatures (KAN-37, poste et concours) : documents remis aux clients,
+     générés sous `translation.override("fr")` comme les listes et courriers PDF de KAN-49 ;
    - descriptions des anomalies détectées (KAN-42) ;
    - entrée de l’IA : poste envoyé à la notation (KAN-47), exigences de l’offre et leur
      empreinte (KAN-43), analyse d’adéquation stockée, préparation de la lecture d’une pièce
@@ -115,6 +117,8 @@ Inchangés : aucune vue ni permission modifiée. Une seule URL ajoutée, le cata
   JavaScript sont rendus traduits.
 - **CA6** — Langue `ar` forcée : le journal d’audit, l’export du droit d’accès et les entrées de
   l’IA restent en français.
+- **CA9** — Langue `ar` forcée avec un catalogue de test : les en-têtes et noms d’onglets des
+  exports Excel KAN-37 (poste, concours et « Synthèse ») restent en français.
 - **CA7** — Le catalogue `ar` contient les nouvelles chaînes, `msgstr` vides ; `djangojs.po`
   existe.
 - **CA8** — Rendu français inchangé : tous les tests existants passent ;
@@ -139,7 +143,8 @@ Inchangés : aucune vue ni permission modifiée. Une seule URL ajoutée, le cata
 ## Hors périmètre
 
 - Traduction arabe (traducteur humain) et activation du sélecteur de langue.
-- Documents officiels (PDF KAN-49, déjà forcés en français) et exports Excel (KAN-37) ; journal
+- Traduction des documents officiels : PDF KAN-49 et exports Excel KAN-37 restent en français
+  (règle 8) ; journal
   d’audit et ses exports ; prompts IA ; messages des commandes de gestion.
 - Phrases composées et stockées (règle 10) : ticket à ouvrir pour stocker un code et des
   paramètres (raisons d’éligibilité, descriptions d’anomalies) et les traduire à l’affichage.
@@ -149,6 +154,4 @@ Inchangés : aucune vue ni permission modifiée. Une seule URL ajoutée, le cata
 
 ## Questions ouvertes
 
-- [ ] Exports Excel KAN-37 : leurs en-têtes passent par `gettext` et suivraient la langue de
-  l’utilisateur ; à forcer en français comme les PDF si les clients publics l’exigent.
 - [ ] Ticket de suivi pour la traduction des phrases stockées (règle 10).

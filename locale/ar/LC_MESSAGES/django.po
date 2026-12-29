@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-29 23:04+0000\n"
+"POT-Creation-Date: 2026-12-29 23:09+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -2899,24 +2899,24 @@ msgid ""
 "restreignez les filtres."
 msgstr ""
 
-#: apps/exports/views.py:188
+#: apps/exports/views.py:191
 msgid ""
 "Une génération de document est déjà en cours pour ce poste : attendez la fin "
 "du téléchargement avant d’en lancer une autre."
 msgstr ""
 
-#: apps/exports/views.py:214
+#: apps/exports/views.py:217
 #, python-format
 msgid ""
 "La liste PDF est limitée à %(max)s candidats (%(n)s dans cette liste) : "
 "utilisez l’export Excel."
 msgstr ""
 
-#: apps/exports/views.py:334
+#: apps/exports/views.py:337
 msgid "Aucun destinataire pour ce courrier."
 msgstr ""
 
-#: apps/exports/views.py:340
+#: apps/exports/views.py:343
 #, python-format
 msgid ""
 "La génération en lot est limitée à %(max)s courriers (%(n)s destinataires)."

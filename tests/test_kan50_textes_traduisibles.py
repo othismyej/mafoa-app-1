@@ -419,6 +419,9 @@ FAUX = {
     "Direction (associés et directeurs)": "[ar] الإدارة",
     "Chef de service": "[ar] رئيس مصلحة",
     "modèle de données\x04modèle": "[ar] نموذج",
+    "N° de dossier": "[ar] رقم الملف",
+    "Référence": "[ar] المرجع",
+    "Statut": "[ar] الحالة",
 }
 FAUX_JS = {
     ("%(n)s candidature sélectionnée", "%(n)s candidatures sélectionnées"): [
@@ -593,3 +596,39 @@ def test_francais_inchange_sans_catalogue():
     with translation.override("fr"):
         assert str(Candidature.Statut.ELIGIBLE.label) == "Éligible"
         assert str(Candidature._meta.verbose_name) == "candidature"
+
+
+def test_arabe_exports_excel_restent_en_francais(client, catalogue_factice, admin_user, synced):
+    """CA9 : exports Excel KAN-37 (poste et concours) en français, comme les PDF de KAN-49."""
+    import io
+
+    from openpyxl import load_workbook
+
+    from apps.recruitment.models import PosteConcours
+
+    with translation.override("ar"):  # le catalogue factice est bien actif en arabe
+        assert translation.gettext("N° de dossier") == FAUX["N° de dossier"]
+    poste = PosteConcours.objects.order_by("pk").first()
+    client.force_login(admin_user)
+    client.cookies[settings.LANGUAGE_COOKIE_NAME] = "ar"
+    urls = [
+        reverse("exports:poste_candidatures_xlsx", args=[poste.concours_id, poste.pk]),
+        reverse("exports:concours_xlsx", args=[poste.concours_id]),
+    ]
+    for url in urls:
+        response = client.get(url)
+        assert response.status_code == 200, url
+        classeur = load_workbook(io.BytesIO(response.content))
+        textes = [
+            str(v)
+            for ws in classeur.worksheets
+            for v in next(ws.iter_rows(max_row=1, values_only=True), ())
+            if v is not None
+        ]
+        assert all("[ar]" not in t for t in textes), (url, textes)
+        onglet_poste = classeur.worksheets[-1]
+        entetes = next(onglet_poste.iter_rows(max_row=1, values_only=True))
+        assert "N° de dossier" in entetes
+    synthese = load_workbook(io.BytesIO(client.get(urls[1]).content))["Synthèse"]
+    entetes = next(synthese.iter_rows(max_row=1, values_only=True))
+    assert "Référence" in entetes and any(str(e).startswith("Statut : ") for e in entetes)
