@@ -326,7 +326,9 @@ avec `Cache-Control: no-store` et un nom de fichier sans nom de candidat. Le ren
 jamais au réseau : seuls les fichiers statiques locaux (feuille d'impression, polices) sont
 chargés. Mise en page sobre « Mafoa AI », remplaçable par le modèle d'un client : ajouter un
 thème `templates/exports/pdf/<thème>/` + `static/exports/<thème>/impression.css` et régler
-`EXPORTS_PDF_THEME`. Plafond d'un lot : `EXPORT_COURRIERS_MAX` (500).
+`EXPORTS_PDF_THEME` (`^[a-z0-9_-]+$`). Plafonds : liste PDF `EXPORT_LISTES_PDF_MAX` (3 000),
+lot de courriers `EXPORT_COURRIERS_MAX` (200, rendu par tranches de 25) ; une seule génération
+PDF à la fois par utilisateur et par poste (verrou). Temps et mémoire : `docs/deploiement.md`.
 
 ### Conservation, purge et droits des personnes (KAN-22 / KAN-31)
 

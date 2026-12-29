@@ -50,6 +50,28 @@ Principes :
   est placé dans `/tmp` (`XDG_CACHE_HOME`), seul emplacement accessible en écriture. Le rendu
   n'accède jamais au réseau (polices et feuille d'impression lues dans les fichiers statiques).
 
+### Rendus PDF : temps et mémoire (KAN-49)
+
+Les listes PDF et les courriers sont rendus **dans la requête** (gunicorn : 3 workers × 4
+threads, timeout 120 s, `ATOMIC_REQUESTS`). Mesures indicatives (un cœur, données fictives,
+processus Python seul) :
+
+| Rendu | Temps | Pic de mémoire du processus |
+|---|---|---|
+| Liste PDF de 3 000 lignes (plafond `EXPORT_LISTES_PDF_MAX`) | ≈ 6 s | ≈ 330 Mio (+ 240 Mio) |
+| Lot de 200 convocations (plafond `EXPORT_COURRIERS_MAX`), tranches de 25 | ≈ 10 s | ≈ 155 Mio (+ 60 Mio) |
+| Même lot rendu d'un seul bloc (sans tranches) | ≈ 10 s | ≈ 250 Mio (+ 155 Mio) |
+| Relecture conformité, avant plafonds : 500 convocations d'un bloc | 24,5 s | 433 Mio |
+| Relecture conformité, avant plafonds : liste PDF de 20 000 lignes | 55 s | — |
+
+- La mémoire d'un lot est bornée par la tranche (`EXPORT_COURRIERS_TRANCHE`, 25) ; celle d'une
+  liste croît avec le nombre de lignes, d'où le plafond PDF (l'Excel reste à 20 000 lignes).
+- Un seul rendu à la fois par utilisateur et par poste (verrou Redis, `EXPORT_VERROU_SECONDES`) ;
+  plusieurs utilisateurs ou postes peuvent cumuler : prévoir ≈ 350 Mio par rendu simultané au
+  pire, soit ≈ 1 Gio pour trois rendus de liste au plafond en parallèle.
+- Ne pas relever les plafonds sans relever le timeout gunicorn et la mémoire du conteneur ;
+  au-delà, la génération devra passer en tâche Celery (hors MVP).
+
 ## 2. Choix d'hébergement
 
 ### Cible retenue par défaut : DigitalOcean, région Francfort (FRA1)
@@ -234,8 +256,8 @@ Dans **`.env.db`** (profil `db` seulement) : `POSTGRES_DB` (`mafoa`), `POSTGRES_
 `AI_VISION_NON_PSEUDONYMISEE`, `AI_PIECE_MAX_BYTES`, `AI_PDF_MAX_PAGES`,
 `AI_TEXTE_MIN_CARACTERES`, `AI_TEXTE_MAX_CARACTERES`, `AI_CONFIANCE_MIN`,
 `AI_LECTURE_APRES_SYNC`, `AI_LECTURE_ATTENTE_MAX_MINUTES`, `ELIGIBILITE_EXPERIENCE_CV_SEUL`,
-`AUDIT_EXPORT_MAX_ROWS`, `EXPORT_CANDIDATURES_MAX_ROWS`, `EXPORT_COURRIERS_MAX`,
-`EXPORTS_PDF_THEME`, `LOT_TAILLE_MAX`,
+`AUDIT_EXPORT_MAX_ROWS`, `EXPORT_CANDIDATURES_MAX_ROWS`, `EXPORT_LISTES_PDF_MAX`,
+`EXPORT_COURRIERS_MAX`, `EXPORT_COURRIERS_TRANCHE`, `EXPORT_VERROU_SECONDES`, `EXPORTS_PDF_THEME`, `LOT_TAILLE_MAX`,
 `LOT_ELIGIBILITE_SYNC_MAX`, `GRILLE_CRITERES_MAX`, `GRILLE_LOT_MAX`, `GRILLE_TEXTE_MAX`,
 `RETENTION_CANDIDATURE_SPONTANEE_MOIS`, `DOUBLONS_SEUIL_GROUPE`, `CHEVAUCHEMENT_SEUIL_JOURS`,
 `EXTRACTION_CONFIANCE_MIN`, `DETECTION_LOT_TAILLE`, `ADEQUATION_TEXTE_MAX`,

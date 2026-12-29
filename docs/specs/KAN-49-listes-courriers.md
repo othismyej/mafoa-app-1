@@ -92,7 +92,9 @@ décisions humaines enregistrées.
 14. **Gabarit remplaçable** : les gabarits PDF sont dans un dossier unique
     (`templates/exports/pdf/<thème>/`, thème `mafoa` par défaut, réglage `EXPORTS_PDF_THEME`) et
     la feuille d'impression dans `static/exports/<thème>/impression.css`. Adopter le modèle d'une
-    SRM = ajouter un thème, sans toucher aux vues ni aux règles.
+    SRM = ajouter un thème, sans toucher aux vues ni aux règles. Le nom du thème compose des
+    chemins : il doit respecter `^[a-z0-9_-]+$` (contrôle système en erreur `exports.E001`,
+    revalidé à chaque rendu).
 
 ### C. Courriers individuels (PDF)
 
@@ -115,14 +117,26 @@ décisions humaines enregistrées.
 19. Une candidature qui n'est pas (ou plus) destinataire du courrier demandé → 404, aucun fichier.
     Lot sans destinataire → retour à la page avec un avertissement, aucun fichier, rien de
     journalisé.
-20. **Plafond** d'un lot : `EXPORT_COURRIERS_MAX` (variable d'environnement, 500 par défaut).
-    Au-delà : aucun fichier, avertissement. Plafond des listes : `EXPORT_CANDIDATURES_MAX_ROWS`
-    (KAN-37).
+20. **Plafonds** (rendus PDF faits dans la requête, temps et mémoire mesurés dans
+    `docs/deploiement.md`) : liste PDF `EXPORT_LISTES_PDF_MAX` (3 000 par défaut ; au-delà,
+    avertissement invitant à utiliser l'Excel) ; liste Excel `EXPORT_CANDIDATURES_MAX_ROWS`
+    (KAN-37) ; lot de courriers `EXPORT_COURRIERS_MAX` (200 par défaut). Au-delà : aucun
+    fichier, retour à la page avec un avertissement, rien de journalisé. Un lot est mis en page
+    **par tranches** de `EXPORT_COURRIERS_TRANCHE` courriers (25 par défaut) pour borner la
+    mémoire.
+20 bis. **Anti double génération** : un seul rendu PDF (liste PDF, courrier unitaire ou lot) à
+    la fois par utilisateur et par poste, par un verrou dans le cache (`EXPORT_VERROU_SECONDES`,
+    300 s par défaut, libéré à la fin du rendu, même en erreur). Une seconde demande pendant le
+    rendu : aucun fichier, retour à la page avec « Une génération de document est déjà en cours
+    pour ce poste… », rien de journalisé. Les exports Excel ne sont pas verrouillés. Dans
+    l'interface, les boutons de génération sont désactivés après le premier clic (script local
+    `static/js/generation.js`, conforme à la CSP).
 
 ### D. Sécurité, journal, fichiers
 
-21. Toutes les vues : `admin` et `direction` uniquement, contrôle côté serveur ; listes en
-    `GET`/`HEAD` (405 sinon) ; courriers en `POST` avec jeton CSRF (405 en `GET`) ; poste d'un
+21. Toutes les vues : `admin` et `direction` uniquement, contrôle côté serveur ; page et listes
+    en `GET` seulement (405 sinon, `HEAD` compris : un `HEAD` ne produit ni document ni entrée
+    de journal) ; courriers en `POST` avec jeton CSRF (405 en `GET`) ; poste d'un
     autre concours ou type inconnu → 404.
 22. **Journal** : chaque document produit crée exactement une entrée `export` : objet = le poste
     (lot, liste) ou la candidature (courrier unitaire, libellé « Candidature #id » sans nom),
@@ -143,7 +157,9 @@ décisions humaines enregistrées.
     (fichiers du ZIP : `<type>-dossier-<id>.pdf`). Seul le numéro de dossier interne apparaît.
 25. **Aucun accès réseau** pendant la génération PDF : le chargeur de ressources de WeasyPrint
     n'accepte que les fichiers statiques locaux (feuille d'impression, polices) ; toute autre URL
-    (http, https, file hors statiques, data) est refusée et la ressource ignorée.
+    (http, https, file hors statiques, data) est refusée et la ressource ignorée. Parmi les
+    fichiers statiques, seuls les dossiers `exports/` et `fonts/` et les extensions `.css`,
+    `.woff2`, `.woff`, `.ttf`, `.png`, `.svg` sont acceptés.
 
 ### E. Écrans
 
@@ -210,10 +226,19 @@ utilisateurs `dir1` (direction), `admin1`, `cons1` (consultant).
   attachment`.
 - **CA18** — Pendant la génération, aucune connexion réseau n'est ouverte ; une ressource
   externe (`https://…`) dans un gabarit est refusée par le chargeur.
-- **CA19** — `POST` sur une liste et `GET` sur un courrier répondent 405 ; un poste d'un autre
-  concours répond 404.
+- **CA19** — `POST` ou `HEAD` sur la page ou une liste et `GET` sur un courrier répondent 405
+  (aucun journal) ; un poste d'un autre concours répond 404.
 - **CA20** — La page « Listes et courriers » affiche les compteurs, les boutons et les
   destinataires ; sa consultation est journalisée (`view`, `listes_courriers`).
+- **CA21** — Au-delà de `EXPORT_LISTES_PDF_MAX`, la liste PDF est refusée avec un
+  avertissement, l'Excel reste disponible ; au-delà de `EXPORT_COURRIERS_MAX`, le lot est
+  refusé ; un lot est rendu par tranches de `EXPORT_COURRIERS_TRANCHE`.
+- **CA22** — Une génération PDF en cours pour le même utilisateur et le même poste fait refuser
+  la seconde (avertissement, aucun fichier, aucun journal) ; le verrou est libéré après le rendu,
+  même en erreur ; les boutons sont désactivés après le premier clic.
+- **CA23** — Un thème `EXPORTS_PDF_THEME` hors `^[a-z0-9_-]+$` lève l'erreur système
+  `exports.E001` ; le chargeur refuse un fichier statique hors `exports/` / `fonts/` ou d'une
+  extension non autorisée.
 
 ## Cas limites et erreurs
 
@@ -225,7 +250,9 @@ utilisateurs `dir1` (direction), `admin1`, `cons1` (consultant).
 - **Concours terminé** : listes et courriers restent disponibles (lecture).
 - **Police introuvable** (gabarit de thème incomplet) : WeasyPrint se rabat sur une police
   système ; jamais de téléchargement.
-- **Très gros lot** : plafond (règle 20).
+- **Très gros lot ou très longue liste** : plafonds (règle 20) ; au-delà, export Excel ou
+  génération en plusieurs fois (liste filtrée côté client hors périmètre).
+- **Double clic, onglet dupliqué** : verrou (règle 20 bis).
 
 ## Traçabilité et conformité
 
