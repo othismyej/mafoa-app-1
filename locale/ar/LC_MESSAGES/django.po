@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-29 22:05+0000\n"
+"POT-Creation-Date: 2026-12-29 22:22+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -1537,11 +1537,11 @@ msgstr ""
 msgid "Total"
 msgstr ""
 
-#: apps/exports/courriers.py:44
+#: apps/exports/courriers.py:45
 msgid "Convocation à l’oral"
 msgstr ""
 
-#: apps/exports/courriers.py:52
+#: apps/exports/courriers.py:53
 msgid "Lettre de non-retenue"
 msgstr ""
 
@@ -1634,26 +1634,39 @@ msgstr ""
 msgid "Aucun candidat dans cette liste."
 msgstr ""
 
-#: apps/exports/pdf.py:31
+#: apps/exports/pdf.py:33
 msgid "Document généré par Mafoa AI"
 msgstr ""
 
-#: apps/exports/pdf.py:121
+#: apps/exports/pdf.py:148
 msgid "Page"
 msgstr ""
 
-#: apps/exports/views.py:47
+#: apps/exports/views.py:50
 #, python-format
 msgid ""
 "L’export est limité à %(max)s candidatures (%(n)s correspondent) : "
 "restreignez les filtres."
 msgstr ""
 
-#: apps/exports/views.py:277
+#: apps/exports/views.py:188
+msgid ""
+"Une génération de document est déjà en cours pour ce poste : attendez la fin "
+"du téléchargement avant d’en lancer une autre."
+msgstr ""
+
+#: apps/exports/views.py:214
+#, python-format
+msgid ""
+"La liste PDF est limitée à %(max)s candidats (%(n)s dans cette liste) : "
+"utilisez l’export Excel."
+msgstr ""
+
+#: apps/exports/views.py:334
 msgid "Aucun destinataire pour ce courrier."
 msgstr ""
 
-#: apps/exports/views.py:283
+#: apps/exports/views.py:340
 #, python-format
 msgid ""
 "La génération en lot est limitée à %(max)s courriers (%(n)s destinataires)."
@@ -4025,32 +4038,32 @@ msgid "Courrier PDF de %(nom)s"
 msgstr ""
 
 #: templates/exports/_destinataires.html:17
-#: templates/exports/listes_courriers.html:29
+#: templates/exports/listes_courriers.html:30
 msgid "PDF"
 msgstr ""
 
 #: templates/exports/listes_courriers.html:5
-#: templates/exports/listes_courriers.html:7
+#: templates/exports/listes_courriers.html:8
 #: templates/recruitment/poste_candidatures.html:15
 msgid "Listes et courriers"
 msgstr ""
 
-#: templates/exports/listes_courriers.html:16
+#: templates/exports/listes_courriers.html:17
 msgid ""
 "Seules les décisions humaines en vigueur sont prises en compte : un verdict "
 "du moteur d’éligibilité n’est jamais une décision. Les documents ne "
 "contiennent ni CIN, ni date de naissance, ni coordonnées."
 msgstr ""
 
-#: templates/exports/listes_courriers.html:19
+#: templates/exports/listes_courriers.html:20
 msgid "Listes officielles"
 msgstr ""
 
-#: templates/exports/listes_courriers.html:25
+#: templates/exports/listes_courriers.html:26
 msgid "Tri alphabétique."
 msgstr ""
 
-#: templates/exports/listes_courriers.html:28
+#: templates/exports/listes_courriers.html:29
 #, python-format
 msgid "%(n)s candidat"
 msgid_plural "%(n)s candidats"
@@ -4061,44 +4074,44 @@ msgstr[3] ""
 msgstr[4] ""
 msgstr[5] ""
 
-#: templates/exports/listes_courriers.html:30
+#: templates/exports/listes_courriers.html:31
 msgid "Excel"
 msgstr ""
 
-#: templates/exports/listes_courriers.html:38
+#: templates/exports/listes_courriers.html:39
 msgid "Convocations à l’oral"
 msgstr ""
 
-#: templates/exports/listes_courriers.html:40
+#: templates/exports/listes_courriers.html:41
 msgid ""
 "Destinataires : candidatures dont la décision en vigueur est « convoquée ». "
 "La date, l’heure et le lieu valent pour toutes les convocations générées."
 msgstr ""
 
-#: templates/exports/listes_courriers.html:59
+#: templates/exports/listes_courriers.html:60
 msgid "Générer toutes les convocations (ZIP)"
 msgstr ""
 
-#: templates/exports/listes_courriers.html:59
+#: templates/exports/listes_courriers.html:60
 msgid "Aucune candidature convoquée par une décision humaine."
 msgstr ""
 
-#: templates/exports/listes_courriers.html:65
+#: templates/exports/listes_courriers.html:66
 msgid "Lettres de non-retenue"
 msgstr ""
 
-#: templates/exports/listes_courriers.html:67
+#: templates/exports/listes_courriers.html:68
 msgid ""
 "Destinataires : candidatures dont la décision en vigueur est « non éligible "
 "» ou « rejetée ». La lettre indique un motif générique, jamais le motif "
 "interne de la décision."
 msgstr ""
 
-#: templates/exports/listes_courriers.html:68
+#: templates/exports/listes_courriers.html:69
 msgid "Générer toutes les lettres (ZIP)"
 msgstr ""
 
-#: templates/exports/listes_courriers.html:68
+#: templates/exports/listes_courriers.html:69
 msgid "Aucune candidature non retenue par une décision humaine."
 msgstr ""
 

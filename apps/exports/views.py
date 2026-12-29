@@ -11,14 +11,17 @@ nombre de lignes, sans nom ni identifiant de candidature dans les métadonnées.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+
 from django.conf import settings
 from django.contrib import messages
+from django.core.cache import cache
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import translation
 from django.utils.translation import gettext as _
-from django.views.decorators.http import require_POST, require_safe
+from django.views.decorators.http import require_GET, require_POST, require_safe
 
 from apps.accounts.permissions import DIRECTION_ROLES
 from apps.audit.models import AuditAction
@@ -160,7 +163,36 @@ def _retour(poste: PosteConcours) -> str:
     return reverse("exports:poste_listes", args=[poste.concours_id, poste.pk])
 
 
-@require_safe
+def cle_verrou(user_pk: int, poste_pk: int) -> str:
+    return f"exports:generation:{user_pk}:{poste_pk}"
+
+
+@contextmanager
+def verrou_generation(request, poste: PosteConcours):
+    """Verrou anti double génération PDF (règle 20 bis) : un seul rendu à la fois par
+    utilisateur et par poste. ``cache.add`` est atomique (Redis ``SET NX``) ; le verrou expire
+    de lui-même après ``EXPORT_VERROU_SECONDES`` si le processus meurt. Rend vrai s'il est pris."""
+    cle = cle_verrou(request.user.pk, poste.pk)
+    pris = cache.add(cle, 1, timeout=settings.EXPORT_VERROU_SECONDES)
+    try:
+        yield pris
+    finally:
+        if pris:
+            cache.delete(cle)
+
+
+def _generation_en_cours(request, poste: PosteConcours):
+    messages.warning(
+        request,
+        _(
+            "Une génération de document est déjà en cours pour ce poste : attendez la fin du "
+            "téléchargement avant d’en lancer une autre."
+        ),
+    )
+    return redirect(_retour(poste))
+
+
+@require_GET
 @role_required_logged(
     *DIRECTION_ROLES, object_repr=lambda kw: f"Listes et courriers du poste #{kw.get('poste_pk')}"
 )
@@ -173,22 +205,39 @@ def _liste(request, concours_pk: int, poste_pk: int, code: str, fmt: str):
         raise Http404
     poste = _poste(concours_pk, poste_pk)
     total = listes.decidees(poste, listes.LISTES[code].statuts).count()
-    refus = _au_dela_du_plafond(request, total, _retour(poste))
-    if refus is not None:
-        return refus
-    liste = listes.liste_officielle(poste, code)
     if fmt == "pdf":
-        contenu = pdf.pdf(
-            "liste.html",
-            {
-                "liste": liste,
-                "concours": poste.concours,
-                "organisation": poste.concours.organisation,
-                "mention": listes.MENTION,
-            },
-        )
+        # Plafond propre au PDF (rendu coûteux) ; l'Excel garde celui de KAN-37.
+        if total > settings.EXPORT_LISTES_PDF_MAX:
+            messages.warning(
+                request,
+                _(
+                    "La liste PDF est limitée à %(max)s candidats (%(n)s dans cette liste) : "
+                    "utilisez l’export Excel."
+                )
+                % {"max": _nombre(settings.EXPORT_LISTES_PDF_MAX), "n": _nombre(total)},
+            )
+            return redirect(_retour(poste))
+    else:
+        refus = _au_dela_du_plafond(request, total, _retour(poste))
+        if refus is not None:
+            return refus
+    if fmt == "pdf":
+        with verrou_generation(request, poste) as pris:
+            if not pris:
+                return _generation_en_cours(request, poste)
+            liste = listes.liste_officielle(poste, code)
+            contenu = pdf.pdf(
+                "liste.html",
+                {
+                    "liste": liste,
+                    "concours": poste.concours,
+                    "organisation": poste.concours.organisation,
+                    "mention": listes.MENTION,
+                },
+            )
         content_type = pdf.PDF_CONTENT_TYPE
     else:
+        liste = listes.liste_officielle(poste, code)
         with translation.override(pdf.LANGUE_DOCUMENTS):
             contenu = listes.classeur(liste)
         content_type = listes.XLSX_CONTENT_TYPE
@@ -212,13 +261,14 @@ def _liste(request, concours_pk: int, poste_pk: int, code: str, fmt: str):
 _REPR_LISTE = lambda kw: f"Liste officielle du poste #{kw.get('poste_pk')}"  # noqa: E731
 
 
-@require_safe
+# GET seulement (règle 21) : un HEAD produirait le document et une entrée de journal.
+@require_GET
 @role_required_logged(*DIRECTION_ROLES, object_repr=_REPR_LISTE)
 def liste_pdf(request, concours_pk: int, poste_pk: int, code: str):
     return _liste(request, concours_pk, poste_pk, code, "pdf")
 
 
-@require_safe
+@require_GET
 @role_required_logged(*DIRECTION_ROLES, object_repr=_REPR_LISTE)
 def liste_xlsx(request, concours_pk: int, poste_pk: int, code: str):
     return _liste(request, concours_pk, poste_pk, code, "xlsx")
@@ -244,6 +294,13 @@ def generer_courriers(request, concours_pk: int, poste_pk: int, code: str):
             "date_oral": convocation.date.isoformat(),
             "heure_oral": convocation.heure.strftime("%H:%M"),
         }
+    with verrou_generation(request, poste) as pris:
+        if not pris:
+            return _generation_en_cours(request, poste)
+        return _courriers(request, poste, code, convocation, metadata)
+
+
+def _courriers(request, poste, code, convocation, metadata):
     destinataires = courriers.destinataires(poste, code)
     unitaire = request.POST.get("candidature", "")
     if unitaire:
@@ -284,7 +341,7 @@ def generer_courriers(request, concours_pk: int, poste_pk: int, code: str):
             % {"max": _nombre(plafond), "n": _nombre(len(cibles))},
         )
         return redirect(_retour(poste))
-    contenu = courriers.archive(code, courriers.rendre(poste, code, cibles, convocation))
+    contenu = courriers.archive(poste, code, cibles, convocation)
     log(
         AuditAction.EXPORT,
         obj=poste,

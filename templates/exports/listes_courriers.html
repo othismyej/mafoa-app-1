@@ -2,6 +2,7 @@
 {% load i18n bidi %}
 {% comment %}Listes officielles et courriers d'un poste (spec KAN-49, règle 27). Les documents ne reposent que sur les décisions humaines en vigueur.{% endcomment %}
 {% block head_title %}{% translate "Listes et courriers" %} — {% if poste.reference %}{{ poste.reference }} — {% endif %}{{ poste.intitule }}{% endblock %}
+{% block extra_head %}{% load static %}<script src="{% static 'js/generation.js' %}" defer></script>{% endblock %}
 {% block content %}
 {% translate "Listes et courriers" as titre_page %}
 {% include "components/breadcrumb.html" with concours=concours poste=poste current=titre_page only %}
@@ -25,7 +26,7 @@
       </div>
       <div class="flex flex-wrap items-center gap-3">
         <span class="badge badge-plain badge-recue tabular-nums" data-nombre>{% blocktranslate count n=l.nombre %}{{ n }} candidat{% plural %}{{ n }} candidats{% endblocktranslate %}</span>
-        <a class="btn-secondary btn-sm" href="{% url 'exports:liste_pdf' concours.pk poste.pk l.type.code %}" hx-boost="false" download data-format="pdf">{% include "components/icon.html" with name="file" size="h-4 w-4" %}{% translate "PDF" %}</a>
+        <a class="btn-secondary btn-sm" href="{% url 'exports:liste_pdf' concours.pk poste.pk l.type.code %}" hx-boost="false" download data-format="pdf" data-generation>{% include "components/icon.html" with name="file" size="h-4 w-4" %}{% translate "PDF" %}</a>
         <a class="btn-secondary btn-sm" href="{% url 'exports:liste_xlsx' concours.pk poste.pk l.type.code %}" hx-boost="false" download data-format="xlsx">{% include "components/icon.html" with name="file" size="h-4 w-4" %}{% translate "Excel" %}</a>
       </div>
     </li>
@@ -35,7 +36,7 @@
 
 <section class="card mb-6" aria-labelledby="titre-convocations" data-courrier="convocation">
   <div class="card-header"><h2 id="titre-convocations" class="section-title">{% translate "Convocations à l’oral" %}</h2></div>
-  <form method="post" action="{% url 'exports:courriers' concours.pk poste.pk 'convocation' %}" hx-boost="false" class="card-body space-y-5">
+  <form method="post" action="{% url 'exports:courriers' concours.pk poste.pk 'convocation' %}" hx-boost="false" class="card-body space-y-5" data-generation>
     <p class="hint">{% translate "Destinataires : candidatures dont la décision en vigueur est « convoquée ». La date, l’heure et le lieu valent pour toutes les convocations générées." %}</p>
     {% if form.non_field_errors %}<div class="alert alert-warning" role="alert">{{ form.non_field_errors }}</div>{% endif %}
     <div class="grid gap-4 sm:grid-cols-3">
@@ -62,7 +63,7 @@
 
 <section class="card" aria-labelledby="titre-non-retenues" data-courrier="non_retenue">
   <div class="card-header"><h2 id="titre-non-retenues" class="section-title">{% translate "Lettres de non-retenue" %}</h2></div>
-  <form method="post" action="{% url 'exports:courriers' concours.pk poste.pk 'non_retenue' %}" hx-boost="false" class="card-body space-y-5">
+  <form method="post" action="{% url 'exports:courriers' concours.pk poste.pk 'non_retenue' %}" hx-boost="false" class="card-body space-y-5" data-generation>
     <p class="hint">{% translate "Destinataires : candidatures dont la décision en vigueur est « non éligible » ou « rejetée ». La lettre indique un motif générique, jamais le motif interne de la décision." %}</p>
     {% include "exports/_destinataires.html" with destinataires=non_retenus libelle_lot=_("Générer toutes les lettres (ZIP)") vide=_("Aucune candidature non retenue par une décision humaine.") %}
     {% csrf_token %}

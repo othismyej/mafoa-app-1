@@ -3,9 +3,9 @@
 Règles 15 à 19 : destinataires issus d'une décision humaine en vigueur ; motif générique pour la
 non-retenue ; génération unitaire (un PDF) ou en lot (ZIP d'un PDF par destinataire).
 
-Un lot est mis en page **en une seule fois** (un document HTML, un courrier par saut de page),
-puis découpé en un PDF par courrier grâce à l'ancre ``courrier-<id>`` de sa première page : les
-polices et la feuille d'impression ne sont chargées qu'une fois.
+Un lot est mis en page **par tranches** (``EXPORT_COURRIERS_TRANCHE`` courriers par document
+HTML, un courrier par saut de page), puis chaque tranche est découpée en un PDF par courrier grâce
+à l'ancre ``courrier-<id>`` de sa première page : la mémoire reste bornée par la tranche.
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ import zipfile
 from dataclasses import dataclass
 from datetime import date, time
 
+from django.conf import settings
 from django.db.models import QuerySet
 from django.utils import timezone
 from django.utils.translation import gettext_lazy
@@ -120,10 +121,22 @@ def nom_archive(code: str, poste_pk: int) -> str:
     return f"{COURRIERS[code].prefixe_lot}-poste-{poste_pk}-{listes.horodatage()}.zip"
 
 
-def archive(code: str, fichiers: list[tuple[Candidature, bytes]]) -> bytes:
+def archive(
+    poste: PosteConcours,
+    code: str,
+    candidatures: list[Candidature],
+    convocation: Convocation | None = None,
+    taille_tranche: int | None = None,
+) -> bytes:
+    """ZIP d'un PDF par candidature, mis en page **par tranches** (règle 20) : la mémoire est
+    bornée par la taille d'une tranche, chaque document WeasyPrint étant libéré avant le
+    suivant."""
+    taille = max(1, taille_tranche or settings.EXPORT_COURRIERS_TRANCHE)
     prefixe = COURRIERS[code].prefixe
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
-        for c, contenu in fichiers:
-            zf.writestr(f"{prefixe}-dossier-{c.pk}.pdf", contenu)
+        for debut in range(0, len(candidatures), taille):
+            tranche = candidatures[debut : debut + taille]
+            for c, contenu in rendre(poste, code, tranche, convocation):
+                zf.writestr(f"{prefixe}-dossier-{c.pk}.pdf", contenu)
     return buffer.getvalue()

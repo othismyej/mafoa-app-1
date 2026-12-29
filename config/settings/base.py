@@ -168,9 +168,17 @@ ALLAUTH_TRUSTED_PROXY_COUNT = TRUSTED_PROXY_COUNT
 AUDIT_EXPORT_MAX_ROWS = env.int("AUDIT_EXPORT_MAX_ROWS", default=50_000)
 # Plafond de candidatures par fichier Excel (export par poste ou par concours, KAN-37).
 EXPORT_CANDIDATURES_MAX_ROWS = env.int("EXPORT_CANDIDATURES_MAX_ROWS", default=20_000)
-# Listes officielles et courriers (KAN-49) : plafond d'un lot de courriers (ZIP) et thème des
-# gabarits PDF (templates/exports/pdf/<thème>/, static/exports/<thème>/impression.css).
-EXPORT_COURRIERS_MAX = env.int("EXPORT_COURRIERS_MAX", default=500)
+# Listes officielles et courriers (KAN-49). Rendus PDF faits dans la requête : plafonds bornant
+# le temps et la mémoire (mesures dans docs/deploiement.md). L'Excel d'une liste garde
+# EXPORT_CANDIDATURES_MAX_ROWS.
+EXPORT_LISTES_PDF_MAX = env.int("EXPORT_LISTES_PDF_MAX", default=3000)
+EXPORT_COURRIERS_MAX = env.int("EXPORT_COURRIERS_MAX", default=200)
+# Courriers mis en page par tranches (mémoire bornée par la tranche).
+EXPORT_COURRIERS_TRANCHE = env.int("EXPORT_COURRIERS_TRANCHE", default=25)
+# Verrou anti double génération (par utilisateur et par poste), en secondes.
+EXPORT_VERROU_SECONDES = env.int("EXPORT_VERROU_SECONDES", default=300)
+# Thème des gabarits PDF (templates/exports/pdf/<thème>/, static/exports/<thème>/impression.css),
+# ^[a-z0-9_-]+$ (contrôle système exports.E001).
 EXPORTS_PDF_THEME = env.str("EXPORTS_PDF_THEME", default="mafoa")
 
 # --- Sessions et cookies ----------------------------------------------------
