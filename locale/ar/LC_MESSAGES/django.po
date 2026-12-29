@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-29 23:09+0000\n"
+"POT-Creation-Date: 2026-12-29 23:15+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -395,7 +395,7 @@ msgid "lancée par"
 msgstr ""
 
 #: apps/adequation/models.py:113 apps/evaluation/models.py:338
-#: apps/evaluation/models.py:629
+#: apps/evaluation/models.py:635
 msgid "lot"
 msgstr ""
 
@@ -794,63 +794,67 @@ msgstr ""
 msgid "Anonymisation du journal"
 msgstr ""
 
-#: apps/audit/models.py:72
+#: apps/audit/models.py:41
+msgid "Vérification de l'accès au site"
+msgstr ""
+
+#: apps/audit/models.py:74
 msgid "horodatage"
 msgstr ""
 
-#: apps/audit/models.py:75
+#: apps/audit/models.py:77
 msgid "acteur"
 msgstr ""
 
-#: apps/audit/models.py:81
+#: apps/audit/models.py:83
 msgid "acteur (libellé)"
 msgstr ""
 
-#: apps/audit/models.py:83
+#: apps/audit/models.py:85
 msgid "action"
 msgstr ""
 
-#: apps/audit/models.py:88
+#: apps/audit/models.py:90
 msgid "identifiant objet"
 msgstr ""
 
-#: apps/audit/models.py:89
+#: apps/audit/models.py:91
 msgid "objet"
 msgstr ""
 
-#: apps/audit/models.py:90
+#: apps/audit/models.py:92
 msgid "avant"
 msgstr ""
 
-#: apps/audit/models.py:91
+#: apps/audit/models.py:93
 msgid "après"
 msgstr ""
 
-#: apps/audit/models.py:92
+#: apps/audit/models.py:94
 msgid "adresse IP"
 msgstr ""
 
-#: apps/audit/models.py:93
+#: apps/audit/models.py:95
 msgid "navigateur"
 msgstr ""
 
-#: apps/audit/models.py:95
+#: apps/audit/models.py:97
 msgid "métadonnées"
 msgstr ""
 
-#: apps/audit/models.py:98
+#: apps/audit/models.py:100
 msgid "anonymisée le"
 msgstr ""
 
-#: apps/audit/models.py:102
+#: apps/audit/models.py:104
 msgid "version de l'inventaire appliquée"
 msgstr ""
 
-#: apps/audit/models.py:108
+#: apps/audit/models.py:110
 msgid "entrée du journal d'audit"
 msgstr ""
 
-#: apps/audit/models.py:109
+#: apps/audit/models.py:111
 msgid "journal d'audit"
 msgstr ""
 
@@ -995,7 +999,7 @@ msgid "empreinte HMAC-SHA256 de l'identifiant site"
 msgstr ""
 
 #: apps/conformite/models.py:24 apps/documents/models.py:42
-#: apps/evaluation/models.py:478 apps/evaluation/models.py:627
+#: apps/evaluation/models.py:478 apps/evaluation/models.py:633
 msgid "motif"
 msgstr ""
 
@@ -1960,7 +1964,7 @@ msgstr ""
 msgid "grille"
 msgstr ""
 
-#: apps/evaluation/models.py:172 apps/evaluation/models.py:571
+#: apps/evaluation/models.py:172 apps/evaluation/models.py:577
 msgid "code"
 msgstr ""
 
@@ -1968,7 +1972,7 @@ msgstr ""
 msgid "libellé"
 msgstr ""
 
-#: apps/evaluation/models.py:174 apps/evaluation/models.py:562
+#: apps/evaluation/models.py:174 apps/evaluation/models.py:568
 #: apps/recruitment/models.py:180 apps/recruitment/models.py:282
 msgid "description"
 msgstr ""
@@ -2034,7 +2038,7 @@ msgid "version du moteur"
 msgstr ""
 
 #: apps/evaluation/models.py:227 apps/evaluation/models.py:339
-#: apps/evaluation/models.py:479 apps/evaluation/models.py:630
+#: apps/evaluation/models.py:479 apps/evaluation/models.py:636
 msgid "date"
 msgstr ""
 
@@ -2159,7 +2163,7 @@ msgstr ""
 msgid "note corrigée"
 msgstr ""
 
-#: apps/evaluation/models.py:466 apps/evaluation/models.py:622
+#: apps/evaluation/models.py:466 apps/evaluation/models.py:628
 msgid "auteur"
 msgstr ""
 
@@ -2223,109 +2227,113 @@ msgstr ""
 msgid "Pièce non lue automatiquement"
 msgstr ""
 
-#: apps/evaluation/models.py:534 apps/recruitment/models.py:973
+#: apps/evaluation/models.py:538
+msgid "Pièce présente mais illisible (emplacement non autorisé)"
+msgstr ""
+
+#: apps/evaluation/models.py:540 apps/recruitment/models.py:973
 msgid "Autre"
 msgstr ""
 
-#: apps/evaluation/models.py:537
+#: apps/evaluation/models.py:543
 msgid "Information"
 msgstr ""
 
-#: apps/evaluation/models.py:538
+#: apps/evaluation/models.py:544
 msgid "Moyenne"
 msgstr ""
 
-#: apps/evaluation/models.py:539
+#: apps/evaluation/models.py:545
 msgid "Haute"
 msgstr ""
 
-#: apps/evaluation/models.py:544
+#: apps/evaluation/models.py:550
 msgid "Vérifiée : anomalie confirmée et traitée"
 msgstr ""
 
-#: apps/evaluation/models.py:545
+#: apps/evaluation/models.py:551
 msgid "Vérifiée : pas une anomalie"
 msgstr ""
 
-#: apps/evaluation/models.py:546
+#: apps/evaluation/models.py:552
 msgid "Cause disparue, confirmée"
 msgstr ""
 
-#: apps/evaluation/models.py:558
+#: apps/evaluation/models.py:564
 msgid "Pour un doublon : l'autre candidature concernée."
 msgstr ""
 
-#: apps/evaluation/models.py:560 apps/recruitment/models.py:128
+#: apps/evaluation/models.py:566 apps/recruitment/models.py:128
 #: apps/recruitment/models.py:690 apps/recruitment/models.py:981
 #: apps/recruitment/models.py:1026
 msgid "type"
 msgstr ""
 
-#: apps/evaluation/models.py:561
+#: apps/evaluation/models.py:567
 msgid "gravité"
 msgstr ""
 
-#: apps/evaluation/models.py:563
+#: apps/evaluation/models.py:569
 msgid "résolue"
 msgstr ""
 
-#: apps/evaluation/models.py:567
+#: apps/evaluation/models.py:573
 msgid "résolue le"
 msgstr ""
 
-#: apps/evaluation/models.py:568
+#: apps/evaluation/models.py:574
 msgid "détectée le"
 msgstr ""
 
-#: apps/evaluation/models.py:573
+#: apps/evaluation/models.py:579
 msgid "clé d'idempotence"
 msgstr ""
 
-#: apps/evaluation/models.py:577
+#: apps/evaluation/models.py:583
 msgid ""
 "Clé stable et non nominative du constat (une anomalie par clé et "
 "candidature)."
 msgstr ""
 
-#: apps/evaluation/models.py:580
+#: apps/evaluation/models.py:586
 msgid "détails"
 msgstr ""
 
-#: apps/evaluation/models.py:581
+#: apps/evaluation/models.py:587
 msgid "version du détecteur"
 msgstr ""
 
-#: apps/evaluation/models.py:583
+#: apps/evaluation/models.py:589
 msgid "cause disparue le"
 msgstr ""
 
-#: apps/evaluation/models.py:586
+#: apps/evaluation/models.py:592
 msgid "Cause non constatée lors d'une détection : à confirmer par un humain."
 msgstr ""
 
-#: apps/evaluation/models.py:589
+#: apps/evaluation/models.py:595
 msgid "issue de la résolution"
 msgstr ""
 
-#: apps/evaluation/models.py:591
+#: apps/evaluation/models.py:597
 msgid "motif de la résolution"
 msgstr ""
 
-#: apps/evaluation/models.py:594
+#: apps/evaluation/models.py:600
 #: templates/recruitment/_piece_badge_anomalie.html:1
 #: templates/recruitment/_visionneuse.html:8
 msgid "anomalie"
 msgstr ""
 
-#: apps/evaluation/models.py:595
+#: apps/evaluation/models.py:601
 msgid "anomalies"
 msgstr ""
 
-#: apps/evaluation/models.py:626 apps/evaluation/models.py:633
+#: apps/evaluation/models.py:632 apps/evaluation/models.py:639
 msgid "décision"
 msgstr ""
 
-#: apps/evaluation/models.py:634
+#: apps/evaluation/models.py:640
 msgid "décisions"
 msgstr ""
 

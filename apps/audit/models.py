@@ -37,6 +37,8 @@ class AuditAction(models.TextChoices):
     DROIT_ACCES = "droit_acces", _("Droit d'accès (export des données)")
     DROIT_SUPPRESSION = "droit_suppression", _("Droit de suppression")
     AUDIT_ANONYMISATION = "audit_anonymisation", _("Anonymisation du journal")
+    # KAN-26 : vérification des privilèges de l'accès à la base du site (codes de contrôle seuls).
+    VERIFICATION_ACCES_SITE = "verification_acces_site", _("Vérification de l'accès au site")
 
 
 class AppendOnlyError(Exception):

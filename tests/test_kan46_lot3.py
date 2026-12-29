@@ -604,8 +604,13 @@ def test_ca64_spontanee_absente_avertit_aussi(dir1):
 # --------------------------------------------------------------------------------------
 
 
-def test_ca65_database_source_non_branchee():
-    with pytest.raises(NotImplementedError, match="accès à la base du site non encore obtenu"):
+def test_ca65_database_source_non_configuree():
+    """KAN-26 : ``DatabaseSource`` est branchée ; sans ``SITE_DATABASE_URL`` (alias ``site``
+    absent), ``get_source("database")`` refuse avec un message de configuration (tests de la
+    source sur la base simulée : ``tests/test_kan26_27_database_source.py``)."""
+    from django.core.exceptions import ImproperlyConfigured
+
+    with pytest.raises(ImproperlyConfigured, match="SITE_DATABASE_URL"):
         get_source("database")
     assert "site" not in settings.DATABASES
 
@@ -973,8 +978,13 @@ def test_synchro_ignore_une_piece_hors_liste_blanche():
 
     candidats, candidatures = volume(1)
     report = sync_from_source(AvecPhoto(candidats, candidatures), compute_hashes=True)
-    assert report.pieces_ignorees == ["JA-1-cv-0123456789ab"]
+    # KAN-27 : comptée à part (clé refusée) et signalée par une anomalie sur la candidature.
+    assert report.pieces_cle_refusee == ["JA-1-cv-0123456789ab"]
+    assert report.pieces_ignorees == []
     assert not Piece.objects.exists()
+    from apps.evaluation.models import Anomalie
+
+    assert Anomalie.objects.get().type == "piece_emplacement_non_autorise"
 
 
 # --- Lots : seuls les avertissements montrés à la préparation sont confirmés -----------

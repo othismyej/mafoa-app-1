@@ -24,7 +24,8 @@ Le brief complet du projet est dans [`CLAUDE.md`](CLAUDE.md).
 | Exports Excel des candidatures (KAN-37), listes officielles PDF/Excel et courriers aux candidats (KAN-49) | ✅ |
 | Écrans métier (concours, fiche candidature, grilles, exports) | ⏳ prochaines étapes |
 | Réception des webhooks signés du site, rattrapage toutes les 15 min et complète quotidienne (KAN-28) | ✅ (côté application ; webhooks à ajouter au site) |
-| `DatabaseSource`, `ApiSource` | ⏳ en attente des accès au site |
+| `DatabaseSource` (lecture seule, vues `mafoa_ro`) + lecture des pièces Spaces, testées sur une base du site **simulée** (KAN-26, KAN-27) | ✅ (à brancher à l'ouverture de l'accès) |
+| `ApiSource` | ⏳ en attente des accès au site |
 
 ## Installation
 
@@ -234,6 +235,27 @@ templates/  static/  tests/
 
 Le moteur classe les candidatures (éligible / non éligible / à vérifier). Il ne remplace jamais une
 décision humaine : `Decision` exige un auteur et un motif, et n'est jamais modifiée.
+
+### Lecture de la base du site (`DatabaseSource`, KAN-26 et KAN-27)
+
+L'application lit la base du site **en lecture seule**, par des requêtes SQL paramétrées sur les
+seules vues du schéma `mafoa_ro` (contrat : [`docs/site/database-source.md`](docs/site/database-source.md)) ;
+elle n'y écrit jamais (session `default_transaction_read_only`, garde sur chaque requête, router
+sans migration, rôle limité à `SELECT`). Les pièces sont lues dans DigitalOcean Spaces à la
+demande (`GetObject` seulement, liste blanche de préfixes, taille et délai bornés, empreinte
+contrôlée), sans copie sur disque.
+
+- **Sans accès réel** : une base du site **simulée** (schéma Django du site, données 100 %
+  fictives, vues `mafoa_ro` identiques au contrat) se crée en local :
+  `python manage.py simuler_base_site` (affiche une `SITE_DATABASE_URL` à copier dans `.env`),
+  puis `SITE_SOURCE=database python manage.py sync_site`. `--supprimer` l'efface. Les tests la
+  créent eux-mêmes dans des bases jetables (le rôle PostgreSQL des tests doit avoir `CREATEDB`
+  et `CREATEROLE`).
+- **À l'ouverture de l'accès** : renseigner `SITE_DATABASE_URL` et `SPACES_*`, lancer
+  `python manage.py verifier_acces_site` (doit être « conforme »), puis seulement
+  `SITE_SOURCE=database`. Étapes détaillées : §5 du contrat.
+- Synchronisations planifiées (rattrapage incrémental et synchronisation complète) : apportées
+  par KAN-28 (webhooks et rattrapage), communes à toutes les sources.
 
 ### Données fictives
 

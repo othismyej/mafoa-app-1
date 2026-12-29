@@ -422,6 +422,8 @@ FAUX = {
     "N° de dossier": "[ar] رقم الملف",
     "Référence": "[ar] المرجع",
     "Statut": "[ar] الحالة",
+    "Diplôme": "[ar] شهادة",
+    "Pièce présente mais illisible (emplacement non autorisé)": "[ar] قطعة غير مقروءة",
 }
 FAUX_JS = {
     ("%(n)s candidature sélectionnée", "%(n)s candidatures sélectionnées"): [
@@ -632,3 +634,26 @@ def test_arabe_exports_excel_restent_en_francais(client, catalogue_factice, admi
     synthese = load_workbook(io.BytesIO(client.get(urls[1]).content))["Synthèse"]
     entetes = next(synthese.iter_rows(max_row=1, values_only=True))
     assert "Référence" in entetes and any(str(e).startswith("Statut : ") for e in entetes)
+
+
+def test_arabe_anomalie_emplacement_non_autorise_stockee_en_francais(catalogue_factice, synced):
+    """KAN-27 × KAN-50 : libellé du type traduisible, description stockée en français."""
+    from types import SimpleNamespace
+
+    from apps.evaluation.models import Anomalie
+    from apps.recruitment.models import Candidature, Piece
+    from integrations.site_source import sync
+
+    candidature = Candidature.objects.order_by("pk").first()
+    fichier = SimpleNamespace(source_id="piece-fictive-1", type=Piece.Type.DIPLOME)
+    with translation.override("ar"):
+        assert (
+            str(Anomalie.Type.PIECE_EMPLACEMENT_NON_AUTORISE.label)
+            == FAUX["Pièce présente mais illisible (emplacement non autorisé)"]
+        )
+        sync._signaler_cle_refusee(SimpleNamespace(name="fixture"), candidature, fichier)
+    anomalie = Anomalie.objects.get(
+        candidature=candidature, type=Anomalie.Type.PIECE_EMPLACEMENT_NON_AUTORISE
+    )
+    assert anomalie.description.startswith("Une pièce de type « Diplôme » est présente")
+    assert "[ar]" not in anomalie.description

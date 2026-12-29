@@ -66,7 +66,8 @@ Inchangés : aucune vue ni permission modifiée. Une seule URL ajoutée, le cata
    - export du droit d’accès remis au candidat (KAN-22) ;
    - exports Excel des candidatures (KAN-37, poste et concours) : documents remis aux clients,
      générés sous `translation.override("fr")` comme les listes et courriers PDF de KAN-49 ;
-   - descriptions des anomalies détectées (KAN-42) ;
+   - descriptions des anomalies détectées (KAN-42), y compris l’anomalie « pièce présente mais
+     illisible (emplacement non autorisé) » créée par la synchronisation (KAN-27) ;
    - entrée de l’IA : poste envoyé à la notation (KAN-47), exigences de l’offre et leur
      empreinte (KAN-43), analyse d’adéquation stockée, préparation de la lecture d’une pièce
      (KAN-41).
