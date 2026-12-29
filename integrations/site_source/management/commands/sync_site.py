@@ -7,6 +7,7 @@ from apps.evaluation.services import run_eligibility
 from apps.recruitment.models import Candidature
 from integrations.site_source.base import get_source
 from integrations.site_source.database_source import AccesSiteNonSur
+from integrations.site_source.rattrapage import calculer_depuis
 from integrations.site_source.sync import SyncError, sync_from_source
 
 
@@ -38,6 +39,16 @@ class Command(BaseCommand):
             help="Motif du forçage (facultatif), journalisé avec la synchronisation.",
         )
         parser.add_argument(
+            "--incremental",
+            action="store_true",
+            help=(
+                "Synchronisation incrémentale : objets modifiés depuis la dernière "
+                "synchronisation automatique réussie de la source (rattrapage KAN-28) moins "
+                "SITE_SYNC_MARGE_SECONDES ; aucune marque d'absence. Complète s'il n'y en a "
+                "encore eu aucune."
+            ),
+        )
+        parser.add_argument(
             "--evaluate",
             action="store_true",
             help=(
@@ -48,6 +59,8 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         forcer = options["forcer_disparitions"]
+        if forcer and options["incremental"]:
+            raise CommandError("--forcer-disparitions exige une synchronisation complète.")
         acteur = self._acteur(options["acteur"]) if forcer else None
         if not forcer and (options["acteur"] or options["motif"]):
             raise CommandError("--acteur et --motif ne s'utilisent qu'avec --forcer-disparitions.")
@@ -55,10 +68,18 @@ class Command(BaseCommand):
             source = get_source(options["source"])
         except ImproperlyConfigured as exc:
             raise CommandError(str(exc)) from None
+        since = calculer_depuis(source.name) if options["incremental"] else None
+        if options["incremental"]:
+            self.stdout.write(
+                f"Incrémentale depuis {since.isoformat()}."
+                if since is not None
+                else "Aucune synchronisation automatique réussie : synchronisation complète."
+            )
         try:
             report = sync_from_source(
                 source,
                 actor=acteur,
+                since=since,
                 forcer_disparitions=forcer,
                 motif_forcage=options["motif"],
             )

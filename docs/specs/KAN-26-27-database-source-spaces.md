@@ -180,6 +180,12 @@ candidatures et pièces directement depuis la base et le stockage du site, **san
   détail de connexion ; la tâche Celery lève une erreur dont le message ne garde que le type.
 - **CA26** — La garde SQL refuse `set_config`, `pg_terminate_backend`, `lo_*`, `dblink*`… ; la
   session est contrôlée à nouveau après la réouverture d'une connexion.
+- **CA28** — Avec `SITE_SOURCE=database`, `executer_synchronisation` (KAN-28) fait une
+  première synchronisation complète, puis une incrémentale depuis la dernière réussite moins
+  `SITE_SYNC_MARGE_SECONDES` (nouvelle candidature importée, aucun retrait), puis la complète
+  quotidienne marque les retraits ; base injoignable ou non configurée : échec tracé par le
+  seul type d'erreur. `sync_site --incremental` part de `rattrapage.calculer_depuis`
+  (complète s'il n'y a encore aucune réussite) et refuse `--forcer-disparitions`.
 - **CA27** — `simuler_base_site` refuse un nom de base ou de rôle hors des préfixes simulés,
   une base déclarée dans `DATABASES`, le rôle courant, et la production.
 
@@ -213,8 +219,9 @@ candidatures et pièces directement depuis la base et le stockage du site, **san
 
 - `ApiSource` et webhooks (cible ; KAN suivants).
 - Planification des synchronisations (rattrapage incrémental toutes les 15 min, complète
-  quotidienne), calcul de `since` avec marge et option `sync_site --incremental` : KAN-28
-  (`integrations/site_source/rattrapage.py`), branchés sur `DatabaseSource` après sa fusion.
+  quotidienne) et calcul de `since` avec marge : KAN-28 (`integrations/site_source/rattrapage.py`).
+  Leur fonctionnement avec `DatabaseSource` est vérifié ici (CA28), et `sync_site --incremental`
+  part de `rattrapage.calculer_depuis`.
 - Ouverture réelle de l'accès (variables, exécution du §4 côté site) : §5 du contrat.
 - Vue `mafoa_ro.biais` (vague 2).
 

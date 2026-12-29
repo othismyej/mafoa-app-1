@@ -15,7 +15,7 @@ import os
 import re
 import subprocess
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import psycopg
 import pytest
@@ -1107,3 +1107,106 @@ def test_ca27_simuler_base_site_refuse_en_production(settings):
     settings.MAFOA_PRODUCTION = True
     with pytest.raises(CommandError, match="production"):
         call_command("simuler_base_site")
+
+
+# --------------------------------------------------------------------------------------
+# CA28 — rattrapage KAN-28 avec SITE_SOURCE=database (base simulée)
+# --------------------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_ca28_rattrapage_incremental_puis_complet(base_site_modifiable, settings, monkeypatch):
+    """``executer_synchronisation`` (KAN-28) sur ``DatabaseSource`` : première exécution
+    complète, puis incrémentale depuis la dernière réussite (nouvelle candidature importée,
+    aucune marque), puis complète quotidienne (retrait marqué)."""
+    from integrations.site_source import base as base_source
+    from integrations.site_source.models import ExecutionSynchronisation as Exe
+    from integrations.site_source.rattrapage import executer_synchronisation
+
+    settings.SITE_SOURCE = "database"
+    settings.SYNC_DISPARITIONS_MAX_POURCENT = 60
+    with connexion_site(base_site_modifiable) as c:
+        source = DatabaseSource(connexion=c, lecteur=LecteurFictif())
+        monkeypatch.setattr(base_source, "get_source", lambda name=None: source)
+
+        premiere = executer_synchronisation(Exe.Declencheur.RATTRAPAGE)
+        assert (premiere.statut, premiere.mode, premiere.source) == (
+            "reussie",
+            "complete",
+            "database",
+        )
+        assert premiere.compteurs["crees"]["Candidature"] == 10
+
+        simulation.executer(
+            admin(),
+            base_site_modifiable,
+            "INSERT INTO job_offer_jobapplication (id, user_id, job_offer_id, applied_at, "
+            "profile_snapshot) VALUES (2004, 4, 1002, now(), NULL);"
+            "DELETE FROM job_offer_jobapplication WHERE id = 2003;",
+        )
+        incrementale = executer_synchronisation(Exe.Declencheur.RATTRAPAGE)
+        assert (incrementale.statut, incrementale.mode) == ("reussie", "incrementale")
+        assert incrementale.depuis == premiere.debut - timedelta(
+            seconds=settings.SITE_SYNC_MARGE_SECONDES
+        )
+        assert Candidature.objects.filter(source_id="JA-2004").exists()
+        # Incrémentale : aucun retrait constaté.
+        assert Candidature.objects.get(source_id="JA-2003").absente_du_site_le is None
+
+        complete = executer_synchronisation(Exe.Declencheur.QUOTIDIENNE, complete=True)
+        assert (complete.statut, complete.mode) == ("reussie", "complete")
+        assert Candidature.objects.get(source_id="JA-2003").motif_absence == "supprimee"
+    entree = JournalAudit.objects.filter(action=AuditAction.SYNC).latest("id")
+    assert entree.metadata["declencheur"] == "quotidienne"
+
+
+@pytest.mark.django_db
+def test_ca28_rattrapage_base_injoignable_trace_le_type_seul(settings, monkeypatch):
+    from integrations.site_source import base as base_source
+    from integrations.site_source.models import ExecutionSynchronisation as Exe
+    from integrations.site_source.rattrapage import executer_synchronisation
+
+    settings.SITE_SOURCE = "database"
+    url = "postgres://lecteur:motdepassefictif@127.0.0.1:1/base_absente"
+    with connexion_site(url=url) as c:
+        monkeypatch.setattr(
+            base_source, "get_source", lambda name=None: DatabaseSource(connexion=c)
+        )
+        exe = executer_synchronisation(Exe.Declencheur.RATTRAPAGE)
+    assert (exe.statut, exe.erreur) == ("echec", "OperationalError")
+    # Sans alias « site » (SITE_DATABASE_URL vide) : échec tracé, sans détail.
+    monkeypatch.undo()
+    settings.SITE_SOURCE = "database"
+    exe = executer_synchronisation(Exe.Declencheur.RATTRAPAGE)
+    assert (exe.statut, exe.erreur) == ("echec", "ImproperlyConfigured")
+
+
+@pytest.mark.django_db
+def test_ca28_sync_site_incremental_depuis_le_rattrapage(source_base_simulee, monkeypatch, capsys):
+    from django.utils import timezone
+
+    from integrations.site_source.management.commands import sync_site
+    from integrations.site_source.models import ExecutionSynchronisation as Exe
+
+    monkeypatch.setattr(sync_site, "get_source", lambda nom=None: source_base_simulee)
+    with pytest.raises(CommandError, match="complète"):
+        call_command("sync_site", "--incremental", "--forcer-disparitions", "--acteur", "x@y.z")
+    # Aucune synchronisation automatique réussie : complète.
+    call_command("sync_site", "--incremental")
+    assert "synchronisation complète" in capsys.readouterr().out
+    entree = JournalAudit.objects.filter(action=AuditAction.SYNC).latest("id")
+    assert entree.metadata["disparitions"] != "incrementale"
+    debut = timezone.now() - timedelta(hours=1)
+    Exe.objects.create(
+        declencheur=Exe.Declencheur.RATTRAPAGE,
+        mode=Exe.Mode.COMPLETE,
+        source="database",
+        debut=debut,
+        fin=debut,
+        statut=Exe.Statut.REUSSIE,
+    )
+    call_command("sync_site", "--incremental")
+    assert "Incrémentale depuis" in capsys.readouterr().out
+    entree = JournalAudit.objects.filter(action=AuditAction.SYNC).latest("id")
+    assert entree.metadata["disparitions"] == "incrementale"
+    assert entree.metadata["declencheur"] == "manuel"
