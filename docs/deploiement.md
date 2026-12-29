@@ -45,6 +45,10 @@ Principes :
 - **Fichiers statiques** servis par WhiteNoise (déjà utilisé, CSP `'self'` inchangée) ; le CSS
   Tailwind est recompilé pendant la construction de l'image (Node n'existe que dans l'étape
   de construction) et les traductions sont compilées (`compilemessages`).
+- **PDF (listes et courriers, KAN-49)** : l'image contient les bibliothèques système de
+  WeasyPrint (Pango, HarfBuzz-Subset) et la police de repli DejaVu ; le cache de fontconfig
+  est placé dans `/tmp` (`XDG_CACHE_HOME`), seul emplacement accessible en écriture. Le rendu
+  n'accède jamais au réseau (polices et feuille d'impression lues dans les fichiers statiques).
 
 ## 2. Choix d'hébergement
 
@@ -230,7 +234,8 @@ Dans **`.env.db`** (profil `db` seulement) : `POSTGRES_DB` (`mafoa`), `POSTGRES_
 `AI_VISION_NON_PSEUDONYMISEE`, `AI_PIECE_MAX_BYTES`, `AI_PDF_MAX_PAGES`,
 `AI_TEXTE_MIN_CARACTERES`, `AI_TEXTE_MAX_CARACTERES`, `AI_CONFIANCE_MIN`,
 `AI_LECTURE_APRES_SYNC`, `AI_LECTURE_ATTENTE_MAX_MINUTES`, `ELIGIBILITE_EXPERIENCE_CV_SEUL`,
-`AUDIT_EXPORT_MAX_ROWS`, `EXPORT_CANDIDATURES_MAX_ROWS`, `LOT_TAILLE_MAX`,
+`AUDIT_EXPORT_MAX_ROWS`, `EXPORT_CANDIDATURES_MAX_ROWS`, `EXPORT_COURRIERS_MAX`,
+`EXPORTS_PDF_THEME`, `LOT_TAILLE_MAX`,
 `LOT_ELIGIBILITE_SYNC_MAX`, `GRILLE_CRITERES_MAX`, `GRILLE_LOT_MAX`, `GRILLE_TEXTE_MAX`,
 `RETENTION_CANDIDATURE_SPONTANEE_MOIS`, `DOUBLONS_SEUIL_GROUPE`, `CHEVAUCHEMENT_SEUIL_JOURS`,
 `EXTRACTION_CONFIANCE_MIN`, `DETECTION_LOT_TAILLE`, `ADEQUATION_TEXTE_MAX`,
@@ -482,6 +487,8 @@ Toujours dans une base **vide** (jamais par-dessus la base en service) :
   arguments, résultats et traces de tâche sont masqués ; pour `django.db.*`, la requête SQL et
   ses paramètres sont retirés du message (et `django.db.backends` reste au niveau INFO, même
   avec `LOG_LEVEL=DEBUG`). Testé par `tests/test_deploiement.py`.
+- Rendu PDF (KAN-49) : `weasyprint` et `fontTools` sont limités au niveau WARNING (au niveau
+  INFO, fontTools écrit les glyphes utilisés, donc les lettres des noms imprimés).
 - Résultats de tâche Celery (Redis) : jamais relus par l'application, conservés 1 h
   (`CELERY_RESULT_EXPIRES`).
 - gunicorn : journal d'accès JSON avec méthode, **chemin sans chaîne de requête**, statut,

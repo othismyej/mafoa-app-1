@@ -21,6 +21,7 @@ Le brief complet du projet est dans [`CLAUDE.md`](CLAUDE.md).
 | Journal d'audit en ajout seul (modèle + admin + trigger PostgreSQL) | ✅ |
 | Wrapper IA (sortie Pydantic, pseudonymisation, traçabilité), simulé dans les tests | ✅ |
 | Lecture des pièces par l'IA (CV, diplômes, attestations, dossiers combinés) et éligibilité sur pièces (KAN-41) | ✅ |
+| Exports Excel des candidatures (KAN-37), listes officielles PDF/Excel et courriers aux candidats (KAN-49) | ✅ |
 | Écrans métier (concours, fiche candidature, grilles, exports) | ⏳ prochaines étapes |
 | `DatabaseSource`, `ApiSource`, webhooks | ⏳ en attente des accès au site |
 
@@ -68,7 +69,9 @@ docker compose exec web pytest
 
 ### Sans Docker
 
-Prérequis : Python 3.12+, [uv](https://docs.astral.sh/uv/), PostgreSQL 16 et Redis.
+Prérequis : Python 3.12+, [uv](https://docs.astral.sh/uv/), PostgreSQL 16 et Redis, ainsi que
+les bibliothèques système de WeasyPrint pour les PDF (Debian / Ubuntu :
+`apt install libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0` ; macOS : `brew install pango`).
 
 ```bash
 cp .env.example .env
@@ -197,7 +200,7 @@ apps/
   recruitment/          organisations, concours, postes, offres, candidats, candidatures, pièces
   evaluation/           moteur d'éligibilité, grilles, scores, anomalies, décisions
   documents/            extractions (texte et données structurées)
-  exports/              listes PDF/Excel (à venir)
+  exports/              export Excel des candidatures (KAN-37), listes officielles et courriers (KAN-49)
   audit/                journal d'audit en ajout seul
 integrations/site_source/
   base.py               interface SiteSource
@@ -305,6 +308,25 @@ est remplacée par `candidature_type_cible` et `candidature_statut_selon_type` ;
 candidatures existantes est renseigné par la migration (aucune perte). La migration inverse est
 refusée tant qu'une candidature spontanée existe. Le code qui crée une `Candidature` sans poste
 ni offre doit désormais fournir `type="spontanee"` explicitement.
+
+### Listes officielles et courriers (KAN-49)
+
+Spécification : `docs/specs/KAN-49-listes-courriers.md`. Depuis la liste des candidatures d'un
+poste, bouton « Listes et courriers » (rôles `admin` et `direction`) :
+
+- **listes officielles** en PDF (WeasyPrint, A4) et en Excel : éligibles, convoqués à l'oral,
+  résultats (retenus). Seules les **décisions humaines en vigueur** comptent : un statut posé
+  par le moteur d'éligibilité seul n'y figure jamais. Colonnes : N° d'ordre, N° de dossier,
+  nom et prénom (ni CIN, ni date de naissance, ni coordonnées), tri alphabétique ;
+- **courriers** PDF, un par candidat ou en lot (ZIP) : convocation à l'oral (date, heure et
+  lieu saisis à la génération) et lettre de non-retenue (motif générique).
+
+Chaque document est journalisé (`export`, sans donnée personnelle dans les métadonnées), servi
+avec `Cache-Control: no-store` et un nom de fichier sans nom de candidat. Le rendu PDF n'accède
+jamais au réseau : seuls les fichiers statiques locaux (feuille d'impression, polices) sont
+chargés. Mise en page sobre « Mafoa AI », remplaçable par le modèle d'un client : ajouter un
+thème `templates/exports/pdf/<thème>/` + `static/exports/<thème>/impression.css` et régler
+`EXPORTS_PDF_THEME`. Plafond d'un lot : `EXPORT_COURRIERS_MAX` (500).
 
 ### Conservation, purge et droits des personnes (KAN-22 / KAN-31)
 
