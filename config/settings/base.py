@@ -86,8 +86,18 @@ TEMPLATES = [
 DATABASES = {"default": env.db("DATABASE_URL")}
 DATABASES["default"]["ATOMIC_REQUESTS"] = True
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
-# Base du site (KAN-46, règle 78) : l'alias « site » n'est pas déclaré tant que l'accès n'est pas
-# obtenu ; le router y interdit dès maintenant toute écriture et toute migration.
+# Base du site (KAN-26) : l'alias « site » n'est déclaré que si SITE_DATABASE_URL est défini
+# (utilisateur en lecture seule sur le seul schéma mafoa_ro, voir docs/site/database-source.md) ;
+# session en lecture seule imposée, jamais de transaction de requête. Le router y interdit toute
+# écriture et toute migration (KAN-46, règle 78).
+# Variable locale (jamais un réglage Django : elle contient un mot de passe et les réglages
+# peuvent être affichés, par exemple par la page de débogage ou diffsettings).
+_site_database_url = env("SITE_DATABASE_URL", default="").strip()
+if _site_database_url:
+    from integrations.site_source.configuration import configuration_base_site
+
+    DATABASES["site"] = configuration_base_site(_site_database_url)
+del _site_database_url
 DATABASE_ROUTERS = ["integrations.site_source.router.SiteRouter"]
 
 # --- Authentification -------------------------------------------------------
@@ -269,9 +279,20 @@ CELERY_BEAT_SCHEDULE = {
 }
 
 # --- Intégration site -------------------------------------------------------
-# "fixture" (données fictives), plus tard "database" ou "api".
+# "fixture" (données fictives), "database" (base du site en lecture seule, KAN-26 : exige
+# SITE_DATABASE_URL et les variables SPACES_*), plus tard "api".
 SITE_SOURCE = env("SITE_SOURCE", default="fixture")
 SITE_SOURCE_FIXTURE_SEED = env.int("SITE_SOURCE_FIXTURE_SEED", default=20260101)
+# Pièces du site dans DigitalOcean Spaces (KAN-27) : clé en LECTURE SEULE limitée au bucket,
+# jamais dans le dépôt. Lecture GetObject (et HeadObject) uniquement, jamais ListBucket.
+SPACES_ENDPOINT_URL = env("SPACES_ENDPOINT_URL", default="").strip()
+SPACES_BUCKET = env("SPACES_BUCKET", default="").strip()
+SPACES_REGION = env("SPACES_REGION", default="").strip()
+SPACES_ACCESS_KEY_ID = env("SPACES_ACCESS_KEY_ID", default="").strip()
+SPACES_SECRET_ACCESS_KEY = env("SPACES_SECRET_ACCESS_KEY", default="").strip()
+# Plafond absolu d'une lecture (octets, 50 Mo) et délai total d'une lecture (secondes).
+SPACES_LECTURE_MAX_BYTES = env.int("SPACES_LECTURE_MAX_BYTES", default=50 * 1024 * 1024)
+SPACES_TIMEOUT = env.float("SPACES_TIMEOUT", default=30.0)
 # Garde-fou des disparitions (KAN-46, règle 71) : au-delà de ce pourcentage d'objets d'un même
 # type absents de la source, aucune marque n'est posée (entier de 1 à 100, contrôle au démarrage).
 SYNC_DISPARITIONS_MAX_POURCENT = env.int("SYNC_DISPARITIONS_MAX_POURCENT", default=20)

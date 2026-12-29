@@ -8,8 +8,10 @@ Les résultats ne contiennent que des statuts et des compteurs (aucune donnée p
 from celery import shared_task
 from django.conf import settings
 from django.core.cache import cache
+from django.db import DatabaseError
 
 from .base import get_source
+from .database_source import AccesSiteNonSur
 from .models import ExecutionSynchronisation
 from .rattrapage import executer_synchronisation, purger_journal_technique
 from .sync import sync_from_source
@@ -27,10 +29,22 @@ def _resultat(exe: ExecutionSynchronisation) -> dict:
     return {"statut": exe.statut, "mode": exe.mode, "erreur": exe.erreur, "id": exe.pk}
 
 
+class SyncSiteIndisponible(RuntimeError):
+    """Base du site injoignable ou session non sûre (KAN-26). Le message ne garde que le type de
+    l'erreur d'origine : celui du pilote peut citer l'hôte, l'utilisateur ou une requête, et les
+    erreurs de tâche sont conservées par Celery (résultats, journaux du worker)."""
+
+
 @shared_task(name="site_source.sync")
 def sync_site_task(source_name: str | None = None) -> dict:
-    """Synchronisation complète à la demande (sans journal technique KAN-28)."""
-    report = sync_from_source(get_source(source_name))
+    """Synchronisation complète à la demande (sans journal technique KAN-28). Erreur de base
+    du site : message réduit au type (KAN-26)."""
+    try:
+        report = sync_from_source(get_source(source_name))
+    except (AccesSiteNonSur, DatabaseError) as exc:
+        raise SyncSiteIndisponible(
+            f"Synchronisation du site interrompue ({type(exc).__name__})."
+        ) from None
     return {"created": report.created, "updated": report.updated}
 
 

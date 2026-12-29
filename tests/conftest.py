@@ -3,6 +3,14 @@ from allauth.mfa.totp.internal.auth import TOTP, generate_totp_secret
 
 from apps.accounts.models import Role, User
 
+# Base du site simulée (KAN-26) : fixtures base_site*, source_base_simulee.
+from .site_simule import (  # noqa: F401
+    base_site,
+    base_site_modele,
+    base_site_modifiable,
+    source_base_simulee,
+)
+
 # Caractères d'isolement bidirectionnel (KAN-34 : filtres |ltr et |isole) : invisibles et sans
 # chasse, ils ne font pas partie du texte lu par l'utilisateur.
 _ISOLANTS = dict.fromkeys(map(ord, "\u2066\u2067\u2068\u2069"))

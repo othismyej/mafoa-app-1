@@ -1,9 +1,13 @@
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ImproperlyConfigured
 from django.core.management.base import BaseCommand, CommandError
+from django.db import DatabaseError
 
 from apps.evaluation.services import run_eligibility
 from apps.recruitment.models import Candidature
 from integrations.site_source.base import get_source
+from integrations.site_source.database_source import AccesSiteNonSur
+from integrations.site_source.rattrapage import calculer_depuis
 from integrations.site_source.sync import SyncError, sync_from_source
 
 
@@ -35,6 +39,16 @@ class Command(BaseCommand):
             help="Motif du forçage (facultatif), journalisé avec la synchronisation.",
         )
         parser.add_argument(
+            "--incremental",
+            action="store_true",
+            help=(
+                "Synchronisation incrémentale : objets modifiés depuis la dernière "
+                "synchronisation automatique réussie de la source (rattrapage KAN-28) moins "
+                "SITE_SYNC_MARGE_SECONDES ; aucune marque d'absence. Complète s'il n'y en a "
+                "encore eu aucune."
+            ),
+        )
+        parser.add_argument(
             "--evaluate",
             action="store_true",
             help=(
@@ -45,16 +59,40 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         forcer = options["forcer_disparitions"]
+        if forcer and options["incremental"]:
+            raise CommandError("--forcer-disparitions exige une synchronisation complète.")
         acteur = self._acteur(options["acteur"]) if forcer else None
         if not forcer and (options["acteur"] or options["motif"]):
             raise CommandError("--acteur et --motif ne s'utilisent qu'avec --forcer-disparitions.")
-        source = get_source(options["source"])
+        try:
+            source = get_source(options["source"])
+        except ImproperlyConfigured as exc:
+            raise CommandError(str(exc)) from None
+        since = calculer_depuis(source.name) if options["incremental"] else None
+        if options["incremental"]:
+            self.stdout.write(
+                f"Incrémentale depuis {since.isoformat()}."
+                if since is not None
+                else "Aucune synchronisation automatique réussie : synchronisation complète."
+            )
         try:
             report = sync_from_source(
-                source, actor=acteur, forcer_disparitions=forcer, motif_forcage=options["motif"]
+                source,
+                actor=acteur,
+                since=since,
+                forcer_disparitions=forcer,
+                motif_forcage=options["motif"],
             )
         except SyncError as exc:
             raise CommandError(str(exc)) from exc
+        except AccesSiteNonSur as exc:
+            raise CommandError(str(exc)) from None
+        except DatabaseError as exc:
+            # Message du pilote non repris (il peut citer l'hôte ou l'utilisateur) ; rien
+            # n'est importé (transaction annulée).
+            raise CommandError(
+                f"Synchronisation interrompue : erreur de base de données ({type(exc).__name__})."
+            ) from None
         self.stdout.write(self.style.SUCCESS(f"Synchronisation « {source.name} » terminée."))
         for label, counts in (("Créés", report.created), ("Mis à jour", report.updated)):
             if counts:
