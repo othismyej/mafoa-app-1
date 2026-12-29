@@ -13,8 +13,12 @@ import re
 import socket
 import zipfile
 from datetime import date, datetime, timedelta
+from pathlib import Path
 
 import pytest
+from django.conf import settings
+from django.core import checks
+from django.core.cache import cache
 from django.test import override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -24,10 +28,10 @@ from pypdf import PdfReader
 from apps.accounts.models import Role
 from apps.audit.models import AuditAction, JournalAudit
 from apps.evaluation.models import Decision
-from apps.exports import listes, pdf
+from apps.exports import courriers, listes, pdf, views
 from apps.recruitment.models import Candidat, Candidature, Concours, Organisation, PosteConcours
 
-from .conftest import make_user
+from .conftest import make_user, sans_isolants
 
 pytestmark = pytest.mark.django_db
 
@@ -79,6 +83,14 @@ def decider(candidature, auteur, *decisions, motif="Motif interne fictif MOTIFSE
     candidature.statut = decisions[-1]
     candidature.save(update_fields=["statut"])
     return candidature
+
+
+@pytest.fixture(autouse=True)
+def _cache_vide():
+    """Verrous de génération (cache) : aucun ne survit d'un test à l'autre."""
+    cache.clear()
+    yield
+    cache.clear()
 
 
 @pytest.fixture
@@ -445,12 +457,130 @@ def test_plafond_des_lots(client, dir1, ref):
 
 
 @override_settings(EXPORT_CANDIDATURES_MAX_ROWS=1)
-def test_plafond_des_listes(client, dir1, ref):
+def test_plafond_des_listes_excel(client, dir1, ref):
+    """L'Excel d'une liste garde le plafond de KAN-37 ; le PDF n'en dépend pas."""
     client.force_login(dir1)
-    response = client.get(url_liste(ref["p1"], "eligibles", "pdf"))
-    assert response.status_code == 302
-    assert client.get(url_liste(ref["p1"], "resultats", "pdf")).status_code == 200
-    assert exports().count() == 1
+    response = client.get(url_liste(ref["p1"], "eligibles", "xlsx"))
+    assert response.status_code == 302 and response["Location"] == url_page(ref["p1"])
+    assert client.get(url_liste(ref["p1"], "resultats", "xlsx")).status_code == 200
+    assert client.get(url_liste(ref["p1"], "eligibles", "pdf")).status_code == 200
+    assert exports().count() == 2
+
+
+@override_settings(EXPORT_LISTES_PDF_MAX=3)
+def test_plafond_propre_aux_listes_pdf(client, dir1, ref):
+    """Règle 20 : EXPORT_LISTES_PDF_MAX pour le PDF (4 éligibles > 3) ; l'Excel reste permis."""
+    client.force_login(dir1)
+    response = client.get(url_liste(ref["p1"], "eligibles", "pdf"), follow=True)
+    assert "La liste PDF est limitée à 3 candidats (4 dans cette liste)" in sans_isolants(
+        response.content.decode()
+    )
+    assert response.redirect_chain[0][0] == url_page(ref["p1"])
+    assert not exports().exists()
+    assert client.get(url_liste(ref["p1"], "eligibles", "xlsx"))["Content-Type"] == XLSX
+    assert client.get(url_liste(ref["p1"], "convoques", "pdf"))["Content-Type"] == PDF
+
+
+def test_reglages_par_defaut_des_rendus():
+    from django.conf import settings
+
+    assert settings.EXPORT_LISTES_PDF_MAX == 3000
+    assert settings.EXPORT_COURRIERS_MAX == 200
+    assert settings.EXPORT_COURRIERS_TRANCHE == 25
+    assert 60 <= settings.EXPORT_VERROU_SECONDES <= 900
+
+
+@override_settings(EXPORT_COURRIERS_TRANCHE=2)
+def test_lot_rendu_par_tranches(client, dir1, ref, monkeypatch):
+    """Règle 20 : un document WeasyPrint par tranche (3 destinataires, tranches de 2)."""
+    appels = []
+    vrai_rendre = courriers.rendre
+
+    def espion(poste, code, candidatures, convocation=None):
+        appels.append([c.pk for c in candidatures])
+        return vrai_rendre(poste, code, candidatures, convocation)
+
+    monkeypatch.setattr(courriers, "rendre", espion)
+    client.force_login(dir1)
+    response = client.post(url_courrier(ref["p1"], "non_retenue"))
+    attendus = [ref[k].pk for k in ("J", "N", "X")]
+    assert appels == [attendus[:2], attendus[2:]]
+    zf = zipfile.ZipFile(io.BytesIO(response.content))
+    assert zf.namelist() == [f"non-retenue-dossier-{pk}.pdf" for pk in attendus]
+    for nom, k in zip(zf.namelist(), ("J", "N", "X"), strict=True):
+        _reader, pages = texte_pdf(zf.read(nom))
+        assert ref[k].candidat.nom_affiche in pages[0]
+
+
+def _verrouiller(user, poste):
+    cache.set(views.cle_verrou(user.pk, poste.pk), 1, 60)
+
+
+def test_verrou_anti_double_generation(client, dir1, admin1, ref):
+    """Règle 20 bis : une génération PDF en cours (même utilisateur, même poste) → refus clair,
+    aucun fichier, rien de journalisé ; l'Excel, un autre poste ou un autre utilisateur ne sont
+    pas bloqués."""
+    p = ref["p1"]
+    _verrouiller(dir1, p)
+    client.force_login(dir1)
+    for response in (
+        client.get(url_liste(p, "eligibles", "pdf"), follow=True),
+        client.post(url_courrier(p, "convocation"), convocation_data(), follow=True),
+        client.post(url_courrier(p, "non_retenue"), {"candidature": ref["N"].pk}, follow=True),
+    ):
+        assert response.redirect_chain[0][0] == url_page(p)
+        assert "Une génération de document est déjà en cours pour ce poste" in (
+            response.content.decode()
+        )
+    assert not exports().exists()
+    assert client.get(url_liste(p, "eligibles", "xlsx"))["Content-Type"] == XLSX
+    assert client.get(url_liste(ref["p2"], "eligibles", "pdf"))["Content-Type"] == PDF
+    client.force_login(admin1)
+    assert client.get(url_liste(p, "eligibles", "pdf"))["Content-Type"] == PDF
+
+
+def test_verrou_libere_apres_generation_et_erreur(client, dir1, ref, monkeypatch):
+    p = ref["p1"]
+    cle = views.cle_verrou(dir1.pk, p.pk)
+    client.force_login(dir1)
+    assert client.get(url_liste(p, "eligibles", "pdf")).status_code == 200
+    assert cache.get(cle) is None
+    assert client.post(url_courrier(p, "non_retenue")).status_code == 200
+    assert cache.get(cle) is None
+
+    def panne(*args, **kwargs):
+        raise RuntimeError("panne simulée")
+
+    monkeypatch.setattr(courriers, "rendre", panne)
+    client.raise_request_exception = False
+    assert client.post(url_courrier(p, "non_retenue")).status_code == 500
+    assert cache.get(cle) is None
+
+
+def test_verrou_pris_pendant_le_rendu(client, dir1, ref, monkeypatch):
+    p = ref["p1"]
+    vus = []
+    vrai_rendre = courriers.rendre
+
+    def espion(*args, **kwargs):
+        vus.append(cache.get(views.cle_verrou(dir1.pk, p.pk)))
+        return vrai_rendre(*args, **kwargs)
+
+    monkeypatch.setattr(courriers, "rendre", espion)
+    client.force_login(dir1)
+    client.post(url_courrier(p, "non_retenue"), {"candidature": ref["N"].pk})
+    assert vus == [1]
+
+
+def test_boutons_desactives_apres_soumission(client, dir1, ref):
+    """Script local (CSP) qui désactive les boutons après le premier clic."""
+    client.force_login(dir1)
+    html = client.get(url_page(ref["p1"])).content.decode()
+    assert '<script src="/static/js/generation.js" defer></script>' in html
+    assert html.count("<form") >= 2 and html.count("data-generation>") >= 2
+    assert html.count('data-format="pdf" data-generation') == 3
+    source = (Path(settings.BASE_DIR) / "static" / "js" / "generation.js").read_text()
+    assert "form[data-generation]" in source and "disabled = true" in source
 
 
 # --------------------------------------------------------------------------------------
@@ -623,6 +753,51 @@ def test_ca18_chargeur_compatible_manifeste_de_production():
     assert chemin.name == "impression.css"
 
 
+@pytest.mark.parametrize(
+    "nom",
+    [
+        "css/app.css",  # hors des dossiers exports/ et fonts/
+        "img/logo-mafoa.png",
+        "js/lot.js",
+        "vendor/htmx-2.0.4.min.js",
+        "fonts/LICENSE-roboto.txt",  # extension non autorisée
+    ],
+)
+def test_ca18_chargeur_limite_dossiers_et_extensions(nom):
+    from django.contrib.staticfiles import finders
+
+    assert finders.find(nom), nom  # le fichier existe bien : refus par la règle, pas par absence
+    with pytest.raises(pdf.RessourceRefusee):
+        pdf.chemin_statique(f"https://pdf.mafoa.invalid/static/{nom}")
+
+
+def test_extensions_et_dossiers_autorises():
+    assert pdf.DOSSIERS_AUTORISES == ("exports/", "fonts/")
+    assert {".css", ".woff2", ".woff", ".ttf", ".png", ".svg"} == pdf.EXTENSIONS_AUTORISEES
+
+
+@pytest.mark.parametrize("theme", ["../../etc", "Mafoa", "mafoa/x", "", "a b", "mafoa.v2"])
+def test_theme_pdf_invalide_controle_systeme(theme):
+    from apps.exports.checks import verifier_theme_pdf
+
+    with override_settings(EXPORTS_PDF_THEME=theme):
+        erreurs = verifier_theme_pdf()
+        assert [e.id for e in erreurs] == ["exports.E001"]
+        assert erreurs[0].level == checks.ERROR
+        assert any(e.id == "exports.E001" for e in checks.run_checks())
+        with pytest.raises(pdf.ThemeInvalide):
+            pdf.theme()
+
+
+@pytest.mark.parametrize("theme", ["mafoa", "srm_souss-massa", "srm2"])
+def test_theme_pdf_valide(theme):
+    from apps.exports.checks import verifier_theme_pdf
+
+    with override_settings(EXPORTS_PDF_THEME=theme):
+        assert verifier_theme_pdf() == []
+        assert pdf.theme() == theme
+
+
 def test_chaine_css_echappee():
     assert pdf.chaine_css("Page") == '"Page"'
     assert pdf.chaine_css('a"</style>') == '"a\\22 \\3c /style\\3e "'
@@ -635,6 +810,11 @@ def test_ca19_methodes_et_404(client, dir1, ref):
     assert client.post(url_liste(p, "eligibles", "xlsx")).status_code == 405
     assert client.get(url_courrier(p, "convocation")).status_code == 405
     assert client.post(url_page(p)).status_code == 405
+    # HEAD refusé : ni rendu ni journal (règle 21).
+    for url in (url_page(p), url_liste(p, "eligibles", "pdf"), url_liste(p, "eligibles", "xlsx")):
+        assert client.head(url).status_code == 405, url
+    assert not exports().exists()
+    assert not JournalAudit.objects.filter(metadata__vue="listes_courriers").exists()
     mauvais = reverse("exports:liste_pdf", args=[ref["autre"].pk, p.pk, "eligibles"])
     assert client.get(mauvais).status_code == 404
     assert client.get(url_liste(p, "attente", "pdf")).status_code == 404
