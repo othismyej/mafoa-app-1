@@ -138,10 +138,11 @@ def get_source(name: str | None = None) -> SiteSource:
 
         return FixtureSource(seed=settings.SITE_SOURCE_FIXTURE_SEED)
     if name == "database":
-        # KAN-46, règle 75 : préparée, non branchée tant que l'accès n'est pas obtenu.
+        # KAN-26 : base du site en lecture seule (alias ``site``, déclaré seulement si
+        # SITE_DATABASE_URL est défini ; sinon ImproperlyConfigured) ; pièces dans Spaces.
         from .database_source import DatabaseSource
 
-        raise NotImplementedError(f"DatabaseSource : {DatabaseSource.reason}")
+        return DatabaseSource()
     if name == "api":
         from .api_source import ApiSource
 
